@@ -280,6 +280,9 @@ def c_task(db, c):
     else:
         work.close(db, c.me, a.id, text_of(a.summary), drop=do == 'drop')
         print('任务 %d %s' % (a.id, '不做了' if do == 'drop' else '关闭了'))
+        trouble = base.backup(db, c.root)
+        if trouble:
+            print('但是团队数据库没备份成：%s。请告诉用户。' % trouble)
 
 
 def c_deliver(db, c):

@@ -3,6 +3,7 @@ import contextlib
 import ctypes
 import fcntl
 import os
+import re
 import shlex
 import sqlite3
 import struct
@@ -281,13 +282,56 @@ def note(db, agent, text):
     db.execute('INSERT INTO events (at, agent, body) VALUES (?, ?, ?)', (now(), agent, text))
 
 
+def backups(folder):
+    """The copies this tool made, oldest first. By the time of the file: names follow the local
+    clock, which goes back an hour in autumn."""
+    out = []
+    with contextlib.suppress(OSError):
+        for name in os.listdir(folder):
+            if re.fullmatch(r'band-\d{8}-\d{6}-\d{3}\.db', name):
+                with contextlib.suppress(OSError):
+                    out.append((os.lstat(os.path.join(folder, name)).st_mtime, name))
+    return [name for _, name in sorted(out)]
+
+
+def backup(db, root, keep=10):
+    """Put a whole copy into backup/, also while others write. It is checked first, or a quietly
+    damaged database would push out the good copies. Only a complete one gets a real name.
+    Returns what went wrong, if anything."""
+    folder, t = os.path.join(root, BOX, 'backup'), time.time()
+    name = 'band-%s-%03d.db' % (time.strftime('%Y%m%d-%H%M%S', time.localtime(t)), t % 1 * 1000)
+    part = os.path.join(folder, 'part-%d' % os.getpid())
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(part)) as copy:
+            db.backup(copy)
+            found = copy.execute('PRAGMA quick_check').fetchone()[0]
+        if found != 'ok':
+            return '数据库里有坏的地方（%s），这次没有备份，以前的都留着' % found
+        os.replace(part, os.path.join(folder, name))
+        for old in backups(folder)[:-keep]:
+            with contextlib.suppress(FileNotFoundError):      # another chat was faster
+                os.remove(os.path.join(folder, old))
+    except (OSError, sqlite3.Error) as e:
+        return str(e)
+    finally:
+        with contextlib.suppress(OSError):
+            for left in os.listdir(folder):      # ours, or of somebody killed long ago
+                path = os.path.join(folder, left)
+                with contextlib.suppress(OSError):
+                    if (left + '-').startswith(os.path.basename(part) + '-') or (
+                            left.startswith('part-') and t - os.lstat(path).st_mtime > 3600):
+                        os.remove(path)
+
+
 def broken(root, why):
-    folder = os.path.join(root, BOX, 'backup')
-    saved = os.path.isdir(folder) and os.listdir(folder)
-    return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。%s'
-                % (why, os.path.join(root, BOX, 'band.db'),
-                   '备份在 %s，恢复哪一份由用户决定。' % folder if saved
-                   else '没有备份，怎么办由用户决定。'))
+    box = os.path.join(root, BOX)
+    saved = backups(os.path.join(box, 'backup'))[::-1]
+    return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。%s' % (
+        why, os.path.join(box, 'band.db'), '没有备份，怎么办由用户决定。' if not saved else
+        '备份在 %s，从新到旧：%s\n恢复哪一份由用户决定。恢复时先让所有聊天停下，把 band.db、'
+        'band.db-wal、band.db-shm 都挪走，再把那一份复制成 band.db。'
+        % (os.path.join(box, 'backup'), '、'.join(saved))))
 
 
 def raw(path, wait=30):
