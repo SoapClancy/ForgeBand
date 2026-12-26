@@ -26,8 +26,10 @@ def only_here(d):
                                '--ignore-submodules=none')
     if failed:
         return 'Git 读不了它'
-    if changed:
-        return '有没提交的改动'
+    _, marked = work.git(d, 'ls-files', '-v')      # status is silent about what is not H here
+    private = os.listdir(work.git(d, 'rev-parse', '--absolute-git-dir')[1])      # an autostash
+    if changed or {x[0] for x in marked.splitlines()} - {'H'} or 'rebase-merge' in private:
+        return '有没提交的改动，或做了一半的 rebase'
     failed, lost = work.git(d, 'rev-list', '-n1', 'HEAD', '--not', '--branches', '--tags',
                             '--remotes')
     return '有不在任何分支上的提交' if failed or lost else None
@@ -36,10 +38,9 @@ def only_here(d):
 def remove(path, busy):
     """Delete one thing. Returns why it is still there, or None."""
     if os.path.islink(path) or not os.path.isdir(path):
-        os.remove(path)
-        return None
+        return os.remove(path)
     if any((w + os.sep).startswith(base.real(path) + os.sep) for w in busy):
-        return '别的任务在用'
+        return '别的任务在用，或有人还没审完，别动'
     found = checkouts(path)
     for d in found:
         if only_here(d):
@@ -51,18 +52,21 @@ def remove(path, busy):
             return 'Git 不肯删 %s（锁着、有子模块，或沙盒里写不了 .git）' % os.path.basename(d)
     if os.path.isdir(path):
         shutil.rmtree(path)
-    return None
 
 
-def files(db, root, i):
+def files(db, root, i, here):
     """Clean up after task i. Returns what the agent has to know."""
-    here, tmp = os.getcwd(), os.path.join(root, base.BOX, 'tmp')
     os.chdir(root)      # Git does nothing in a folder that is gone
+    tmp = os.path.join(root, base.BOX, 'tmp')
     top, kept = os.path.join(tmp, str(i)), []
     active = rows(db, "SELECT id, workdir FROM tasks WHERE state NOT IN ('closed', 'dropped')")
+    busy = [base.real(t['workdir']) for t in active if t['workdir']]
+    busy += [base.real(top) for _ in rows(      # somebody was not done reviewing
+        db, "SELECT 1 FROM letters JOIN messages ON id = message WHERE task = ? AND read AND"
+            " job = 'review' AND state = 'dropped' AND candidate IN (SELECT id FROM candidates"
+            ' WHERE live)', i)]
     if os.path.isdir(top) and not os.path.islink(top):
-        busy = [base.real(t['workdir']) for t in active if t['workdir']]
-        whole = os.path.lexists(os.path.join(top, '.git'))      # the folder itself is a checkout
+        whole = base.real(top) in busy or top in checkouts(top)      # not only its parts
         for path in [top] if whole else [os.path.join(top, n) for n in sorted(os.listdir(top))]:
             try:
                 why = remove(path, busy)
@@ -74,7 +78,8 @@ def files(db, root, i):
             os.rmdir(top)
     out = ['这些没删，看看要不要：'] + kept if kept else []
     other = sorted(set(os.listdir(tmp) if os.path.isdir(tmp) else ())
-                   - {str(t['id']) for t in active} - {str(i), '.DS_Store'})
+                   - {str(t['id']) for t in active} - {str(i), '.DS_Store'}
+                   - {os.path.relpath(w, base.real(tmp)).split(os.sep)[0] for w in busy})
     if other:
         out.append('%s 里还有没关闭的任务都不用的：%s。要不要留，问用户。' % (tmp, '、'.join(other[:9])))
     if not os.path.isdir(here):
@@ -91,10 +96,9 @@ def size(root):
         return []
     sizes = sorted((int(k), path) for k, _, path in (
         line.partition('\t') for line in said.splitlines()) if k.isdigit())[::-1]
-    if not sizes or sizes[0][0] < BIG:
-        return []
-    return ['项目文件夹有 %d GB 了，告诉用户。最大的：%s' % (sizes[0][0] >> 20, '、'.join(
-        '%s %.1f GB' % (os.path.relpath(p, root), k / 1024.0 ** 2) for k, p in sizes[1:4]))]
+    return [] if not sizes or sizes[0][0] < BIG else [
+        '项目文件夹有 %d GB 了，告诉用户。最大的：%s' % (sizes[0][0] >> 20, '、'.join(
+            '%s %.1f GB' % (os.path.relpath(p, root), k / 1024.0 ** 2) for k, p in sizes[1:4]))]
 
 
 OLD = """CREATE TEMP VIEW old AS SELECT id FROM tasks t WHERE state IN ('closed', 'dropped')
@@ -103,21 +107,19 @@ OLD = """CREATE TEMP VIEW old AS SELECT id FROM tasks t WHERE state IN ('closed'
     AND (x.parent = t.id OR x.id = t.parent));
 CREATE TEMP VIEW gone AS SELECT id FROM items WHERE state = 'closed' AND by_user = 0
   AND closed < %f;
-UPDATE tasks SET body = NULL WHERE id IN old;
-UPDATE candidates SET note = NULL WHERE task IN old;
+UPDATE tasks SET body = NULL WHERE id IN old; UPDATE candidates SET note = NULL WHERE task IN old;
 UPDATE reviews SET body = NULL WHERE candidate IN (SELECT id FROM candidates WHERE task IN old);
 UPDATE messages SET body = NULL WHERE task IN old AND id NOT IN (SELECT message FROM letters WHERE
   state IN ('stored', 'notified') OR state = 'read' AND messages.kind != 'info');
-UPDATE items SET body = NULL WHERE id IN gone;
-DELETE FROM says WHERE task IN old OR item IN gone;
-DELETE FROM events WHERE at < %f;
+DELETE FROM says WHERE (task IN old OR item IN gone) AND created < %f;
+UPDATE items SET body = NULL WHERE id IN gone; DELETE FROM events WHERE at < %f;
 DROP VIEW old; DROP VIEW gone"""
 
 
 def words(db):
     """Of what was closed long ago only titles, summaries, versions and verdicts stay."""
     with tx(db):
-        for text in (OLD % ((now() - DAYS * 86400,) * 3)).split(';'):
+        for text in (OLD % ((now() - DAYS * 86400,) * 4)).split(';'):
             db.execute(text)
 
 
@@ -127,7 +129,7 @@ def handover(root, me):
     used, share = about.get('context_tokens') or 0, about.get('context') or 0
     if used < LONG and share < 50:
         return []
-    return ['这个聊天很长了（上下文 %s），每一句都要全部重读。告诉用户：想省额度，可以开一个新聊天，贴这句：'
+    return ['这个聊天很长了（上下文 %s），每一句都要全部重读。问用户：要不要开一个新聊天接着做，省额度。'
             % ('%d%%' % share if share else '%d 万 token' % (used // 10000)),
-            '  在 %s 里运行 %s join --takeover %s，接着做。' % (root, mail.command(), me['name']),
-            '用户说好，你就先 band leave "做到哪、下一步、没提交的在哪"。用户不换就照旧。']
+            '不换就照旧，以后不用再问。说好，你先 band leave "做到哪、下一步、没提交的在哪"，再请用户贴：',
+            '  在 %s 里运行 %s join --takeover %s，接着做。' % (root, mail.command(), me['name'])]

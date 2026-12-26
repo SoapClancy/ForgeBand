@@ -1,6 +1,7 @@
 """Closing a task deletes its temporary folder, and never anything that exists only there."""
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -110,6 +111,76 @@ class Closing(Case):
         self.assertIn('别的任务在用', self.close())
         self.assertEqual(self.left(), ['shared'])
 
+    def test_another_task_works_in_the_folder_itself(self):
+        self.a.run('task', 'add', '写字')
+        self.a.run('task', 'claim', 2, cwd=self.top)
+        self.put('notes')
+        self.assertIn('别的任务在用', self.close())
+        self.assertEqual(self.left(), ['notes'])
+        self.a.run('task', 'add', '又一个')
+        self.assertNotIn('都不用的', self.a.run('task', 'drop', 3, '不做'))      # task 2 does
+
+    def test_the_folder_itself_is_a_bare_repository(self):
+        self.git('clone', '-q', '--bare', self.project, self.top)
+        self.assertIn('1 是一个单独的 Git 仓库', self.close())
+        self.assertIn('HEAD', self.left())
+
+    def test_changes_that_git_is_quiet_about_stay(self):
+        for name, how in (('s', '--skip-worktree'), ('u', '--assume-unchanged')):
+            code = self.tree(name)
+            self.git('update-index', how, 'code.txt', cwd=code)
+            self.put(name, 'code.txt', text='only here')
+        code = self.tree('r')
+        self.put('r', 'new', text='a')
+        self.git('add', '-A', cwd=code)
+        self.git('commit', '-q', '-m', 'two', cwd=code)
+        self.put('r', 'new', text='only in the autostash')
+        subprocess.run(['git', '-C', code, 'rebase', '-q', '--autostash', '-x', 'false', 'main'],
+                       env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(self.git('status', '--porcelain', cwd=code), '')
+        self.close()
+        self.assertEqual(self.left(), ['r', 's', 'u'])
+
+    def review(self):
+        """Reviewer b has read the request for task 2 and writes its own tests."""
+        b, c = self.chat('acme-1').join(), self.chat('chatgpt-1').join()
+        self.a.run('task', 'add', '写字')
+        self.a.run('task', 'claim', 2)
+        self.a.run('deliver', 2, '--commit', self.first, '--to', b.name)
+        b.run('inbox')
+        self.top = self.folder('project/.forgeband/tmp/2')
+        self.put('mine', 'attack.py')
+        return b, c
+
+    def test_somebody_was_not_done_reviewing(self):
+        _, c = self.review()
+        c.run('review', 2, '--commit', self.first, '--ok')
+        self.assertIn('还没审完', self.a.run('task', 'close', 2, '好了'))
+        self.assertEqual(self.left(), ['mine'])
+
+    def test_a_task_is_dropped_during_the_review(self):
+        self.review()
+        self.a.run('task', 'drop', 2, '不做')
+        self.assertEqual(self.left(), ['mine'])
+
+    def test_a_review_of_an_older_version_does_not_count(self):
+        b, _ = self.review()
+        two = self.commit('two')
+        self.a.run('deliver', 2, '--commit', two, '--to', b.name)
+        b.run('inbox')
+        b.run('review', 2, '--commit', two, '--ok')
+        self.a.run('task', 'close', 2, '好了')
+        self.assertIsNone(self.left())
+
+    def test_the_folder_i_stand_in_is_gone(self):
+        self.a.run('deliver', 1)
+        code = self.tree('code')
+        run = 'cd %s && rm -rf %s && %s' % (code, code, ' '.join(map(shlex.quote, self.a.argv(
+            '-C', self.project, 'task', 'close', 1, '好了'))))
+        self.assertEqual(subprocess.run(run, shell=True, env=self.a.environ(),
+                                        stdout=subprocess.PIPE).returncode, 2)
+        self.assertEqual(self.one('SELECT state FROM tasks')[0], 'delivered')      # nothing half done
+
     def test_git_is_told_to_look_somewhere_else(self):
         """As inside a hook: the state of another repository must not decide here."""
         self.tree('code')
@@ -201,6 +272,29 @@ class Words(Case):
         self.assertNotIn('旧细节', a.run('item', 'show', 3))
         self.assertEqual([self.one('SELECT body FROM messages WHERE id = ?', n)[0]
                           for n in letters], [None, '看看 2'])
+
+    def test_what_the_user_ruled_and_what_was_just_written_stays(self):
+        a, b = self.chat('claude-1').join(), self.chat('acme-1').join()
+        a.run('task', 'add', '登录', '--risk', '高')
+        a.run('task', 'claim', 1)
+        a.run('deliver', 1, '--commit', self.first)
+        b.run('inbox')
+        b.run('review', 1, '--commit', self.first, '--change', '--angle', '安全',
+              '--issue', '挡住：密码存明文')
+        a.run('item', 'dispute', 1, '这是测试账号')
+        b.run('item', 'close', 1, '用户定了：测试账号可以', '--user')
+        for n in (2, 3):
+            a.run('task', 'add', '小事', '--risk', '低')
+            a.run('task', 'claim', n)
+            a.run('deliver', n)
+            if n == 3:
+                a.run('task', 'note', 2, '刚写的')
+            a.run('task', 'close', n, '好了')
+            if n == 2:
+                self.later(31 * 86400)
+                a.run('inbox')
+        self.assertIn('用户定了：测试账号可以', a.run('item', 'show', 1))
+        self.assertIn('刚写的', a.run('task', 'show', 2))
 
 
 if __name__ == '__main__':

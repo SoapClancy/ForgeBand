@@ -577,7 +577,8 @@ def _close(db, me, n, why, by_user=False):
         raise Stop('#%s 是用户的决定，只有用户说了才能关（加 --user）' % n)
     if row['kind'] == 'issue' and not by_user:
         confirm(db, me, row)
-    db.execute("UPDATE items SET state = 'closed', closed = ? WHERE id = ?", (now(), n))
+    db.execute("UPDATE items SET state = 'closed', closed = ?, by_user = ? WHERE id = ?",
+               (now(), by_user, n))
     if why:
         tell(db, me, n, why, 'item')
 

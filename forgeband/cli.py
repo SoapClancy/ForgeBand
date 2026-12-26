@@ -301,6 +301,7 @@ def c_task(db, c):
         work.release(db, c.me, a.id, a.why, wrote=not a.wrote_nothing)
         print('任务 %d 交出去了' % a.id)
     else:
+        here = os.getcwd()      # if that folder is gone, stop before anything is done
         work.close(db, c.me, a.id, text_of(a.summary), drop=do == 'drop')
         print('任务 %d %s' % (a.id, '不做了' if do == 'drop' else '关闭了'))
         trouble = base.backup(db, c.root)
@@ -308,7 +309,7 @@ def c_task(db, c):
             print('但是团队数据库没备份成：%s。请告诉用户。' % trouble)
         else:
             clean.words(db)
-        for line in clean.files(db, c.root, a.id) + clean.size(c.root) + \
+        for line in clean.files(db, c.root, a.id, here) + clean.size(c.root) + \
                 clean.handover(c.root, c.me):
             print(line)
 

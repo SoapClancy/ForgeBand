@@ -330,8 +330,8 @@ def broken(root, why):
     return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。%s' % (
         why, os.path.join(box, 'band.db'), '没有备份，怎么办由用户决定。' if not saved else
         '备份在 %s，从新到旧：%s\n恢复哪一份由用户决定。恢复时先让所有聊天停下，把 band.db、'
-        'band.db-wal、band.db-shm 都挪走，再把那一份复制成 band.db。'
-        % (os.path.join(box, 'backup'), '、'.join(saved))))
+        'band.db-wal、band.db-shm 都挪走，再把那一份复制成 band.db。%s 里的编号文件夹先改名：编号会重新用。'
+        % (os.path.join(box, 'backup'), '、'.join(saved), os.path.join(box, 'tmp'))))
 
 
 def raw(path, wait=30):
