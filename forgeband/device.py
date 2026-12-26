@@ -10,7 +10,7 @@ import sqlite3
 import subprocess
 from contextlib import closing, suppress
 
-from . import base, mail, people
+from . import base, mail, people, quota
 from .base import Stop, now, one, rows, tx
 
 WAIT = 600       # after its time is up, a use is respected this much longer
@@ -98,43 +98,47 @@ def find(word, sims, provider):
 
 def over(use, running):
     """Its time was up long ago and no program works with it any more."""
-    names = [use['thing']] + [use['name']] * bool(SIM.match(use['thing']))
-    return now() >= use['until'] + WAIT and running != '' and not any(n in running for n in names)
+    kind, _, name = use['thing'].partition(':')      # in capitals; a build has no name to look for
+    names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
+        [use['name'].upper()] if SIM.match(kind) else [])
+    return now() >= use['until'] + WAIT and running != '' and not any(
+        n in running.upper() for n in names)
 
 
 def claim(db, agent, words, why, minutes, asked=False):
     """All of them or none. Raises Stop with the reason, or returns what to tell the agent."""
     if not 0 < minutes <= LONGEST:
         raise Stop('一次最多 %d 分钟，不够到时再领' % LONGEST)
+    if mail.paused(db, agent) or quota.until(db, agent):      # maybe since it asked for this
+        raise Stop('用户叫停了，或额度到线了：没领。能接着做了，要用再领。')
     who, root = me_as(db, agent), base.get(db, 'root')
     with closing(shared()) as all_:      # first: a sandbox may not ask about simulators either
         sims = simulators() if any(not OTHER.match(key(w)) for w in words) else {}
         want = dict(find(w, sims, agent['provider']) for w in words)
-        old = rows(all_, 'SELECT * FROM uses')
-        running = working() if any(now() > u['until'] for u in old) else ''
+        # The user may know that what still runs is no work: then only the time counts
+        running = ' ' if asked else working() if one(
+            all_, 'SELECT 1 FROM uses WHERE until < ?', now()) else ''
         with tx(all_):
-            if '编译' in want:
-                mine = [u['thing'] for u in rows(all_, "SELECT * FROM uses WHERE name = '编译'"
-                                                       ' AND who = ?', who)]
-                free = [n for n in ('编译%d' % i for i in range(1, BUILDS + 1)) if not (
-                    lambda u: u and not over(u, running))(one(
-                        all_, 'SELECT * FROM uses WHERE thing = ?', n))]
-                if not mine + free:
+            uses, busy = {u['thing']: u for u in rows(all_, 'SELECT * FROM uses')}, []
+            if '编译' in want:      # its own place again, or a free one
+                free = sorted((n not in uses or uses[n]['who'] != who, n) for n in (
+                    '编译%d' % i for i in range(1, BUILDS + 1)) if n not in uses
+                              or uses[n]['who'] == who or over(uses[n], running))
+                if not free:
                     raise Stop('已经有 %d 个大型编译在跑，等一个完了再来' % BUILDS)
-                want[(mine + free)[0]] = want.pop('编译')
-            busy = []
-            for thing, name in want.items():
-                u = one(all_, 'SELECT * FROM uses WHERE thing = ?', thing)
-                if u and u['who'] != who and not over(u, running):
-                    busy.append('%s：%s 在用（%s，%s）' % (
-                        name, u['agent'], os.path.basename(u['root']), left(u)))
-                elif not u and not asked and is_on(sims, thing):
-                    busy.append('%s：开着，但没人登记，可能有没用 ForgeBand 的聊天在用。先问用户，'
-                                '用户说可以再加 --user-ok' % name)
+                want[free[0][1]] = want.pop('编译')
+            lost = [uses[t] for t in want if t in uses and uses[t]['who'] != who]
+            for u in lost:
+                if not over(u, running):
+                    busy.append('%s：%s 在用（%s，%s）%s' % (
+                        want[u['thing']], u['agent'], os.path.basename(u['root']), left(u),
+                        '' if now() < u['until'] + WAIT else '。像是还有程序在用它：先问用户，'
+                        '用户说可以再加 --user-ok'))
+            busy += ['%s：开着，但没人登记，可能有没用 ForgeBand 的聊天在用。先问用户，用户说可以再加'
+                     ' --user-ok' % n for t, n in want.items()
+                     if t not in uses and not asked and is_on(sims, t)]
             if busy:
                 raise Stop('没领到，一个都没领：\n' + '\n'.join(busy) + '\n先做别的，别自己当它空着。')
-            lost = [u for u in rows(all_, 'SELECT * FROM uses WHERE who != ?', who)
-                    if u['thing'] in want]
             for thing, name in want.items():
                 all_.execute('INSERT OR REPLACE INTO uses VALUES (?, ?, ?, ?, ?, ?, ?)', (
                     thing, name, who, agent['name'], root, why, now() + minutes * 60))
@@ -170,7 +174,9 @@ def release(db, agent, words, leave_on=False, here=False):
 
 def inherit(db, agent, old):
     """Whoever takes over a chat goes on with what it used in this project."""
-    old = one(db, 'SELECT * FROM agents WHERE id = ?', old)
+    old = one(db, 'SELECT * FROM agents WHERE id = ? AND successor = ?', old, agent['id'])
+    if not old:
+        raise Stop('你没有接替它，它的设备不归你')
     with closing(shared()) as all_:
         all_.execute('UPDATE uses SET who = ?, agent = ? WHERE who = ? AND root = ?', (
             me_as(db, agent), agent['name'], me_as(db, old), base.get(db, 'root')))
@@ -227,14 +233,18 @@ def serve(db):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         shared().close()      # or it cannot be done here either: leave it to others
         for r in rows(db, waiting):
-            agent = one(db, 'SELECT * FROM agents WHERE id = ?', r['key'].split('-')[2])
-            gone, (what, args) = agent['left_at'] or agent['successor'], json.loads(r['value'])
+            agent = one(db, 'SELECT * FROM agents WHERE id = ?', r['key'].rsplit('-', 1)[1])
+            gone, kind = not agent or agent['left_at'] or agent['successor'], 'ask'
             try:
+                what, args = json.loads(r['value'])
                 said = '' if gone and what == 'claim' else DO[what](db, agent, *args)
                 kind = 'ask' if what == 'claim' else 'info'
             except Stop as e:
-                said, kind = str(e), 'ask'
+                said = str(e)
+            except (KeyError, TypeError, ValueError, AttributeError, sqlite3.InterfaceError):
+                said = '这个请求看不懂，没办。要用就再领一次。'      # and the next ones go on
             with tx(db):
                 db.execute('DELETE FROM meta WHERE key = ?', (r['key'],))
                 if not gone:
-                    mail.post(db, None, [agent['id']], kind, '你要的设备：' + said)
+                    mail.post(db, None, [agent['id']], kind, '你要的设备：' + (
+                        said.encode('utf-8', 'replace').decode()))

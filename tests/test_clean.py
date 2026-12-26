@@ -195,8 +195,24 @@ class Closing(Case):
         with open(os.path.join(other, 'x'), 'w'):
             pass
         os.symlink(other, self.top)
-        self.close()
+        self.assertIn('通到别处', self.close())
         self.assertEqual(os.listdir(other), ['x'])
+
+    def test_a_link_further_up_is_not_followed_either(self):
+        box = os.path.join(self.project, '.forgeband')
+        self.put('x')
+        for name in ('tmp', '.'):      # first tmp, then the whole box lies somewhere else
+            path = os.path.normpath(os.path.join(box, name))
+            away = os.path.join(self.tmp, 'away-' + os.path.basename(path).strip('.'))
+            os.rename(path, away)
+            os.symlink(away, path)
+            self.a.run('task', 'add', '又一个')
+            n = self.one('SELECT max(id) FROM tasks')[0]
+            os.makedirs(os.path.join(box, 'tmp', str(n)))
+            self.assertIn('通到别处', self.a.run('task', 'drop', n, '不做'))
+            self.assertTrue(os.path.isdir(os.path.join(box, 'tmp', str(n))))
+        self.close()
+        self.assertEqual(self.left(), ['x'])
 
     def test_what_cannot_be_deleted_is_said(self):
         self.put('cache', 'x')

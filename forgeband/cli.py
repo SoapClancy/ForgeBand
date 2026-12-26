@@ -255,8 +255,6 @@ def c_device(db, c):
                         for u in device.listed()) or '没人占着什么')
         return
     args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [a.things, a.leave_on]
-    if a.do == 'claim':
-        work.running(db, c.me)
     print(device.do(db, c.me, a.do, *args))
 
 
