@@ -342,19 +342,21 @@ def tend(root, always=True):
             beat(db, root, 0)
 
 
-def aside(roots, always=True):
-    """Whatever hangs in some projects goes on by itself: 2 seconds are lost, however many."""
+def aside(roots, mine=None):
+    """Whatever hangs in some projects goes on by itself: 2 seconds are lost, however many.
+    A listener leaves out its own project, and looks for copies of a team before that."""
     end, twice = time.monotonic() + 2, base.twice(roots)
     for root in roots:
-        if root not in twice and (root not in jobs or not jobs[root].is_alive()):
-            jobs[root] = threading.Thread(target=tend, args=(root, always), daemon=True)
+        if root != mine and root not in twice and (root not in jobs or not jobs[root].is_alive()):
+            jobs[root] = threading.Thread(target=tend, args=(root, mine is None), daemon=True)
             jobs[root].start()
             jobs[root].join(max(0, end - time.monotonic()))
 
 
 def help_others(root):
     """Projects where nobody listens who may wake others: whoever listens anywhere does it."""
-    aside([r for r in base.projects()[0] if r != root] if people.hands() else [], always=False)
+    if people.hands():
+        aside(base.projects()[0], root)
 
 
 def watch(root, agent_id, pid_hint=None, tick=5, say=print):
