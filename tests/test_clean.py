@@ -73,7 +73,7 @@ class Closing(Case):
         out = self.close()
         self.assertEqual(self.left(), ['bare', 'changed', 'deep', 'locked', 'lost', 'new'])
         for name, why in (('changed', '有没提交的改动'), ('new', '有没提交的改动'),
-                          ('lost', '有不在任何分支上的提交'), ('deep', 'down 是一个单独的'),
+                          ('lost', '有不在任何分支上的提交'), ('deep', 'deep/down 是一个单独的'),
                           ('bare', '是一个单独的'), ('locked', 'Git 不肯删')):
             self.assertRegex(out, '%s：.*%s' % (os.path.join(self.top, name), why))
         self.assertEqual(self.git('status', '--porcelain', cwd=changed), 'A  one')

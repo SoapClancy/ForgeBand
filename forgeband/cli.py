@@ -309,7 +309,7 @@ def c_task(db, c):
         else:
             clean.words(db)
         for line in clean.files(db, c.root, a.id) + clean.size(c.root) + \
-                clean.handover(db, c.root, c.me):
+                clean.handover(c.root, c.me):
             print(line)
 
 

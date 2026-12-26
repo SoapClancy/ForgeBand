@@ -1,12 +1,10 @@
-"""What a closed task leaves behind: its temporary folder, and old words nobody needs any more.
-
-Files are deleted only in .forgeband/tmp/<number of the task>, and only what exists elsewhere too
-or was never kept in Git. Everything else stays and is named."""
+"""What a closed task leaves behind. Files are deleted only in .forgeband/tmp/<number of the task>,
+and only what exists elsewhere too or was never kept in Git. Everything else stays and is named."""
 import os
 import shutil
 import subprocess
 
-from . import base, mail, people, view, work
+from . import base, mail, people, work
 from .base import now, rows, tx
 
 DAYS = 30              # after this long only the summary of a closed task stays
@@ -44,14 +42,13 @@ def remove(path, busy):
         return '别的任务在用'
     found = checkouts(path)
     for d in found:
-        why = only_here(d)
-        if why:
-            return why if d == path else '%s %s' % (os.path.relpath(d, path), why)
+        if only_here(d):
+            return '%s %s' % (os.path.relpath(d, os.path.dirname(path)), only_here(d))
     for d in reversed(found):      # Git looks once more, and refuses what it would lose
         _, common = work.git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir')
         failed, _ = work.git(common, 'worktree', 'remove', d)
         if failed:
-            return 'Git 不肯删 %s（锁着、有子模块，或沙盒里写不了 .git）' % os.path.relpath(d, path)
+            return 'Git 不肯删 %s（锁着、有子模块，或沙盒里写不了 .git）' % os.path.basename(d)
     if os.path.isdir(path):
         shutil.rmtree(path)
     return None
@@ -100,42 +97,37 @@ def size(root):
         '%s %.1f GB' % (os.path.relpath(p, root), k / 1024.0 ** 2) for k, p in sizes[1:4]))]
 
 
-OLD = """(SELECT id FROM tasks t WHERE state IN ('closed', 'dropped') AND closed < %f
-  AND NOT EXISTS (SELECT 1 FROM items WHERE task = t.id AND state != 'closed')
+OLD = """CREATE TEMP VIEW old AS SELECT id FROM tasks t WHERE state IN ('closed', 'dropped')
+  AND closed < %f AND NOT EXISTS (SELECT 1 FROM items WHERE task = t.id AND state != 'closed')
   AND NOT EXISTS (SELECT 1 FROM tasks x WHERE x.state NOT IN ('closed', 'dropped')
-    AND (x.parent = t.id OR x.id = t.parent)))"""
+    AND (x.parent = t.id OR x.id = t.parent));
+CREATE TEMP VIEW gone AS SELECT id FROM items WHERE state = 'closed' AND by_user = 0
+  AND closed < %f;
+UPDATE tasks SET body = NULL WHERE id IN old;
+UPDATE candidates SET note = NULL WHERE task IN old;
+UPDATE reviews SET body = NULL WHERE candidate IN (SELECT id FROM candidates WHERE task IN old);
+UPDATE messages SET body = NULL WHERE task IN old AND id NOT IN (SELECT message FROM letters WHERE
+  state IN ('stored', 'notified') OR state = 'read' AND messages.kind != 'info');
+UPDATE items SET body = NULL WHERE id IN gone;
+DELETE FROM says WHERE task IN old OR item IN gone;
+DELETE FROM events WHERE at < %f;
+DROP VIEW old; DROP VIEW gone"""
 
 
 def words(db):
     """Of what was closed long ago only titles, summaries, versions and verdicts stay."""
-    before = now() - DAYS * 86400
-    old = OLD % before
     with tx(db):
-        for text in ('UPDATE tasks SET body = NULL WHERE id IN ' + old,
-                     'UPDATE candidates SET note = NULL WHERE task IN ' + old,
-                     'UPDATE reviews SET body = NULL WHERE candidate IN'
-                     ' (SELECT id FROM candidates WHERE task IN %s)' % old,
-                     'DELETE FROM says WHERE task IN ' + old,
-                     'UPDATE messages SET body = NULL WHERE task IN %s AND id NOT IN'
-                     " (SELECT message FROM letters WHERE state IN ('stored', 'notified')"
-                     " OR state = 'read' AND messages.kind != 'info')" % old):
+        for text in (OLD % ((now() - DAYS * 86400,) * 3)).split(';'):
             db.execute(text)
-        gone = "SELECT id FROM items WHERE state = 'closed' AND by_user = 0 AND closed < ?"
-        db.execute('DELETE FROM says WHERE item IN (%s)' % gone, (before,))
-        db.execute('UPDATE items SET body = NULL WHERE id IN (%s)' % gone, (before,))
-        db.execute('DELETE FROM events WHERE at < ?', (before,))
 
 
-def handover(db, root, me):
+def handover(root, me):
     """What to say when a chat has become long: a new one goes on for a fraction of the tokens."""
     about = me['session'] and people.adapter(me).ask('about', me['session'].split(':', 1)[1]) or {}
     used, share = about.get('context_tokens') or 0, about.get('context') or 0
     if used < LONG and share < 50:
         return []
-    mine = rows(db, "SELECT * FROM tasks WHERE owner = ? AND state IN ('doing', 'delivered')"
-                    ' ORDER BY id', me['id'])
     return ['这个聊天很长了（上下文 %s），每一句都要全部重读。告诉用户：想省额度，可以开一个新聊天，贴这句：'
             % ('%d%%' % share if share else '%d 万 token' % (used // 10000)),
             '  在 %s 里运行 %s join --takeover %s，接着做。' % (root, mail.command(), me['name']),
-            '用户说好，你就先 band leave "做到哪、下一步、没提交的在哪"。用户不换就照旧。'] + [
-            '- 手上还有任务 %d %s' % (t['id'], view.short(t['title'])) for t in mine[:5]]
+            '用户说好，你就先 band leave "做到哪、下一步、没提交的在哪"。用户不换就照旧。']
