@@ -56,9 +56,8 @@ def wake(session, text):
 
 
 def records(pattern):
-    found = glob.glob(os.path.join(HOME, 'sessions', '*', '*', '*', pattern))
     times = []
-    for path in found:
+    for path in glob.glob(os.path.join(HOME, 'sessions', '*', '*', '*', pattern)):
         with contextlib.suppress(OSError):
             times.append((os.path.getmtime(path), path))
     return sorted(times, reverse=True)
@@ -116,11 +115,13 @@ def newest(found):
             limits = d['payload'].get('rate_limits') or {}
             if limits.get('limit_id') != 'codex' or not limits.get('primary'):
                 continue
-            if best is None or stamp(d) > best['at']:
-                windows = [limits[k] for k in ('primary', 'secondary') if limits.get(k)]
-                best = {'at': stamp(d), 'windows': [
-                    {'minutes': w['window_minutes'], 'used': w['used_percent'],
-                     'resets': w['resets_at']} for w in windows]}
+            at, windows = stamp(d), [{'minutes': w['window_minutes'], 'used': w['used_percent'],
+                                      'resets': w['resets_at']} for w in (
+                                          limits.get('primary'), limits.get('secondary')) if w]
+            old = best['windows'] if best and at == best['at'] else []
+            if not best or at >= best['at']:      # of two at one moment the fuller number holds
+                best = {'at': at, 'windows': list({w['minutes']: w for w in sorted(
+                    windows + old, key=lambda w: (w['minutes'], w['used']))}.values())}
             break
     blamed = False
     for at in sorted(at for at in deaths if best and at >= best['at']):
