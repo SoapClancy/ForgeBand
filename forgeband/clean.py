@@ -46,9 +46,9 @@ def remove(path, busy):
         if only_here(d):
             return '%s %s' % (os.path.relpath(d, os.path.dirname(path)), only_here(d))
     for d in reversed(found):      # Git looks once more, and refuses what it would lose
-        _, common = work.git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir')
-        failed, _ = work.git(common, 'worktree', 'remove', d)
-        if failed:
+        entry = work.git(d, 'rev-parse', '--absolute-git-dir')[1]      # deleted last, or not at all
+        if not os.access(os.path.dirname(entry), os.W_OK) or work.git(
+                os.path.dirname(entry), 'worktree', 'remove', d)[0] and os.path.isdir(entry):
             return 'Git 不肯删 %s（锁着、有子模块，或沙盒里写不了 .git）' % os.path.basename(d)
     if os.path.isdir(path):
         shutil.rmtree(path)
@@ -76,7 +76,7 @@ def files(db, root, i, here):
                 why = '没删成：%s' % e
             if why:
                 kept.append('- %s：%s' % (path, why))
-        if not kept and os.path.isdir(top):
+        with base.contextlib.suppress(OSError):      # something is left, or was just written there
             os.rmdir(top)
     out = ['这些没删，看看要不要：'] + kept if kept else []
     other = sorted(set(os.listdir(tmp) if os.path.isdir(tmp) else ())
