@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import unicodedata
 from contextlib import closing, suppress
 
 from . import base, mail, people, quota
@@ -14,7 +15,8 @@ from .base import Stop, now, one, rows, tx
 WAIT = 600       # after its time is up, a use is respected this much longer
 BUILDS = 3       # heavy builds at the same time
 LONGEST = 240    # minutes for one claim, or a forgotten one keeps everybody away
-OTHER = re.compile('(真机|应用):.|编译$')      # nobody can look these up: they go by their name
+# Nobody can look these up: they go by their name, a real device never by its number
+OTHER = re.compile('(真机:(?![0-9A-F-]{24,}$)|应用:).|编译$')
 SIM = re.compile('[0-9A-F-]{36}$')
 IDLE = 'CoreSimulator/Devices/', 'device claim', ' notifyutil '      # its own programs: no work
 TABLE = ('CREATE TABLE IF NOT EXISTS uses (thing TEXT PRIMARY KEY, name TEXT, who TEXT, agent TEXT,'
@@ -58,12 +60,8 @@ def shared():
 def seen(text, *args):
     """Reading is also allowed in a sandbox."""
     with closing(base.raw(os.path.join(base.local(), 'machine.db'), 3)) as db:
-        try:
-            return rows(db, text, *args)
-        except sqlite3.OperationalError as e:
-            if 'no such table' in str(e):      # nobody ever claimed anything
-                return []
-            raise
+        there = one(db, "SELECT 1 FROM sqlite_master WHERE name = 'uses'")
+        return rows(db, text, *args) if there else []      # nobody ever claimed anything
 
 
 def me_as(db, agent):
@@ -72,7 +70,8 @@ def me_as(db, agent):
 
 def key(word):
     """One thing has one name, however it is typed."""
-    kind, _, name = re.sub('[\\s"\'`‘’“”「」]', '', word).replace('：', ':').partition(':')
+    word = re.sub('[\\s"\'`‘’“”「」『』]', '', unicodedata.normalize('NFKC', word))      # ：（） too
+    kind, _, name = word.partition(':')
     if kind == '应用':
         name = re.sub(r'\.app$', '', os.path.basename(name.rstrip('/')), flags=re.I)
     return (kind + (':' + name if name else '')).upper()
@@ -96,7 +95,7 @@ def over(use, running):
     """Its time was up long ago and no program works with it any more."""
     kind, _, name = key(use['thing']).partition(':')      # a build has no name to look for
     names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
-        [key(use['name'])] if SIM.match(kind) else [])
+        [key(use['name'])] if SIM.match(kind) else ['ID=00008', 'DEVICE00008'] * (kind == '真机'))
     return now() >= max(use['until'], base.woke()) + WAIT and running != '' and not any(
         n in key(running) for n in names)
 

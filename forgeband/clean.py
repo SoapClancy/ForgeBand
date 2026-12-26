@@ -16,7 +16,9 @@ BUILT = {'checkouts': ['workspace-state.json'], '_deps': ['CMakeCache.txt'],
 # What .git holds with nothing half done. Of a checkout Git deletes the rest without a word.
 DONE = set('objects packed-refs shallow hooks description branches HEAD ORIG_HEAD FETCH_HEAD index'
            ' REBASE_HEAD COMMIT_EDITMSG MERGE_RR AUTO_MERGE NOTES_MERGE_WORKTREE logs refs config'
-           ' sharedindex reftable commondir gitdir info locked modules fsmonitor--daemon'.split())
+           ' sharedindex reftable commondir gitdir info locked modules lfs'
+           ' fsmonitor--daemon'.split())
+MADE = '^(commit|cherry|am|revert|merge|pull)'      # somebody worked: a build only checks out
 
 
 def changed(d):
@@ -24,23 +26,26 @@ def changed(d):
     failed, dirty = work.git(d, 'status', '--porcelain', '-unormal', '--ignore-submodules=none')
     if failed:
         return 'Git 读不了它'
-    marked = work.git(d, 'ls-files', '-vz')[1].split('\0')[:-1]      # status is silent about not H
+    marked = [x.split('\t', 1) for x in work.git(d, 'ls-files', '-vsz')[1].split('\0')[:-1]]
     half = {n.split('.')[0] for n in os.listdir(work.git(
         d, 'rev-parse', '--absolute-git-dir')[1])} - DONE
-    if dirty or half or [x for x in marked if x[0] != 'H' and os.path.lexists(d + '/' + x[2:])]:
+    # status is silent about what is not H, and about files where a submodule was not fetched
+    if dirty or half or [p for x, p in marked if x[0] != 'H' and os.path.lexists(d + '/' + p)
+                         or ' 160000 ' in x and '.git' not in next((
+                             b + n or ['.git'] for _, b, n in os.walk(d + '/' + p)), ['.git'])]:
         return '有没提交的改动，或做了一半的合并、rebase 之类' + ''.join(sorted(half))
 
 
 def fetched(d):
-    """A build put it there, and fetches the same again: nothing in it exists only here."""
-    up, name = os.path.split(os.path.dirname(d))      # what a build fetches is borrowed or packed
-    every = [d] + [work.git(g, 'rev-parse', '--show-toplevel')[1] or g for g, below, _ in os.walk(
-        d + '/.git/modules') if 'objects' in below]      # with its submodules
-    return any(os.path.isfile(up + '/' + n) for n in BUILT.get(name, ())) and (
-        work.git(d, 'config', 'remote.origin.mirror')[1] == 'true' or not any(
-            changed(x) or work.git(x, 'count-objects')[1][:2] != '0 ' or (0, '') != work.git(
-                x, 'rev-list', '-n1', '--all', '--reflog', 'HEAD', '--not', '--tags', '--remotes',
-                '--alternate-refs') for x in every))
+    """A build put it there, and fetches the same again: no repository in it has anything new."""
+    up, name = os.path.split(os.path.dirname(d))
+    return any(os.path.isfile(up + '/' + n) for n in BUILT.get(name, ())) and not any(
+        (work.git(x, 'config', 'remote.origin.mirror')[1] != 'true' or os.path.isdir(x + '/logs'))
+        and (changed(x) or work.git(x, 'log', '-g', '-1', '-E', '--grep-reflog=' + MADE)[1] or (
+            0, '') != work.git(x, 'rev-list', '-n1', '--all', '--reflog', 'HEAD', '--not', '--tags',
+                               '--remotes', '--alternate-refs')) for x in {d} | {
+            g[:-5] if g.endswith('/.git') else work.git(g, 'rev-parse', '--show-toplevel')[1] or g
+            for g, below, _ in os.walk(d) if {'objects', 'refs'} <= set(below)})
 
 
 def checkouts(folder):
@@ -96,7 +101,7 @@ def files(db, root, i, here):
     if os.path.isdir(top) and base.real(top) != top:
         kept.append('- %s：它或它上面有链接，通到别处，没动' % top)
     elif os.path.isdir(top):
-        whole = base.real(top) in busy or top in checkouts(top)      # not only its parts
+        whole = base.real(top) in busy or top in checkouts(top) or set(BUILT) & set(os.listdir(top))
         for path in [top] if whole else [os.path.join(top, n) for n in sorted(os.listdir(top))]:
             try:
                 why = remove(path, busy, live and live['version'])
@@ -112,9 +117,7 @@ def files(db, root, i, here):
                    - {os.path.relpath(w, base.real(tmp)).split(os.sep)[0] for w in busy})
     if other:
         out.append('%s 里还有没关闭的任务都不用的：%s。没人在里面做了就问用户：删，还是搬出 tmp 留着。' % (tmp, '、'.join(other[:9])))
-    if not os.path.isdir(here):
-        out.append('你刚才所在的文件夹删掉了，先 cd %s' % root)
-    return out
+    return out if os.path.isdir(here) else out + ['你刚才所在的文件夹删掉了，先 cd %s' % root]
 
 
 def size(root):

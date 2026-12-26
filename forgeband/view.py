@@ -196,10 +196,8 @@ def already_done(db, me_id, m):
 def task_text(db, me, t):
     out = [task_line(db, t).strip()] + ([t['title']] if short(t['title']) != t['title'] else [])
     out += [t['body']] if t['body'] else []
-    if t['files']:
-        out.append('负责的文件：' + '、'.join(t['files'].split('\n')))
-    if t['workdir']:
-        out.append('工作目录：' + t['workdir'])
+    out += ['负责的文件：' + t['files'].replace('\n', '、')] if t['files'] else []
+    out += ['工作目录：' + t['workdir']] if t['workdir'] else []
     for s in rows(db, 'SELECT * FROM (SELECT * FROM says WHERE task = ? ORDER BY id DESC LIMIT 5)'
                       ' ORDER BY id', t['id']):
         out.append('%s %s：%s' % (base.clock(s['created']), people.name_of(db, s['agent']),
@@ -221,6 +219,4 @@ def task_text(db, me, t):
             return '\n'.join(out)
     out += [item_line(i, True) for i in rows(
         db, "SELECT * FROM items WHERE task = ? AND state != 'closed' ORDER BY id", t['id'])]
-    if t['summary']:
-        out.append('小结：' + t['summary'])
-    return '\n'.join(out)
+    return '\n'.join(out + (['小结：' + t['summary']] if t['summary'] else []))

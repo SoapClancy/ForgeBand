@@ -418,6 +418,22 @@ class Shared(Case):
         self.assertIn('也归你了', y.run('join', '--takeover', x.name))
         self.assertIn('放掉了：真机:一', y.run('device', 'release'))
 
+    def test_a_real_device_goes_by_its_name_only(self):
+        self.claim(self.a, '真机:小明的 iPhone (2)')
+        self.assertIn('在用', self.claim(self.b, '真机：小明的iPhone（２）', code=2))
+        for number in ('00008150-001A2B3C4D5E6F70', PHONE, 'a1' * 20):
+            self.assertIn('真机:名字', self.claim(self.b, '真机:' + number, code=2))
+        self.claim(self.b, '真机:R5CT10ABCDE')      # short ones are names
+
+    def test_a_real_device_in_use_by_its_number(self):
+        from forgeband import device
+        use = {'thing': '真机:小明的IPHONE', 'name': 'x', 'until': 0}
+        for args, free in (('xcodebuild test -destination platform=iOS,id=00008150-001A', False),
+                           ('xcrun devicectl device install app --device 00008150-001A a.app', False),
+                           ('some app --launch-time-ticks=1700008150', True)):
+            self.assertIs(device.over(use, args), free, args)
+            self.assertIs(device.over(dict(use, thing='应用:FOO'), args), True)
+
     def test_two_that_an_older_version_let_have_one_thing(self):
         shared = sqlite3.connect(os.path.join(self.tmp, 'local', 'machine.db'))
         self.addCleanup(shared.close)

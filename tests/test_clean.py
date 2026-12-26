@@ -227,7 +227,8 @@ class Closing(Case):
                 ('tagged', lambda dep: (commit(dep), self.git('tag', '9.9', cwd=dep))),
                 ('pushed', lambda dep: (commit(dep, '-b', 'fix'), self.git(
                     'push', '-q', 'origin', 'fix', cwd=dep))),      # only to the mirror beside it
-                ('packed', lambda dep: (commit(dep), self.git('gc', '-q', cwd=dep))),
+                ('packed', lambda dep: (commit(dep), self.git('tag', '9', cwd=dep), self.git(
+                    'gc', '-q', cwd=dep))),
                 ('left', lambda dep: (commit(dep), self.git(      # only the reflog knows it now
                     'checkout', '-q', 'origin/HEAD', cwd=dep), self.git('gc', '-q', cwd=dep))),
                 ('hidden', lambda dep: (self.put(dep, 'code.txt'), self.git(
@@ -276,6 +277,35 @@ class Closing(Case):
             how(os.path.join(dep, 'libs', 'outer', 'libs', 'inner'))
         out = self.close()
         self.assertEqual(self.left(), ['branch', 'hidden', 'left', 'stash'], out)
+
+    def test_somebody_worked_in_a_folder_that_status_is_silent_about(self):
+        self.git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', self.project, 'lib')
+        self.git('commit', '-q', '-m', 'with lib')
+        code = os.path.join(self.top, 'code')
+        self.git('worktree', 'add', '-q', '--detach', code)
+        self.put(code, 'lib', 'code.txt')      # the submodule was not fetched there
+        self.git('worktree', 'add', '-q', '--detach', os.path.join(self.top, 'empty'))
+        dep = self.fetch(os.path.join(self.top, 'build'))
+        self.put(dep, '.git', 'info', 'exclude', text='.build\nPackages\n')
+        self.git('clone', '-q', self.project, os.path.join(dep, 'Packages', 'untouched'))
+        inner = self.fetch(os.path.join(dep, '.build'))
+        self.put(inner, 'code.txt')
+        mirror = os.path.join(self.fetch(os.path.join(self.top, 'other')), '../../repositories/dep-1a2b')
+        self.git('worktree', 'add', '-q', '-b', 'fix', os.path.join(self.top, 'a-fix'), cwd=mirror)
+        self.git('commit', '-q', '--allow-empty', '-m', 'mine', cwd=os.path.join(self.top, 'a-fix'))
+        out = self.close()
+        self.assertEqual(self.left(), ['build', 'code', 'other'], out)
+
+    def test_a_build_right_in_the_folder_of_the_task(self):
+        dep = self.fetch(self.top)
+        self.put(dep, 'code.txt')
+        self.close()
+        self.assertEqual(self.left(), ['checkouts', 'repositories', 'workspace-state.json'])
+        self.git('log', '-1', cwd=dep)      # it borrows what it needs from the mirror beside it
+        self.a.run('task', 'add', '又一件')
+        self.fetch(self.top[:-1] + '2')
+        self.a.run('task', 'drop', 2, '不做')
+        self.assertFalse(os.path.exists(self.top[:-1] + '2'))
 
     def test_a_newer_version_and_the_cache_are_fetched_too(self):
         dep = self.fetch(os.path.join(self.top, 'build'))
