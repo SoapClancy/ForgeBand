@@ -103,6 +103,12 @@ class Case(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr.decode())      # git may also warn there
         return r.stdout.decode().strip()
 
+    def wait_for(self, *command):
+        """A program that runs until the test is over."""
+        p = subprocess.Popen(command, stdout=subprocess.DEVNULL)
+        self.addCleanup(stop, p)
+        return p
+
     def commit(self, text):
         with open(os.path.join(self.project, 'code.txt'), 'a') as f:
             f.write(text + '\n')

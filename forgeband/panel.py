@@ -9,7 +9,7 @@ import secrets
 import sqlite3
 import threading
 
-from . import base, mail, people, quota, view, work
+from . import base, device, mail, people, quota, view, work
 from .base import Stop, ago, now, rows, tx
 
 PORT = 4717
@@ -141,7 +141,11 @@ def data():
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
                 '这个项目的记录打不开，要你决定怎么办'], 'broken': str(e) if isinstance(e, Stop)
                         else '读不出来：%s %s' % (type(e).__name__, e)})
-    return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong,
+    try:
+        uses = device.listed()
+    except (OSError, sqlite3.Error):
+        uses = []
+    return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses,
             'roles': {k: title for k, (title, _) in people.role_cards().items()}}
 
 

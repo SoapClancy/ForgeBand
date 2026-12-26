@@ -275,6 +275,9 @@ function draw(d) {
   $("needs").hidden = !needs.length;
   $("needs").replaceChildren(...needs.map(([text, where]) => h("li", "", mark("bad"), h("span", "", text), h("span", "where", where))));
   $("accounts").replaceChildren(...accounts(d.projects, d.now));
+  const where = path => (d.projects.find(p => p.path === path) || { name: path }).name;
+  if (d.uses.length) $("accounts").append(h("div", "account", h("b", "", "共用的设备"), d.uses.map(u =>
+    h("span", "window", `${u.name}：${u.agent}（${where(u.path)}）在${u.why}，${u.left}`))));
   const still = p => p.needs.length || p.agents.some(a => a.quiet < 86400) ? 0 : 1;      // or else they would jump about
   const at = document.activeElement.dataset.path, count = d.projects.length;
   $("projects").replaceChildren(...d.projects.slice().sort((a, b) => still(a) - still(b)).map(p => project(p, d.now, count)));

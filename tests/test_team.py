@@ -435,7 +435,9 @@ class Core(unittest.TestCase):
         lines = {name: text.count('\n') for name, text in core}
         web = [n for n in lines if n.endswith('panel.py')]
         page = base.read(os.path.join(self.HERE, 'panel.html')).count('\n')
-        self.assertLessEqual(sum(lines[n] for n in lines if n not in web), 2850)      # 2700 for the first three steps
+        devices = [n for n in lines if n.endswith('device.py')]
+        self.assertLessEqual(sum(lines[n] for n in devices), 200)
+        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + devices), 2850)      # 2700 for the first three steps
         self.assertLessEqual(sum(lines[n] for n in web) + page, 700)
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 150, name)

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from . import base, people, quota, work
+from . import base, device, people, quota, work
 from .base import Stop, now, one, rows, tx
 
 WAKES = "('ask', 'user', 'test')"
@@ -323,6 +323,7 @@ def beat(db, root, me):
     db.execute('INSERT OR REPLACE INTO listeners VALUES (?, ?, ?, ?, ?)',
                (me, os.getpid(), now(), ' '.join(people.hands()), base.VERSION))
     quota.refresh(db)
+    device.serve(db)
     pump(db, root, me)
 
 

@@ -6,7 +6,7 @@ import shlex
 import sqlite3
 import sys
 
-from . import base, mail, people, quota, view, work
+from . import base, device, mail, people, quota, view, work
 from .base import Stop, now, one, rows, tx
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -38,6 +38,9 @@ def status(db, agent, as_name):
         tail = '规则有新版 %s，运行 band rules' % base.VERSION
     hint = '' if ok else '（没人能替你收信）' if people.adapter(agent).PUSH else \
         '（在后台运行 %s watch）' % mail.command(base.get(db, 'root'), as_name)
+    uses = device.held(db, agent)
+    tail = ''.join('占着 %s，%s｜' % (u['name'], device.left(u) + (
+        '：再领一次或放掉' if u['until'] < now() + 300 else '')) for u in uses[:2]) + tail
     todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
     return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (
@@ -119,6 +122,9 @@ def c_leave(db, c):
         db.execute('UPDATE agents SET left_at = ?, waiting = NULL, waiting_until = NULL'
                    ' WHERE id = ?', (now(), c.me['id']))
         base.note(db, c.me['id'], '交班：%s' % c.a.why)
+    freed = device.let_go(db, c.me)
+    if freed:
+        print(freed)
     print('已交班。你的任务别人可以直接接；新聊天接替你：band join --takeover %s' % c.me['name'])
 
 
@@ -229,12 +235,28 @@ def c_usage(db, c):
             raise Stop('登记的额度还没到停下线，不用停。到线了就先登记读数，再 --stop。')
         with tx(db):
             mail.post(db, c.me['id'], [c.me['id']], 'ask', '额度恢复了，接着做：' + c.a.stop)
+        print(device.let_go(db, c.me) or '没有占着设备')
         print('记下了。结束这一轮，预计 %s 恢复%s' % (
             base.clock(when), '后会叫你。' if mail.reachable(db, c.me)
             else '。可是现在收信不通，到时没人能叫你：先按状态行说的接通，不行就告诉用户。'))
     else:
         print('；'.join('%s 已用 %d%%' % (quota.span(r['minutes']), r['used'])
                        for r in quota.known(db, c.me)) or '没有额度读数')
+
+
+def c_device(db, c):
+    a = c.a
+    if a.do == 'list':
+        print('\n'.join('%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u
+                        for u in device.listed()) or '没人占着什么')
+        return
+    args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [a.things, a.leave_on]
+    if a.do == 'claim':
+        work.running(db, c.me)
+    try:
+        print(getattr(device, a.do)(db, c.me, *args))
+    except (OSError, sqlite3.Error):      # a sandbox
+        print(device.ask(db, c.me, {a.do: args}))
 
 
 def c_pause(db, c):
@@ -354,7 +376,7 @@ def c_item(db, c):
 
 
 READING = {'state': 1, 'who': 1, ('task', 'list'): 1, ('task', 'show'): 1, ('item', 'list'): 1,
-           ('item', 'show'): 1}
+           ('item', 'show'): 1, ('device', 'list'): 1}
 
 
 def parser():
@@ -394,6 +416,13 @@ def parser():
     cmd('review', '审一个版本', ('id', num), ('--commit', {'required': True}), ('--ok', flag),
         ('--change', flag), ('--issue', {'action': 'append'}), ('--close', many), ('--angle', {}),
         ('--body', text))
+    d = cmd('device', '几个项目共用的：模拟器、真机、应用、大型编译').add_subparsers(
+        dest='do', metavar='做什么', required=True)
+    cmd('list', '谁占着什么', under=d)
+    cmd('claim', '先领再用，一对就一起领', ('things', {'nargs': '+'}),
+        ('--for', {'dest': 'why', 'required': True, 'metavar': '干什么'}),
+        ('--minutes', {'type': int, 'default': 60}), ('--user-ok', flag), under=d)
+    cmd('release', '用完放掉', ('things', {'nargs': '*'}), ('--leave-on', flag), under=d)
     t = cmd('task', '任务').add_subparsers(dest='do', metavar='做什么', required=True)
     cmd('list', '没关闭的', ('--all', flag), under=t)
     cmd('show', '看一个', ('id', num), under=t)
