@@ -16,8 +16,7 @@ BUILDS = 3       # heavy builds at the same time
 LONGEST = 240    # minutes for one claim, or a forgotten one keeps everybody away
 OTHER = re.compile('(真机|应用):.|编译$')      # nobody can look these up: they go by their name
 SIM = re.compile('[0-9A-F-]{36}$')
-# No work: what a simulator itself runs, a claim being made, a helper that apps keep for each one
-IDLE = 'CoreSimulator/Devices/', 'device claim', ' notifyutil '
+IDLE = 'CoreSimulator/Devices/', 'device claim', ' notifyutil '      # its own programs: no work
 TABLE = ('CREATE TABLE IF NOT EXISTS uses (thing TEXT PRIMARY KEY, name TEXT, who TEXT, agent TEXT,'
          ' root TEXT, why TEXT, until REAL, since REAL)')
 
@@ -116,7 +115,8 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
         if a['left_at'] or a['successor'] or mail.paused(db, a) or quota.until(db, a):
             raise Stop('用户叫停了，额度到线了，或你已经交班：没领。能接着做了，要用再领。')
         with tx(all_):
-            uses = {key(u['thing']): u for u in rows(all_, 'SELECT * FROM uses ORDER BY until')}
+            every = rows(all_, 'SELECT * FROM uses')      # an older version may have a thing twice
+            uses = {key(u['thing']): u for u in every}
             if '编译' in want:      # its own place again, or an unused one, or an old one
                 free = sorted((uses[n]['who'] != who if n in uses else .5, n) for n in (
                     '编译%d' % i for i in range(1, BUILDS + 1)) if n not in uses
@@ -124,7 +124,7 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
                 if not free:
                     raise Stop('已经有 %d 个大型编译在跑，等一个完了再来' % BUILDS)
                 want[free[0][1]] = want.pop('编译')
-            lost = [uses[t] for t in want if t in uses and uses[t]['who'] != who]
+            lost = [u for u in every if key(u['thing']) in want and u['who'] != who]
             busy = ['%s：%s 在用（%s，%s）%s' % (u['name'], u['agent'], os.path.basename(u['root']), left(
                 u), '。用户同意也还不行：请用户叫它放掉' * asked if now() < max(u['until'], base.woke()) + WAIT
                     else '。像是还有程序在用：用户说可以再加 --user-ok') for u in lost if not over(u, running)]
@@ -132,6 +132,7 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
                      for t, n in want.items() if t not in uses and not asked and is_on(sims, t)]
             if busy:
                 raise Stop('没领到，一个都没领：\n' + '\n'.join(busy) + '\n先做别的，别自己当它空着。')
+            all_.executemany('DELETE FROM uses WHERE thing = ?', [(u['thing'],) for u in lost])
             for thing, name in want.items():
                 all_.execute('INSERT OR REPLACE INTO uses SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8'
                              ' WHERE NOT EXISTS (SELECT 1 FROM uses WHERE thing = ?1 AND who = ?3'

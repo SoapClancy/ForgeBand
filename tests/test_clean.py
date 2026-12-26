@@ -228,6 +228,8 @@ class Closing(Case):
                 ('pushed', lambda dep: (commit(dep, '-b', 'fix'), self.git(
                     'push', '-q', 'origin', 'fix', cwd=dep))),      # only to the mirror beside it
                 ('packed', lambda dep: (commit(dep), self.git('gc', '-q', cwd=dep))),
+                ('left', lambda dep: (commit(dep), self.git(      # only the reflog knows it now
+                    'checkout', '-q', 'origin/HEAD', cwd=dep), self.git('gc', '-q', cwd=dep))),
                 ('hidden', lambda dep: (self.put(dep, 'code.txt'), self.git(
                     'update-index', '--skip-worktree', 'code.txt', cwd=dep))),
                 ('halfway', lambda dep: self.put(dep, '.git', 'rebase-merge', 'message')),
@@ -242,9 +244,38 @@ class Closing(Case):
         self.env['GIT_CONFIG_GLOBAL'] = os.path.join(self.tmp, 'config')
         out = self.close()
         self.assertEqual(self.left(), sorted([
-            'changed', 'committed', 'branch', 'stash', 'tagged', 'pushed', 'packed', 'new',
-            'hidden', 'halfway',
-            'stranger', 'strange']), out)
+            'changed', 'committed', 'branch', 'stash', 'tagged', 'pushed', 'packed', 'hidden',
+            'halfway', 'left', 'new', 'stranger', 'strange']), out)
+
+    def test_the_submodules_of_what_a_build_fetched(self):
+        """Nobody works in most of them: then they go, like the rest."""
+        def commit(sub, *branch):
+            self.put(sub, 'code.txt')
+            self.git('checkout', '-q', *(branch or ('--detach',)), cwd=sub)
+            self.git('commit', '-q', '-am', 'mine', cwd=sub)
+            self.git('checkout', '-q', '--detach', 'origin/HEAD', cwd=sub)
+
+        self.env['GIT_CONFIG_GLOBAL'] = os.path.join(self.tmp, 'config')
+        self.git('config', '--global', 'protocol.file.allow', 'always')
+        for name in ('inner', 'outer'):      # one in the other, as deep as they come
+            self.git('clone', '-q', self.project, os.path.join(self.tmp, name))
+        for name, sub in (('outer', 'inner'), ('project', 'outer')):
+            where = os.path.join(self.tmp, name)
+            self.git('submodule', '--quiet', 'add', 'file://' + os.path.join(self.tmp, sub),
+                     'libs/' + sub, cwd=where)
+            self.git('commit', '-q', '-m', 'with ' + sub, cwd=where)
+        for name, how in (
+                ('untouched', lambda sub: None),
+                ('branch', lambda sub: commit(sub, '-b', 'mine')),
+                ('left', commit),
+                ('stash', lambda sub: (self.put(sub, 'code.txt'), self.git('stash', '-q', cwd=sub))),
+                ('hidden', lambda sub: (self.put(sub, 'code.txt'), self.git(
+                    'update-index', '--assume-unchanged', 'code.txt', cwd=sub)))):
+            dep = self.fetch(os.path.join(self.top, name))
+            self.git('submodule', '--quiet', 'update', '--init', '--recursive', cwd=dep)
+            how(os.path.join(dep, 'libs', 'outer', 'libs', 'inner'))
+        out = self.close()
+        self.assertEqual(self.left(), ['branch', 'hidden', 'left', 'stash'], out)
 
     def test_a_newer_version_and_the_cache_are_fetched_too(self):
         dep = self.fetch(os.path.join(self.top, 'build'))

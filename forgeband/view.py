@@ -195,8 +195,7 @@ def already_done(db, me_id, m):
 
 def task_text(db, me, t):
     out = [task_line(db, t).strip()] + ([t['title']] if short(t['title']) != t['title'] else [])
-    if t['body']:
-        out.append(t['body'])
+    out += [t['body']] if t['body'] else []
     if t['files']:
         out.append('负责的文件：' + '、'.join(t['files'].split('\n')))
     if t['workdir']:

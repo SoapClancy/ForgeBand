@@ -54,9 +54,7 @@ def clock(t):
 
 def ago(seconds):
     m = int(max(0, seconds) // 60)
-    if m < 60:
-        return '%d 分钟' % m
-    return '%d 小时' % (m // 60) if m < 2880 else '%d 天' % (m // 1440)
+    return '%d 分钟' % m if m < 60 else '%d 小时' % (m // 60) if m < 2880 else '%d 天' % (m // 1440)
 
 
 def read(path):

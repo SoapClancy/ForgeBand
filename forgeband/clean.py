@@ -34,10 +34,13 @@ def changed(d):
 def fetched(d):
     """A build put it there, and fetches the same again: nothing in it exists only here."""
     up, name = os.path.split(os.path.dirname(d))      # what a build fetches is borrowed or packed
+    every = [d] + [work.git(g, 'rev-parse', '--show-toplevel')[1] or g for g, below, _ in os.walk(
+        d + '/.git/modules') if 'objects' in below]      # with its submodules
     return any(os.path.isfile(up + '/' + n) for n in BUILT.get(name, ())) and (
-        work.git(d, 'config', 'remote.origin.mirror')[1] == 'true' or not changed(d)
-        and work.git(d, 'count-objects')[1][:2] == '0 ' and (0, '') == work.git(d, 'rev-list',
-            '-n1', '--all', 'HEAD', '--not', '--tags', '--remotes', '--alternate-refs'))
+        work.git(d, 'config', 'remote.origin.mirror')[1] == 'true' or not any(
+            changed(x) or work.git(x, 'count-objects')[1][:2] != '0 ' or (0, '') != work.git(
+                x, 'rev-list', '-n1', '--all', '--reflog', 'HEAD', '--not', '--tags', '--remotes',
+                '--alternate-refs') for x in every))
 
 
 def checkouts(folder):
@@ -46,7 +49,7 @@ def checkouts(folder):
     for d, below, names in os.walk(folder):
         if '.git' in below + names or 'HEAD' in names and 'objects' in below or os.path.ismount(d):
             if not os.path.ismount(d) and fetched(d):
-                below.clear()      # with its submodules
+                below.clear()
             else:
                 found.append(d)
     return found

@@ -418,6 +418,23 @@ class Shared(Case):
         self.assertIn('也归你了', y.run('join', '--takeover', x.name))
         self.assertIn('放掉了：真机:一', y.run('device', 'release'))
 
+    def test_two_that_an_older_version_let_have_one_thing(self):
+        shared = sqlite3.connect(os.path.join(self.tmp, 'local', 'machine.db'))
+        self.addCleanup(shared.close)
+        self.claim(self.a, '真机:MY PHONE')
+        shared.execute("UPDATE uses SET thing = 'x'")
+        shared.commit()
+        self.claim(self.b, '真机:MYPHONE', more=['--minutes', 90])
+        shared.execute("UPDATE uses SET thing = '真机:MY PHONE' WHERE thing = 'x'")
+        shared.commit()
+        for chat in (self.a, self.b):      # neither may go on until the other gives it back
+            self.assertIn('在用', self.claim(chat, '真机:My Phone', code=2))
+        self.assertEqual(shared.execute('SELECT count(*) FROM uses').fetchone()[0], 2)
+        self.b.run('device', 'release', cwd=self.other)
+        self.claim(self.a, '真机:My Phone')
+        self.assertIn('放掉了', self.a.run('device', 'release', '真机:my phone'))
+        self.assertEqual(shared.execute('SELECT count(*) FROM uses').fetchone()[0], 0)
+
     def test_only_the_status_line_tells_what_is_held(self):
         x = self.chat('acme-1').join()
         self.claim(self.a, '应用:Bar')
