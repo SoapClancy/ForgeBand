@@ -244,8 +244,7 @@ clicked = threading.Event()
 def carry():
     """While the page is up it also delivers wake-ups, like any listener outside a sandbox."""
     while True:
-        for root in base.projects()[0]:
-            mail.aside(root)
+        mail.aside(base.projects()[0])
         clicked.wait(15)
         clicked.clear()
 

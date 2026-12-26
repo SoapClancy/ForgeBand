@@ -460,5 +460,15 @@ def projects():
         wrong = '项目名单读不出来（%s），可能漏了项目：%s' % (e, os.path.join(local(), 'machine.db'))
         if type(e) is sqlite3.DatabaseError:      # damaged, not only busy
             wrong += '。把它挪走就行，各个项目会自己重新登记'
-    there = dict.fromkeys(real(r) for r in list(known))      # one may have become a link since
-    return [r for r in there if os.path.isdir(os.path.join(r, BOX))], wrong
+    there = [r for r in dict.fromkeys(real(r) for r in list(known))      # one may be a link now
+             if os.path.isdir(os.path.join(r, BOX))]
+    if twice(there):
+        wrong = '%s 里是同一个团队的几份，先不自动叫醒它们的聊天。请把不再用的那份里的 %s 文件夹' \
+                '挪走' % ('、'.join(twice(there)), BOX)
+    return there, wrong
+
+
+def twice(roots):
+    """Folders with one team in them: a copy was used first while the original's disk was away."""
+    ids = [read(os.path.join(r, BOX, 'id')) for r in roots]
+    return [r for r, i in zip(roots, ids) if i and ids.count(i) > 1]

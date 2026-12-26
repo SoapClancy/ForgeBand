@@ -134,7 +134,7 @@ TASKS = "SELECT * FROM tasks WHERE state NOT IN ('closed', 'dropped')" \
         ' ORDER BY coalesce(parent, id), id'
 
 
-def page(db, root, me=None):
+def page(db, root, me=None, after=''):
     """The one page an agent reads instead of the history. Shrinks lists to stay short."""
     team = [agent_view(db, a) for a in people.team(db)]
     tasks = [task_line(db, t) for t in rows(db, TASKS)]
@@ -161,7 +161,7 @@ def page(db, root, me=None):
             if len(lines) > size and more:
                 out.append('- 还有 %d 条：%s' % (len(lines) - size, more))
         text = '\n'.join(out)
-        if tokens(text) <= LIMIT or size <= 3:
+        if tokens(text + after) <= LIMIT or size <= 3:
             return text
         size -= 3
 
@@ -170,7 +170,7 @@ def message(db, m):
     who = people.name_of(db, m['sender']) if m['sender'] or m['kind'] == 'user' else '工具'
     head = '信 %d｜%s｜%s' % (m['id'], who, base.clock(m['created']))
     if m['kind'] == 'test':
-        return '信 %d｜试信：说明你叫得醒。不用回。' % m['id']
+        return '信 %d｜试信：看到就行，不用回。' % m['id']
     if m['kind'] == 'info':
         head += '｜只是知会，不用回'
     if m['job']:
