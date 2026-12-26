@@ -118,11 +118,11 @@ def newest(found):
             at, windows = stamp(d), [{'minutes': w['window_minutes'], 'used': w['used_percent'],
                                       'resets': w['resets_at']} for w in (
                                           limits.get('primary'), limits.get('secondary')) if w]
+            if best and at < best['at']:
+                break
             old = best['windows'] if best and at == best['at'] else []
-            if not best or at >= best['at']:      # of two at one moment the fuller number holds
-                best = {'at': at, 'windows': list({w['minutes']: w for w in sorted(
-                    windows + old, key=lambda w: (w['minutes'], w['used']))}.values())}
-            break
+            best = {'at': at, 'windows': list({w['minutes']: w for w in sorted(      # of two at
+                windows + old, key=lambda w: (w['minutes'], w['used']))}.values())}  # once: more
     blamed = False
     for at in sorted(at for at in deaths if best and at >= best['at']):
         # Nothing says which window: first the short one, maybe unseen; if it dies again, the next.
