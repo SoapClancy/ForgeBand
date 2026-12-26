@@ -222,6 +222,18 @@ class Account(Mail, Several):
         self.assertEqual(self.sql(self.other, "SELECT * FROM meta WHERE key = 'awake'"), [])
 
 
+class Restarted(Panel):
+    def test_one_line_for_each_project_and_not_for_each_chat(self):
+        """After the computer was restarted no chat listens any more."""
+        b = self.chat('claude-2').join()
+        for chat, to in ((self.a, b), (b, self.a)):
+            chat.run('send', '--to', to.name, '来')
+        self.later(700)
+        self.open()
+        self.assertEqual(self.project_data()['needs'], [
+            '点一下 %s、%s：有信没读，但它们收不到' % (self.a.name, b.name)])
+
+
 class Many(Panel, Several):
     """The page itself is looked at by hand; here is what it is given and what it does with a click."""
 
