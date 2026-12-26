@@ -96,8 +96,8 @@ class Case(unittest.TestCase):
 
     def git(self, *args, cwd=None):
         r = subprocess.run(['git', '-C', cwd or self.project] + list(args), env=self.env,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        self.assertEqual(r.returncode, 0, r.stdout.decode())
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(r.returncode, 0, r.stderr.decode())      # git may also warn there
         return r.stdout.decode().strip()
 
     def commit(self, text):
