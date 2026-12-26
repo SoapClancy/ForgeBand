@@ -188,6 +188,7 @@ class Ends(Rounds):
     def test_who_confirms_is_named(self):
         self.delivered(self.a, to=self.b)
         self.x.run('item', 'add', '问题', '挡住：会崩', '--task', 1)
+        self.a.run('inbox')
         self.a.run('deliver', 1, '--commit', self.commit('two'), '--to', self.b.name)
         self.assertIn('由 %s 确认' % self.x.name, self.a.run('task', 'list'))
         self.x.run('leave', '走了')
@@ -196,6 +197,7 @@ class Ends(Rounds):
     def test_not_fixed_after_all(self):
         self.delivered(self.x, to=self.a)
         self.b.run('item', 'add', '问题', '挡住：会崩', '--task', 1)
+        self.x.run('inbox')
         self.x.run('deliver', 1, '--commit', self.commit('two'), '--to', self.a.name)
         self.x.run('inbox')
         self.b.run('item', 'bounce', 1, '还是崩')

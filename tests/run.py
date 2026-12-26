@@ -30,6 +30,7 @@ def run(name):
 
 start = time.time()
 names = [n for n in tests() if not sys.argv[1:] or any(a in n for a in sys.argv[1:])]
+assert len(names) == len(set(names)), '有两个同名的测试，前一个不会跑'
 with concurrent.futures.ThreadPoolExecutor(max(4, (os.cpu_count() or 4) - 4)) as pool:
     done = list(pool.map(run, names))
 bad = [d for d in done if d[1] or 'Ran 1 test' not in d[2]]

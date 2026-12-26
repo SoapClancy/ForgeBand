@@ -159,12 +159,12 @@ def act(do, to, body):
             continue
         try:
             with contextlib.closing(base.open_box(root, wait=3)) as db:
-                ids = [a['id'] for a in people.team(db) if to.get('agent') in (None, a['name'])
-                       and (not to.get('role') or to['role'] in people.roles_of(db, a['id']))]
-                some = ids if to.get('agent') or to.get('role') else None
-                if not ids and (do != 'continue' or some is not None):
-                    continue
                 with tx(db):
+                    ids = [a['id'] for a in people.team(db) if to.get('agent') in (None, a['name'])
+                           and (not to.get('role') or to['role'] in people.roles_of(db, a['id']))]
+                    some = ids if to.get('agent') or to.get('role') else None
+                    if not ids and (do != 'continue' or some is not None):
+                        continue
                     if do == 'send':
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'stop':

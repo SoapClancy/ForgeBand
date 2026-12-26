@@ -195,7 +195,8 @@ class Closing(Case):
         for base in (os.path.join(built, '.build'), os.path.join(self.top, 'SourcePackages')):
             self.fetch(base)
         self.put('cmake', 'CMakeCache.txt')
-        self.git('clone', '-q', self.project, os.path.join(self.top, 'cmake', '_deps', 'dep-src'))
+        self.git('clone', '-q', 'file://' + self.project,
+                 os.path.join(self.top, 'cmake', '_deps', 'dep-src'))
         out = self.close()
         self.assertIsNone(self.left(), out)
 
@@ -223,15 +224,35 @@ class Closing(Case):
                 ('changed', change), ('committed', commit),
                 ('branch', lambda dep: commit(dep, '-b', 'mine')),
                 ('stash', lambda dep: (change(dep), self.git('stash', '-q', cwd=dep))),
+                ('tagged', lambda dep: (commit(dep), self.git('tag', '9.9', cwd=dep))),
+                ('pushed', lambda dep: (commit(dep, '-b', 'fix'), self.git(
+                    'push', '-q', 'origin', 'fix', cwd=dep))),      # only to the mirror beside it
+                ('packed', lambda dep: (commit(dep), self.git('gc', '-q', cwd=dep))),
                 ('new', lambda dep: self.put(dep, 'new.txt')),
                 ('stranger', lambda dep: self.git('init', '-q', self.put(
                     dep, '..', '..', 'manual', 'only.txt')[:-9])),
                 ('strange', lambda dep: self.git('init', '-q', self.put(
                     dep, '..', 'mine', 'only.txt')[:-9]))):
             how(self.fetch(os.path.join(self.top, name)))
+        with open(os.path.join(self.tmp, 'config'), 'w') as f:
+            f.write('[status]\n\tshowUntrackedFiles = no\n')      # some have it set like this
+        self.env['GIT_CONFIG_GLOBAL'] = os.path.join(self.tmp, 'config')
         out = self.close()
-        self.assertEqual(self.left(), sorted(['changed', 'committed', 'branch', 'stash', 'new',
-                                              'stranger', 'strange']), out)
+        self.assertEqual(self.left(), sorted([
+            'changed', 'committed', 'branch', 'stash', 'tagged', 'pushed', 'packed', 'new',
+            'stranger', 'strange']), out)
+
+    def test_a_newer_version_and_the_cache_are_fetched_too(self):
+        dep = self.fetch(os.path.join(self.top, 'build'))
+        mirror = os.path.join(self.top, 'build', 'repositories', 'dep-1a2b')
+        two = self.commit('two')
+        self.git('fetch', '-q', cwd=mirror)
+        self.git('checkout', '-q', '--detach', two, cwd=dep)      # its own refs do not know it
+        self.put('cache', 'manifests', 'manifest.db')
+        self.git('clone', '-q', '--mirror', self.project,
+                 os.path.join(self.top, 'cache', 'repositories', 'dep-1a2b'))
+        out = self.close()
+        self.assertIsNone(self.left(), out)
 
     def test_a_disk_mounted_in_there_is_not_emptied(self):
         from forgeband import clean

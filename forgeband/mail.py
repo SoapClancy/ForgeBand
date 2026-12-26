@@ -174,10 +174,10 @@ def resume(db, ids=None, by=None):
     everyone was stopped and only some go on, the others stay stopped."""
     db.execute('UPDATE agents SET paused = coalesce(paused, ?)', (base.get(db, 'paused'),))
     db.execute("DELETE FROM meta WHERE key = 'paused'")
-    for a in people.team(db):
+    for a in rows(db, 'SELECT * FROM agents'):      # also who left: it may come back
         if a['paused'] and (ids is None or a['id'] in ids):
             db.execute('UPDATE agents SET paused = NULL WHERE id = ?', (a['id'],))
-            if a['id'] != by and busy(db, a['id']):
+            if a['id'] != by and not a['left_at'] and busy(db, a['id']):
                 post(db, None, [a['id']], 'ask', '用户点了「继续」：接着做手上的事。')
     base.put(db, 'awake', str(now()))      # nobody was late while everything stood still
     base.note(db, None, '继续')
@@ -246,9 +246,9 @@ def _claim(db, agent, by):
 
 def _woken(db, agent_id, error):
     with tx(db):
-        db.execute('UPDATE agents SET wake_claim = NULL WHERE id = ?', (agent_id,))
-        if not one(db, 'SELECT 1 FROM mailbox WHERE recipient = ? AND open', agent_id):
-            return      # it finished everything in the meantime
+        if not db.execute('UPDATE agents SET wake_claim = NULL WHERE id = ? AND wake_claim NOTNULL',
+                          (agent_id,)).rowcount:
+            return      # it read its letters meanwhile: a later one needs its own wake-up
         db.execute('UPDATE agents SET wake_sent = ?, wake_error = ?, wake_count = wake_count + 1'
                    ' WHERE id = ?', (now(), error, agent_id))
         if error is None:
@@ -313,13 +313,14 @@ def reason_to_stop(db, agent):
         return None
     with tx(db):
         new, old = unread(db, agent['id']), len(stalled(db, agent))
-        if new or old:
+        if (new or old) and not paused(db, one(db, 'SELECT * FROM agents WHERE id=?', agent[0])):
             mark_notified(db, agent['id'])
             return '有 %d 封新信。' % new if new else '有 %d 件读过没做完的事，聊天已经 10 分钟没动。' % old
 
 
 def beat(db, root, me):
     """What every listener outside a sandbox does all the time. The dashboard is number 0."""
+    os.chdir('/')      # the folder it was started in goes when its task is closed
     old = one(db, 'SELECT beat FROM listeners WHERE agent = ? AND pid = ?', me, os.getpid())
     if old and abs(now() - old[0]) > 120:      # the computer slept: nobody is late
         base.put(db, 'awake', str(now()))
@@ -379,8 +380,7 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
     lock.truncate(0)
     lock.write(str(chain))
     lock.flush()
-    db, trouble = base.open_box(root), 0
-    last = 0
+    db, trouble, last = base.open_box(root), 0, 0
     try:
         while True:
             try:

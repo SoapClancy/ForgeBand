@@ -37,9 +37,10 @@ def status(db, agent, as_name):
         tail = '规则有新版 %s，运行 band rules' % base.VERSION
     hint = '' if ok else '（没人能替你收信）' if people.adapter(agent).PUSH else \
         '（在后台运行 %s watch）' % mail.command(base.get(db, 'root'), as_name)
-    uses = device.held(db, agent)
-    tail = ''.join('占着 %s，%s｜' % (u['name'], device.left(u) + (
-        '：再领一次或放掉' if u['until'] < now() + 300 else '')) for u in uses) + tail
+    back = one(db, "SELECT max(value LIKE '[\"rel%') FROM meta WHERE key LIKE ?",
+               'device-%%-%d' % agent['id'])[0]      # given back, but not done yet
+    tail = ''.join('占着 %s，%s｜' % (u['name'], '正托人放掉：再领、收到「领到了」才用' if back else device.left(u) + (
+        '：再领一次或放掉' if u['until'] < now() + 300 else '')) for u in device.held(db, agent)) + tail
     todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
     return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (
@@ -85,9 +86,8 @@ def c_join(db, c):
         print('不对的话（比如你其实是别家的模型）：band join --new 你是哪家')
     if c.a.takeover:
         was = people.find(db, c.a.takeover, left=True)
-        uses = device.held(db, was, here=True)
         old, words = people.take_over(db, c.me, c.a.takeover)
-        if uses:
+        if device.held(db, was, here=True):      # by now it can get no more
             print('它占着设备。' + device.do(db, c.me, 'inherit', was['id']))
         print('已接替 %s，它的任务、角色和没处理的信都归你。%s' % (old, '\n它说：' + words if words else ''))
     with tx(db):

@@ -76,7 +76,7 @@ def key(word):
     kind, _, name = word.replace('：', ':').partition(':')
     if kind == '应用':
         name = re.sub(r'\.app$', '', os.path.basename(name.rstrip('/ ')), flags=re.I)
-    return (kind.strip() + (':' + name.strip() if name.strip() else '')).upper()
+    return re.sub('[\\s"\'‘’“”]', '', kind + (':' + name if name.strip() else '')).upper()
 
 
 def find(word, sims, provider):
@@ -97,9 +97,9 @@ def over(use, running):
     """Its time was up long ago and no program works with it any more."""
     kind, _, name = use['thing'].partition(':')      # in capitals; a build has no name to look for
     names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
-        [use['name'].upper()] if SIM.match(kind) else [])
-    return now() >= use['until'] + WAIT and running != '' and not any(
-        n in running.upper() for n in names)
+        [key(use['name'])] if SIM.match(kind) else [])
+    return now() >= max(use['until'], base.woke()) + WAIT and running != '' and not any(
+        n in key(running) for n in names)
 
 
 def claim(db, agent, words, why, minutes, asked=False, at=None):
@@ -126,9 +126,9 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
                 want[free[0][1]] = want.pop('编译')
             lost = [uses[t] for t in want if t in uses and uses[t]['who'] != who]
             for u in (x for x in lost if not over(x, running)):
-                busy.append('%s：%s 在用（%s，%s）%s' % (
-                    want[u['thing']], u['agent'], os.path.basename(u['root']), left(u),
-                    '' if now() < u['until'] + WAIT else '。像是还有程序在用：用户说可以再加 --user-ok'))
+                busy.append('%s：%s 在用（%s，%s）%s' % (want[u['thing']], u['agent'], os.path.basename(
+                    u['root']), left(u), '。用户同意也还不行：请用户叫它放掉' * asked if now() < max(
+                        u['until'], base.woke()) + WAIT else '。像是还有程序在用：用户说可以再加 --user-ok'))
             busy += ['%s：开着，但没人登记，可能是没用 ForgeBand 的聊天开的：用户说可以再加 --user-ok' % n
                      for t, n in want.items() if t not in uses and not asked and is_on(sims, t)]
             if busy:
@@ -177,13 +177,13 @@ def inherit(db, agent, old, at=None):
                              ' root = ?', (me_as(db, agent), agent['name'], at or now(),
                                            me_as(db, old), base.get(db, 'root'))).rowcount
     return release(db, agent, [], True, True) if agent['left_at'] or quota.until(db, agent) else (
-        '它占着的设备也归你了，看状态行' if moved else '它占着的设备已经放掉了，要用就领')
+        '它占着的设备也归你了，看状态行。先看它起的程序还在不在上面跑' if moved else '它占着的设备已经放掉了，要用就领')
 
 
 def let_go(db, agent, here=False):
     """The agent stops for a long time: nobody should wait for what it no longer uses."""
     if held(db, agent, here):
-        return do(db, agent, 'release', [], True, here) + '\n是你开的就先关掉。'
+        return do(db, agent, 'release', [], True, here) + '\n是你开的现在就关掉，不然别的聊天要用户同意才领得到。'
 
 
 def held(db, agent, here=False):
@@ -217,8 +217,8 @@ def do(db, agent, what, *args):
     except (OSError, sqlite3.OperationalError):      # a damaged file is another error
         with tx(db):
             base.put(db, 'device-%.3f-%d' % (now(), agent['id']), json.dumps([what, args]))
-    how = '已经托外面的代办，几分钟没回信就请用户打开面板' if mail.reachable(db, agent) else '现在也没人能代办：请用户打开面板'
-    return '现在办不了，%s。%s' % (how, '没收到信说「领到了」之前别动它。' if what == 'claim' else '')
+    how = '已经托外面的代办，几分钟没回信就' if mail.reachable(db, agent) else '现在也没人能代办：'
+    return '现在办不了，%s请用户打开面板 %s panel 。%s' % (how, mail.command(), '没说领到了就别动它。' * (what == 'claim'))
 
 
 def serve(db, of=''):

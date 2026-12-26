@@ -11,8 +11,8 @@ DAYS = 30              # after this long only the summary of a closed task stays
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
 LONG = 100000          # tokens in a chat that makes every further word expensive
 # Where a build puts what it fetches, and the file beside that: SwiftPM and Xcode, CMake
-BUILT = {'checkouts': 'workspace-state.json', 'repositories': 'workspace-state.json',
-         '_deps': 'CMakeCache.txt'}
+BUILT = {'checkouts': ['workspace-state.json'], '_deps': ['CMakeCache.txt'],
+         'repositories': ['workspace-state.json', 'manifests/manifest.db']}      # or its cache
 # All that Git keeps for a checkout with nothing half done. It deletes the rest without a word.
 DONE = set('HEAD ORIG_HEAD FETCH_HEAD REBASE_HEAD COMMIT_EDITMSG MERGE_RR AUTO_MERGE logs refs'
            ' index sharedindex reftable commondir gitdir info config locked modules'
@@ -21,12 +21,12 @@ DONE = set('HEAD ORIG_HEAD FETCH_HEAD REBASE_HEAD COMMIT_EDITMSG MERGE_RR AUTO_M
 
 def fetched(d):
     """A build put it there, and fetches the same again: nothing in it exists only here."""
-    up, name = os.path.split(os.path.dirname(d))
-    if os.path.ismount(d) or not os.path.isfile(os.path.join(up, BUILT.get(name, name))):
-        return False
-    return work.git(d, 'config', 'remote.origin.mirror')[1] == 'true' or (0, '') == work.git(
-        d, 'status', '--porcelain', '--ignore-submodules=none') == work.git(
-            d, 'rev-list', '-n1', '--all', 'HEAD', '--not', '--tags', '--remotes')
+    up, name = os.path.split(os.path.dirname(d))      # what a build fetches is borrowed or packed
+    return not os.path.ismount(d) and any(os.path.isfile(up + '/' + n) for n in BUILT.get(name, ())
+        ) and (work.git(d, 'config', 'remote.origin.mirror')[1] == 'true' or (0, '') == work.git(
+            d, 'status', '--porcelain', '-unormal', '--ignore-submodules=none') == work.git(
+                d, 'rev-list', '-n1', '--all', 'HEAD', '--not', '--tags', '--remotes',
+                '--alternate-refs') and work.git(d, 'count-objects')[1][:2] == '0 ')
 
 
 def checkouts(folder):
@@ -106,7 +106,7 @@ def files(db, root, i, here):
                    - {str(t['id']) for t in active} - {str(i), '.DS_Store'}
                    - {os.path.relpath(w, base.real(tmp)).split(os.sep)[0] for w in busy})
     if other:
-        out.append('%s 里还有没关闭的任务都不用的：%s。要不要留，问用户。' % (tmp, '、'.join(other[:9])))
+        out.append('%s 里还有没关闭的任务都不用的：%s。没人在里面做了就问用户：删，还是搬出 tmp 留着。' % (tmp, '、'.join(other[:9])))
     if not os.path.isdir(here):
         out.append('你刚才所在的文件夹删掉了，先 cd %s' % root)
     return out

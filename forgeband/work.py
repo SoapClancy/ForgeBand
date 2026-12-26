@@ -26,7 +26,7 @@ def label(table, value):
 
 
 def running(db, me):
-    if mail.paused(db, me):
+    if mail.paused(db, one(db, 'SELECT * FROM agents WHERE id = ?', me['id'])):
         raise Stop('用户叫停了。手上的先放下，不认领也不交付；用户点「继续」后会叫醒你。')
 
 
@@ -68,8 +68,8 @@ def settle(db, me, i):
     t = task(db, i)
     if t['state'] == 'delivered' and not missing(db, t) and t['owner'] != me['id'] and not one(
             db, "SELECT 1 FROM mailbox WHERE job = 'close' AND task = ? AND fresh", i):
-        mail.post(db, me['id'], [t['owner']], 'ask', None, task=i,
-                  candidate=live(db, i)['id'], job='close')
+        mail.post(db, me['id'], [t['owner']], 'ask', '关闭会删它的临时文件夹：审查的测试、没关的问题'
+                  '要用的，先收走', task=i, candidate=live(db, i)['id'], job='close')
 
 
 def tell_owner(db, me, i, text):
@@ -103,8 +103,7 @@ def _take(db, me, i, workdir, old=None):
 
 
 def claim(db, me, i, workdir):
-    running(db, me)
-    t = task(db, i)
+    t = running(db, me) or task(db, i)
     if t['state'] in ('closed', 'dropped'):
         raise Stop('任务 %s %s' % (i, STATE[t['state']]))
     if t['owner'] == me['id']:      # said again from another folder: that is where it works now
@@ -122,6 +121,7 @@ def claim(db, me, i, workdir):
         if not old['left_at']:
             people.still_working(db, [t])
     with tx(db):
+        running(db, me)
         if not _take(db, me, i, workdir, old):
             who = people.name_of(db, task(db, i)['owner'])
             raise Stop('任务 %s 刚被 %s 拿走了' % (i, who) if not old else '原来的负责人刚刚又动了，先不接')
@@ -130,8 +130,8 @@ def claim(db, me, i, workdir):
 
 def claim_next(db, me, workdir):
     """The oldest task without an owner in the team that fits my roles. Only one gets it."""
-    running(db, me)
     with tx(db):
+        running(db, me)
         t = one(db, "SELECT id, owner FROM tasks WHERE (state = 'open' OR state = 'doing' AND"
                     ' owner IN (SELECT id FROM agents WHERE left_at IS NOT NULL))'
                     ' AND (role IS NULL OR role IN (SELECT role FROM roles WHERE agent = ?)) AND'
@@ -218,11 +218,11 @@ def deliver(db, me, i, commit, folder, note=None, to=None, answers=()):
     if to and not may_review(db, first, i):
         raise Stop('%s 写过这个任务，不能审它。' % to)
     with tx(db):
-        running(db, one(db, 'SELECT * FROM agents WHERE id = ?', me['id']))
+        running(db, me)
         t = _own(db, me, i)
-        if one(db, "SELECT 1 FROM mailbox WHERE job = 'fix' AND task = ? AND recipient = ? AND"
-                   ' fresh', i, me['id']):
-            raise Stop('有人要求修改任务 %s，你还没看。先运行 band inbox，看完再交付。' % i)
+        if one(db, "SELECT 1 FROM mailbox WHERE (job = 'fix' OR job IS NULL AND kind = 'ask') AND"
+                   ' task = ? AND recipient = ? AND fresh', i, me['id']):
+            raise Stop('任务 %s 有封信你还没看，可能要改。先运行 band inbox，看完再交付。' % i)
         mail.handle(db, me['id'], answers)
         old = live(db, i)
         if sha and old and old['version'] == sha:      # said twice
@@ -418,7 +418,7 @@ def hidden(db, me, t):
 
 
 def close(db, me, i, summary, drop=False):
-    summary = (summary or '').strip()
+    summary = running(db, me) or (summary or '').strip()
     if not summary:
         raise Stop('写一段小结（不超过 10 行）：做成了什么，留下了什么。')
     if len(summary.splitlines()) > 10:

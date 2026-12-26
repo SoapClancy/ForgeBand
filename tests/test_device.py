@@ -371,6 +371,53 @@ class Shared(Case):
         self.assertIn('放掉了：真机:一', self.a.run('device', 'release'))
         self.assertIn('领到了', self.claim(self.b, '真机:一'))
 
+    def test_given_back_but_not_done_yet(self):
+        x = self.chat('acme-1').join()
+        x.run('device', 'claim', '真机:一', '--for', 'x')
+        os.chmod(os.path.join(self.tmp, 'local', 'machine.db'), 0o444)
+        self.assertIn('band panel', x.run('device', 'release'))
+        self.later(1200)
+        self.assertIn('占着 真机:一，正托人放掉', x.run('state'))
+
+    def test_time_asleep_takes_nothing_away(self):
+        with open(os.path.join(self.tool, 'forgeband', 'base.py'), 'a') as f:
+            f.write('\n\ndef woke():\n    return %r\n' % (self.t + 7800))      # it has no fake
+        self.needs_ps()
+        thing = '真机:S%d' % os.getpid()
+        self.claim(self.a, thing)
+        self.later(7801)
+        self.assertNotIn('--user-ok', self.claim(self.b, thing, code=2))
+        self.assertIn('再领一次', self.a.run('state'))
+        self.later(600)
+        self.assertIn('领到了', self.claim(self.b, thing))
+
+    def test_a_real_device_however_it_is_typed(self):
+        self.needs_ps()
+        n = os.getpid()
+        self.claim(self.a, '真机:“小明”的\u00a0iPhone %d' % n)
+        self.assertIn('在用', self.claim(self.b, '真机:"小明"的 iPhone%d' % n, code=2))
+        out = self.claim(self.b, '真机:"小明"的 iPhone%d' % n, code=2, more=['--user-ok'])
+        self.assertIn('用户同意也还不行', out)
+        self.wait_for(sys.executable, '-c', 'import time; time.sleep(60)',
+                      'platform=iOS,name=“小明”的 iPhone %d' % n)
+        self.later(4300)
+        self.assertIn('像是还有程序在用', self.claim(self.b, '真机:"小明"的 iPhone %d' % n, code=2))
+
+    def test_what_the_old_chat_gets_while_it_is_replaced(self):
+        x = self.chat('acme-1').join()
+        self.claim(self.a, '应用:Bar')
+        shared = os.path.join(self.tmp, 'local', 'machine.db')
+        os.chmod(shared, 0o444)
+        self.claim(x, '真机:一')
+        self.later(700)
+        os.chmod(shared, 0o644)
+        with open(os.path.join(self.tool, 'forgeband', 'people.py'), 'a') as f:
+            f.write('\n\nslow = take_over\n\n\ndef take_over(db, *args):\n'
+                    '    from . import device\n    device.serve(db)\n    return slow(db, *args)\n')
+        y = self.chat('acme-2')
+        self.assertIn('也归你了', y.run('join', '--takeover', x.name))
+        self.assertIn('放掉了：真机:一', y.run('device', 'release'))
+
     def test_only_the_status_line_tells_what_is_held(self):
         x = self.chat('acme-1').join()
         self.claim(self.a, '应用:Bar')
