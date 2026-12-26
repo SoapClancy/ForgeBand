@@ -349,6 +349,31 @@ class Vendors(Case):
         self.assertEqual([left(), self.ask('chatgpt', 'cut', 'a')],
                          [[(300, 3), (10080, 20)], False])
 
+    def test_chatgpt_a_new_short_window_nobody_here_has_seen(self):
+        """It began and ended on another computer. The week is not to blame for that."""
+        path = os.path.join(self.folder('.codex/sessions/2026/12/26'), 'rollout-x-a.jsonl')
+        left = lambda: [(w['minutes'], w['used'], w['resets']) for w in
+                        self.ask('chatgpt', 'quota', 'a')['windows']]
+        died, week = START + 50000, START + 400000
+        log = self.turn(START, 40, 30) + self.turn(died)
+        self.write(path, log)
+        self.assertEqual(left(), [(300, 100, died + 18000), (10080, 30, week)])
+        self.write(path, log + self.turn(died + 60))      # tried again at once: nothing new
+        self.assertEqual(left(), [(300, 100, died + 18000), (10080, 30, week)])
+        self.write(path, log + self.turn(died + 18400))
+        self.assertEqual(left(), [(10080, 100, week)])
+
+    def test_chatgpt_a_new_turn_is_no_longer_cut_off(self):
+        """It may run for long without a word, or the user may stop it: then nobody goes on."""
+        path = os.path.join(self.folder('.codex/sessions/2026/12/26'), 'rollout-x-a.jsonl')
+        dead = self.turn(START, 95, 30) + self.turn(START + 60)
+        begun = {'timestamp': dead[-1]['timestamp'],      # often within the same second
+                 'type': 'turn_context', 'payload': {'model': 'm', 'effort': 'high'}}
+        for log, cut in ((dead, True), ([begun] + dead, True), (dead + [begun], False),
+                         (dead + [begun] + self.turn(START + 90), True)):
+            self.write(path, log)
+            self.assertEqual(self.ask('chatgpt', 'cut', 'a'), cut)
+
     def test_chatgpt_nothing_recorded(self):
         self.assertIsNone(self.ask('chatgpt', 'quota', 'a'))
         self.assertIsNone(self.ask('chatgpt', 'life', 'a'))

@@ -241,21 +241,11 @@ class Page(http.server.BaseHTTPRequestHandler):
 clicked = threading.Event()
 
 
-def tend(root):
-    with contextlib.suppress(Exception), contextlib.closing(base.open_box(root, wait=3)) as db:
-        mail.beat(db, root, 0)
-
-
 def carry():
-    """While the page is up it also delivers wake-ups, like any listener outside a sandbox. One
-    that hangs goes on by itself: the other projects wait 2 seconds for it, and no longer."""
-    jobs = {}
+    """While the page is up it also delivers wake-ups, like any listener outside a sandbox."""
     while True:
         for root in base.projects()[0]:
-            if root not in jobs or not jobs[root].is_alive():
-                jobs[root] = threading.Thread(target=tend, args=(root,), daemon=True)
-                jobs[root].start()
-                jobs[root].join(2)
+            mail.aside(root)
         clicked.wait(15)
         clicked.clear()
 

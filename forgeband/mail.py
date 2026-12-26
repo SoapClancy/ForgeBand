@@ -6,6 +6,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 
 from . import base, device, people, quota, work
@@ -327,18 +328,31 @@ def beat(db, root, me):
     pump(db, root, me)
 
 
+jobs = {}
+
+
+def tend(root, always=True):
+    with contextlib.suppress(Exception), contextlib.closing(base.open_box(root, wait=3)) as db:
+        if not always and one(db, "SELECT 1 FROM listeners WHERE beat > ? AND hands != ''"
+                                  ' AND pid != ?', now() - people.LISTEN, os.getpid()):
+            db.execute('DELETE FROM listeners WHERE pid = ?', (os.getpid(),))
+        else:
+            beat(db, root, 0)
+
+
+def aside(root, always=True):
+    """Something that hangs in one project goes on by itself: the rest waits 2 seconds for it."""
+    if root not in jobs or not jobs[root].is_alive():
+        jobs[root] = threading.Thread(target=tend, args=(root, always), daemon=True)
+        jobs[root].start()
+        jobs[root].join(2)
+
+
 def help_others(root):
     """Projects where nobody listens who may wake others: whoever listens anywhere does it."""
     for other in base.projects()[0] if people.hands() else ():
-        with contextlib.suppress(Stop, sqlite3.Error, OSError):
-            if other == root:
-                continue
-            with contextlib.closing(base.open_box(other, wait=3)) as db:
-                if one(db, "SELECT 1 FROM listeners WHERE beat > ? AND hands != '' AND pid != ?",
-                       now() - people.LISTEN, os.getpid()):
-                    db.execute('DELETE FROM listeners WHERE pid = ?', (os.getpid(),))
-                else:
-                    beat(db, other, 0)
+        if other != root:
+            aside(other, always=False)
 
 
 def watch(root, agent_id, pid_hint=None, tick=5, say=print):
