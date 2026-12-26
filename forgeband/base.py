@@ -1,0 +1,328 @@
+"""Clock, places and the database. Nothing here knows any AI vendor."""
+import contextlib
+import os
+import sqlite3
+import time
+import uuid
+
+VERSION = '0.1.0'
+SCHEMA = 1
+BOX = '.forgeband'
+CODE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+
+
+class Stop(Exception):
+    """A plain refusal: the text is shown as it is, without a traceback."""
+
+
+def now():
+    fake = os.environ.get('BAND_CLOCK')
+    if fake:
+        with open(fake) as f:
+            return float(f.read())
+    return time.time()
+
+
+def clock(t):
+    if not t:
+        return '未知'
+    same = time.localtime(t)[:3] == time.localtime(now())[:3]
+    return time.strftime('%H:%M' if same else '%m-%d %H:%M', time.localtime(t))
+
+
+def ago(seconds):
+    m = int(max(0, seconds) // 60)
+    if m < 60:
+        return '%d 分钟' % m
+    return '%d 小时' % (m // 60) if m < 2880 else '%d 天' % (m // 1440)
+
+
+def read(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return ''
+
+
+def local():
+    """Machine-wide state: inside the tool's own repository, never elsewhere."""
+    if os.environ.get('BAND_LOCAL'):
+        return os.environ['BAND_LOCAL']
+    versions = os.path.dirname(CODE)
+    if os.path.basename(versions) == 'versions':
+        return os.path.dirname(versions)
+    return os.path.join(CODE, '.local')
+
+
+# ---- where the project is
+
+def parents(path):
+    """The folder and those above it, up to but without the home folder or the disk itself."""
+    home = os.path.realpath(os.path.expanduser('~'))
+    while path != home and path != os.path.dirname(path):
+        yield path
+        path = os.path.dirname(path)
+
+
+def git_root(start):
+    """Main checkout of the repository around `start`, also from a linked worktree."""
+    for d in parents(start):
+        dot = os.path.join(d, '.git')
+        if os.path.isdir(dot):
+            return d
+        if os.path.isfile(dot):
+            link = os.path.normpath(os.path.join(d, read(dot)[len('gitdir:'):].strip()))
+            common = read(os.path.join(link, 'commondir'))
+            if common:
+                main = os.path.normpath(os.path.join(link, common))
+                if os.path.basename(main) == '.git':
+                    return os.path.dirname(main)
+            return d
+    return None
+
+
+def find_root(start):
+    """(project folder, already has a box, is a git repository)."""
+    start = os.path.realpath(start)
+    git = git_root(start)
+    for d in parents(git or start):
+        if os.path.isdir(os.path.join(d, BOX)):
+            return d, True, bool(git)
+    return git or start, False, bool(git)
+
+
+def check_new_place(root, is_git, here):
+    if not is_git and not here:
+        raise Stop('%s 不是 Git 项目，也没有找到已有的团队。\n'
+                   '如果你本来要去别的项目：请用户在那个项目的文件夹里新开一个聊天。\n'
+                   '如果就是要在这里新建：band join --here' % root)
+    try:
+        names = os.listdir(root)
+    except OSError:
+        names = []
+    below = [n for n in names if os.path.isfile(os.path.join(root, n, BOX, 'band.db'))]
+    if below and not here:
+        raise Stop('子文件夹里已经有团队：%s\n加入它：band -C %s join\n确实要另建一个：band join --here'
+                   % ('、'.join(below), os.path.join(root, below[0])))
+
+
+# ---- the database
+
+TABLES = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE agents (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
+  adapter TEXT NOT NULL, session TEXT UNIQUE, secret TEXT, address TEXT, cwd TEXT,
+  joined REAL NOT NULL, seen REAL NOT NULL, left_at REAL,
+  successor INTEGER REFERENCES agents(id), paused REAL,
+  waiting TEXT, waiting_until REAL, rules TEXT,
+  wake_claim REAL, wake_by INTEGER, wake_sent REAL, wake_count INTEGER NOT NULL DEFAULT 0,
+  wake_error TEXT, wake_ok REAL, held_until REAL);
+CREATE TABLE roles (agent INTEGER REFERENCES agents(id), role TEXT, PRIMARY KEY (agent, role));
+CREATE TABLE listeners (
+  agent INTEGER PRIMARY KEY REFERENCES agents(id), pid INTEGER, beat REAL NOT NULL,
+  hands TEXT NOT NULL, version TEXT);
+CREATE TABLE tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT,
+  risk TEXT NOT NULL CHECK (risk IN ('low', 'normal', 'high')),
+  files TEXT, parent INTEGER REFERENCES tasks(id), role TEXT,
+  owner INTEGER REFERENCES agents(id),
+  state TEXT NOT NULL CHECK (state IN ('open', 'doing', 'delivered', 'closed', 'dropped')),
+  workdir TEXT, creator INTEGER REFERENCES agents(id), created REAL NOT NULL,
+  claimed REAL, closed REAL, summary TEXT);
+CREATE INDEX tasks_by_state ON tasks(state, id);
+CREATE INDEX tasks_by_parent ON tasks(parent);
+CREATE TABLE authors (
+  task INTEGER REFERENCES tasks(id), agent INTEGER REFERENCES agents(id),
+  PRIMARY KEY (task, agent));
+CREATE TABLE candidates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER NOT NULL REFERENCES tasks(id),
+  author INTEGER NOT NULL REFERENCES agents(id), version TEXT, note TEXT,
+  live INTEGER NOT NULL, created REAL NOT NULL);
+CREATE UNIQUE INDEX one_live ON candidates(task) WHERE live = 1;
+CREATE TABLE reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, candidate INTEGER NOT NULL REFERENCES candidates(id),
+  reviewer INTEGER NOT NULL REFERENCES agents(id),
+  verdict TEXT NOT NULL CHECK (verdict IN ('ok', 'change')),
+  angle TEXT, body TEXT, created REAL NOT NULL);
+CREATE TABLE items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('issue', 'todo', 'feature', 'roadmap', 'decision')),
+  severity TEXT CHECK (severity IN ('block', 'normal', 'minor')),
+  title TEXT NOT NULL, body TEXT, task INTEGER REFERENCES tasks(id),
+  raiser INTEGER REFERENCES agents(id), by_user INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL CHECK (state IN ('open', 'fixed', 'closed')),
+  bounced INTEGER NOT NULL DEFAULT 0, disputed INTEGER NOT NULL DEFAULT 0,
+  created REAL NOT NULL, closed REAL, replaced_by INTEGER REFERENCES items(id));
+CREATE TABLE says (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL REFERENCES items(id),
+  agent INTEGER REFERENCES agents(id), body TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, sender INTEGER REFERENCES agents(id),
+  kind TEXT NOT NULL CHECK (kind IN ('ask', 'user', 'info', 'test')),
+  job TEXT CHECK (job IN ('review', 'fix', 'close')),
+  body TEXT, task INTEGER REFERENCES tasks(id), candidate INTEGER REFERENCES candidates(id),
+  reply_to INTEGER REFERENCES messages(id), created REAL NOT NULL);
+CREATE TABLE letters (
+  message INTEGER REFERENCES messages(id), recipient INTEGER REFERENCES agents(id),
+  state TEXT NOT NULL CHECK (state IN ('stored', 'notified', 'read', 'handled', 'dropped')),
+  notified REAL, read REAL, handled REAL, nudges INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (message, recipient));
+CREATE INDEX letters_by_recipient ON letters(recipient, state);
+CREATE TABLE events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL,
+  agent INTEGER REFERENCES agents(id), body TEXT NOT NULL);
+
+CREATE TRIGGER messages_fixed BEFORE UPDATE ON messages
+  WHEN NEW.body IS NOT NULL OR NEW.sender IS NOT OLD.sender OR NEW.kind IS NOT OLD.kind
+  BEGIN SELECT RAISE(ABORT, '发出的内容不能改，只能发新的'); END;
+CREATE TRIGGER reviews_fixed BEFORE UPDATE ON reviews
+  WHEN NEW.verdict IS NOT OLD.verdict OR NEW.candidate IS NOT OLD.candidate
+  OR NEW.reviewer IS NOT OLD.reviewer
+  BEGIN SELECT RAISE(ABORT, '审查结论不能改，只能发新的'); END;
+CREATE TRIGGER candidates_fixed BEFORE UPDATE ON candidates
+  WHEN NEW.version IS NOT OLD.version OR NEW.task IS NOT OLD.task OR NEW.live > OLD.live
+  BEGIN SELECT RAISE(ABORT, '交付过的版本不能改，只能交新的'); END;
+CREATE TRIGGER items_fixed BEFORE UPDATE ON items
+  WHEN NEW.title IS NOT OLD.title OR NEW.kind IS NOT OLD.kind
+  OR (NEW.body IS NOT NULL AND NEW.body IS NOT OLD.body)
+  BEGIN SELECT RAISE(ABORT, '条目的内容不能改，只能用新的替代'); END;
+CREATE TRIGGER items_kept BEFORE DELETE ON items WHEN OLD.state != 'closed' OR OLD.by_user = 1
+  BEGIN SELECT RAISE(ABORT, '没关闭的条目和用户的决定不能删'); END;
+CREATE TRIGGER tasks_kept BEFORE DELETE ON tasks WHEN OLD.state NOT IN ('closed', 'dropped')
+  BEGIN SELECT RAISE(ABORT, '没关闭的任务不能删'); END;
+"""
+
+
+@contextlib.contextmanager
+def tx(db):
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        yield db
+    except BaseException:
+        db.execute('ROLLBACK')
+        raise
+    db.execute('COMMIT')
+
+
+def one(db, sql, *args):
+    return db.execute(sql, args).fetchone()
+
+
+def rows(db, sql, *args):
+    return db.execute(sql, args).fetchall()
+
+
+def get(db, key):
+    r = one(db, 'SELECT value FROM meta WHERE key = ?', key)
+    return r[0] if r else None
+
+
+def put(db, key, value):
+    db.execute('INSERT OR REPLACE INTO meta VALUES (?, ?)', (key, value))
+
+
+def note(db, agent, text):
+    db.execute('INSERT INTO events (at, agent, body) VALUES (?, ?, ?)', (now(), agent, text))
+
+
+def broken(root, why):
+    return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。备份在 %s，请告诉用户，由用户决定恢复哪一份。'
+                % (why, os.path.join(root, BOX, 'band.db'), os.path.join(root, BOX, 'backup')))
+
+
+def raw(path):
+    db = sqlite3.connect(path, timeout=30, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute('PRAGMA foreign_keys = ON')
+    db.execute('PRAGMA synchronous = FULL')
+    return db
+
+
+def denied(e):
+    text = str(e)
+    return isinstance(e, PermissionError) or 'readonly' in text or 'unable to open' in text \
+        or 'not permitted' in text or 'authorization denied' in text
+
+
+def open_box(root, create=False):
+    """Open the project's database. Exactly one caller creates it; nobody replaces a lost one."""
+    box = os.path.join(root, BOX)
+    path, mark = os.path.join(box, 'band.db'), os.path.join(box, 'id')
+    empty = not os.path.isfile(path) or os.path.getsize(path) == 0
+    if empty and os.path.isfile(mark):
+        raise broken(root, '文件不见了或是空的')
+    if empty and not create:
+        raise Stop('%s 里还没有团队，先运行 band join' % root)
+    try:
+        if create:
+            os.makedirs(box, exist_ok=True)
+            ignore = os.path.join(box, '.gitignore')
+            if not os.path.isfile(ignore):
+                with open(ignore, 'w') as f:
+                    f.write('*\n')
+        db = raw(path)
+        found = one(db, 'PRAGMA user_version')[0]
+        if not found and create:
+            db.execute('PRAGMA journal_mode = WAL')
+            with tx(db):
+                found = one(db, 'PRAGMA user_version')[0]
+                if not found:
+                    for part in split(TABLES):
+                        db.execute(part)
+                    put(db, 'project', uuid.uuid4().hex)
+                    db.execute('PRAGMA user_version = %d' % SCHEMA)
+                    found = SCHEMA
+        if not found:
+            raise broken(root, '里面是空的')
+        if found > SCHEMA:
+            raise Stop('这个项目的数据库是新版工具写的（格式 %d），你运行的是旧版 %s。'
+                       '请运行新版的 band join。' % (found, VERSION))
+        if not os.path.isfile(mark):
+            with open(mark, 'w') as f:
+                f.write(get(db, 'project') or '')
+        return db
+    except (OSError, sqlite3.OperationalError) as e:
+        if denied(e):
+            raise Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。'
+                       '请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
+        raise broken(root, e)
+    except sqlite3.DatabaseError as e:
+        raise broken(root, e)
+
+
+def split(script):
+    part = ''
+    for line in script.splitlines():
+        part += line + '\n'
+        if sqlite3.complete_statement(part):
+            if part.strip():
+                yield part
+            part = ''
+
+
+def machine():
+    """Machine-wide database, or None where this process may not write it (a sandbox)."""
+    try:
+        os.makedirs(local(), exist_ok=True)
+        ignore = os.path.join(local(), '.gitignore')
+        if not os.path.isfile(ignore):
+            with open(ignore, 'w') as f:
+                f.write('*\n')
+        db = raw(os.path.join(local(), 'machine.db'))
+        with tx(db):
+            db.execute('CREATE TABLE IF NOT EXISTS projects (root TEXT PRIMARY KEY, added REAL)')
+        return db
+    except (OSError, sqlite3.OperationalError):
+        return None
+
+
+def register(root):
+    db = machine()
+    if db is None:
+        return False
+    with tx(db):
+        db.execute('INSERT OR IGNORE INTO projects VALUES (?, ?)', (root, now()))
+    db.close()
+    return True

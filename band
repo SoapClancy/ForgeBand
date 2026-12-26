@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""ForgeBand: several AI chats working on one project, without a boss."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+
+from forgeband.cli import main  # noqa: E402
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

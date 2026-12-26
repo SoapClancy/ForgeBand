@@ -1,0 +1,127 @@
+"""ChatGPT in the Codex app and command line."""
+import calendar
+import glob
+import json
+import os
+import subprocess
+import tempfile
+import time
+
+PROVIDER = 'chatgpt'
+PUSH = True
+HOME = os.path.expanduser('~/.codex')
+BINARY = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'
+
+NOTES = """收信：不用开监听。处理完就结束这一轮，有信时会有人叫醒你。
+沙盒会挡住 .git、上网和别的文件夹：审查用 `git archive` 导出到 .forgeband/tmp/，不要建 worktree；
+被挡住就写明没做，不要为此申请放行。
+应用自带的定时任务每次都要花额度，用户同意了才用，醒来先删掉它。"""
+
+
+def session(env):
+    return env.get('CODEX_THREAD_ID')
+
+
+def child(env):
+    top = env.get('CODEX_SESSION_ID')
+    return bool(top) and top != env.get('CODEX_THREAD_ID')
+
+
+def binary():
+    return os.environ.get('BAND_CODEX') or BINARY
+
+
+def can_wake():
+    try:
+        with tempfile.TemporaryFile(dir=HOME):
+            return os.path.exists(binary())
+    except OSError:
+        return False
+
+
+def wake_command(session, text):
+    return [binary(), 'queue', '--thread', session, '--message', text]
+
+
+def wake(session, text):
+    try:
+        r = subprocess.run(wake_command(session, text), stdin=subprocess.DEVNULL, timeout=30,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)[:200]
+    return r.returncode == 0, r.stdout.decode('utf-8', 'replace').strip()[-200:]
+
+
+def records(pattern):
+    found = glob.glob(os.path.join(HOME, 'sessions', '*', '*', '*', pattern))
+    times = []
+    for path in found:
+        try:
+            times.append((os.path.getmtime(path), path))
+        except OSError:
+            continue
+    return sorted(times, reverse=True)
+
+
+def life(session):
+    found = records('rollout-*%s.jsonl*' % glob.escape(session))
+    return found[0][0] if found else None
+
+
+def tail(path, key, size=3000000):
+    """Records containing `key`, newest first."""
+    with open(path, 'rb') as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - size))
+        lines = f.read().split(b'\n')
+    for line in reversed(lines):
+        if key not in line:
+            continue
+        try:
+            yield json.loads(line)
+        except ValueError:
+            continue
+
+
+def stamp(d):
+    return calendar.timegm(time.strptime(d['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
+
+
+def quota(session):
+    """The newest reading over all chats: they share one account, and one chat may be stale."""
+    best = None
+    for changed, path in records('rollout-*.jsonl'):
+        if best and changed < best['at']:
+            break
+        for d in tail(path, b'"token_count"'):
+            limits = d['payload'].get('rate_limits') or {}
+            if limits.get('limit_id') != 'codex' or not limits.get('primary'):
+                continue
+            if best is None or stamp(d) > best['at']:
+                windows = [limits[k] for k in ('primary', 'secondary') if limits.get(k)]
+                best = {'account': PROVIDER, 'at': stamp(d), 'windows': [
+                    {'minutes': w['window_minutes'], 'used': w['used_percent'],
+                     'resets': w['resets_at']} for w in windows]}
+            break
+    return best
+
+
+def about(session):
+    found = records('rollout-*%s.jsonl' % glob.escape(session))
+    out = {}
+    if found:
+        for d in tail(found[0][1], b'"turn_context"'):
+            out.update(model=d['payload'].get('model'), effort=d['payload'].get('effort'))
+            break
+        for d in tail(found[0][1], b'"token_count"'):
+            info = d['payload'].get('info') or {}
+            if info.get('model_context_window'):
+                used = info['last_token_usage']['total_tokens']
+                out['context'] = round(100.0 * used / info['model_context_window'])
+                out['tokens'] = info['total_token_usage']['total_tokens']
+                break
+    return out
+
+
+def limited(session):
+    return False
