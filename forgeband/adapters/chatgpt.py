@@ -1,5 +1,6 @@
 """ChatGPT in the Codex app and command line."""
 import calendar
+import contextlib
 import functools
 import glob
 import json
@@ -58,10 +59,8 @@ def records(pattern):
     found = glob.glob(os.path.join(HOME, 'sessions', '*', '*', '*', pattern))
     times = []
     for path in found:
-        try:
+        with contextlib.suppress(OSError):
             times.append((os.path.getmtime(path), path))
-        except OSError:
-            continue
     return sorted(times, reverse=True)
 
 
@@ -70,36 +69,35 @@ def life(session):
     return found[0][0] if found else None
 
 
-def tail(path, key, size=3000000):
-    """Records containing `key`, newest first."""
+def tail(path, *keys):
+    """Records containing one of the keys, newest first."""
     with open(path, 'rb') as f:
         f.seek(0, 2)
-        f.seek(max(0, f.tell() - size))
+        f.seek(max(0, f.tell() - 3000000))
         lines = f.read().split(b'\n')
     for line in reversed(lines):
-        if key not in line:
-            continue
-        try:
-            yield json.loads(line)
-        except ValueError:
-            continue
+        if any(key in line for key in keys):
+            with contextlib.suppress(ValueError):
+                yield json.loads(line)
 
 
 def stamp(d):
     return calendar.timegm(time.strptime(d['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
 
 
-def ended(path):
-    """(when, died at the limit) of its turns, newest first. Such a turn leaves no numbers."""
-    for d in tail(path, b'"task_complete"'):
-        if d['payload'].get('type') == 'task_complete':
+def turns(path):
+    """(when, died at the limit) for the beginning and the end of its turns, newest first.
+    A turn that died leaves no numbers."""
+    for d in tail(path, b'"turn_context"', b'"task_complete"'):
+        if d['type'] == 'turn_context' or d['payload'].get('type') == 'task_complete':
             yield stamp(d), (d['payload'].get('error') or {}).get(
                 'codex_error_info') == 'usage_limit_exceeded'
 
 
 def cut(session):
+    """Did its last turn die, and none has begun since?"""
     found = records('rollout-*%s.jsonl' % glob.escape(session))
-    return bool(found) and next(ended(found[0][1]), (0, False))[1]
+    return bool(found) and next(turns(found[0][1]), (0, False))[1]
 
 
 def quota(session):
@@ -109,11 +107,11 @@ def quota(session):
 @functools.lru_cache(maxsize=1)
 def newest(slot):
     """The newest reading over all chats: they share one account, and one chat may be stale."""
-    best, died = None, 0
+    best, deaths = None, set()
     for changed, path in records('rollout-*.jsonl'):
         if best and changed < best['at']:
             break
-        died = max(died, next((at for at, full in ended(path) if full), 0))
+        deaths.update(at for at, died in turns(path) if died)
         for d in tail(path, b'"token_count"'):
             limits = d['payload'].get('rate_limits') or {}
             if limits.get('limit_id') != 'codex' or not limits.get('primary'):
@@ -124,10 +122,14 @@ def newest(slot):
                     {'minutes': w['window_minutes'], 'used': w['used_percent'],
                      'resets': w['resets_at']} for w in windows]}
             break
-    if best and died > best['at']:      # used up unseen: try again when the first window is back
-        left = sorted((w for w in best['windows'] if w['resets'] > died),
-                      key=lambda w: w['resets']) or [{'minutes': 300, 'resets': None}]
-        best = {'at': died, 'windows': [dict(left[0], used=100)] + left[1:]}
+    blamed = False
+    for at in sorted(at for at in deaths if best and at > best['at']):
+        # Used up unseen, and nothing says which window: first the short one, maybe a new one that
+        # began elsewhere. Only if a turn dies again when that one is over, it is the long one.
+        left = sorted((w for w in best['windows'] if w['resets'] > at), key=lambda w: w['resets'])
+        if not left or left[0]['minutes'] > 300 and not blamed:
+            left.insert(0, {'minutes': 300, 'resets': at + 18000})
+        best, blamed = {'at': at, 'windows': [dict(left[0], used=100)] + left[1:]}, True
     return best
 
 
