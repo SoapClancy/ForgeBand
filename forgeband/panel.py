@@ -1,4 +1,5 @@
 """The dashboard: one page on this computer for all projects. The databases decide, not this."""
+import contextlib
 import fcntl
 import http.server
 import json
@@ -131,16 +132,11 @@ def data():
     for root in projects():
         try:
             db = base.open_box(root)
-        except Stop as e:
-            out.append({'name': os.path.basename(root), 'path': root, 'broken': str(e)})
-            continue
-        try:
-            out.append(snapshot(db, root))
+            with contextlib.closing(db):
+                out.append(snapshot(db, root))
         except Exception as e:      # one unreadable project must not hide the others
-            out.append({'name': os.path.basename(root), 'path': root,
-                        'broken': '读不出来：%s %s' % (type(e).__name__, e)})
-        finally:
-            db.close()
+            out.append({'name': os.path.basename(root), 'path': root, 'broken': str(e) if
+                        isinstance(e, Stop) else '读不出来：%s %s' % (type(e).__name__, e)})
     return {'now': now(), 'version': base.VERSION, 'projects': out,
             'roles': {k: title for k, (title, _) in people.role_cards().items()}}
 
@@ -269,6 +265,9 @@ def serve():
         return
     try:
         server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), Page)
+    except PermissionError:
+        say('这里不许开本机端口（多半是沙盒）。请用户在自己的终端里运行 %s panel' % mail.command())
+        return
     except OSError:
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page)
     server.daemon_threads = True

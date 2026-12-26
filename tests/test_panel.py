@@ -18,6 +18,8 @@ class Panel(Case):
     def open(self):
         p = self.a.start('panel')
         line = p.stdout.readline().decode()
+        if '不许开' in line:
+            self.skipTest(line)
         self.port = int(re.search(r':(\d+)/', line).group(1))
         return p
 

@@ -35,7 +35,9 @@ bad = [d for d in done if d[1] or 'Ran 1 test' not in d[2]]
 for name, _, out, _ in bad:
     print('%s\n%s' % (name, out))
 slow = max(done, key=lambda d: d[3], default=None)
+skipped = sum('skipped=1' in d[2] for d in done)
 print('%d 项，%s，%.0f 秒%s' % (
-    len(done), '没过：' + '、'.join(d[0] for d in bad) if bad else '全部通过', time.time() - start,
+    len(done), ('没过：' + '、'.join(d[0] for d in bad) if bad else '全部通过') + (
+        '（其中 %d 项这里跑不了，跳过）' % skipped if skipped else ''), time.time() - start,
     '（最慢 %s %.0f 秒）' % (slow[0], slow[3]) if slow else ''))
 sys.exit(bool(bad) or not done)
