@@ -57,7 +57,7 @@ def remove(path, busy):
 def files(db, root, i, here):
     """Clean up after task i. Returns what the agent has to know."""
     os.chdir(root)      # Git does nothing in a folder that is gone
-    tmp = os.path.join(root, base.BOX, 'tmp')
+    tmp = os.path.join(base.real(root), base.BOX, 'tmp')
     top, kept = os.path.join(tmp, str(i)), []
     active = rows(db, "SELECT id, workdir FROM tasks WHERE state NOT IN ('closed', 'dropped')")
     busy = [base.real(t['workdir']) for t in active if t['workdir']]
@@ -65,7 +65,9 @@ def files(db, root, i, here):
         db, "SELECT 1 FROM letters JOIN messages ON id = message WHERE task = ? AND read AND"
             " job = 'review' AND state = 'dropped' AND candidate IN (SELECT id FROM candidates"
             ' WHERE live)', i)]
-    if os.path.isdir(top) and not os.path.islink(top):
+    if os.path.isdir(top) and base.real(top) != top:
+        kept.append('- %s：它或它上面有链接，通到别处，没动' % top)
+    elif os.path.isdir(top):
         whole = base.real(top) in busy or top in checkouts(top)      # not only its parts
         for path in [top] if whole else [os.path.join(top, n) for n in sorted(os.listdir(top))]:
             try:
