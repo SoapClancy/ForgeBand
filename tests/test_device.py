@@ -8,9 +8,13 @@ import unittest
 from test_panel import Panel
 from util import Case, ends, until
 
-PHONE, WATCH, THEIRS = ('%s0000000-0000-4000-8000-000000000000' % n for n in 'ABC')
-NAMES = {PHONE: 'iPhone 17 Pro Max - Claude', WATCH: 'Apple Watch Ultra 4 - Claude',
-         THEIRS: 'iPhone 17 Pro - ChatGPT'}
+# Numbers and names of its own for each test: they run at the same time and see each other's programs.
+PHONE, WATCH, THEIRS, PHONE_2, WATCH_2 = (
+    '%s%07X-0000-4000-8000-000000000000' % (n, os.getpid()) for n in 'ABCDE')
+NAMES = {u: '%s %d - %s' % (n, os.getpid(), who) for u, n, who in (
+    (PHONE, 'iPhone 17 Pro Max', 'Claude'), (WATCH, 'Apple Watch Ultra 4', 'Claude'),
+    (THEIRS, 'iPhone 17 Pro', 'ChatGPT'), (PHONE_2, 'iPhone 17 Pro', 'Acme'),
+    (WATCH_2, 'Apple Watch SE', 'Acme'))}
 
 
 class Shared(Case):
@@ -27,6 +31,26 @@ class Shared(Case):
         self.git('init', '-q', cwd=self.other)
         self.a, self.b = self.chat('claude-1').join(), self.chat('claude-2')
         self.b.run('join', cwd=self.other)
+
+    def needs_ps(self):
+        try:
+            subprocess.run(['ps', '-axo', 'pid='], check=True, stdout=subprocess.DEVNULL)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest('这里不许看有哪些程序在跑')
+
+    def outside(self, chat):
+        """Somebody who may write what is shared starts to listen."""
+        os.chmod(os.path.join(self.tmp, 'local', 'machine.db'), 0o644)
+        chat.run('inbox')
+        return chat.watch()
+
+    def sandboxed(self):
+        """From now on nobody may write what is shared. The list of simulators stays empty there."""
+        os.chmod(os.path.join(self.tmp, 'local', 'machine.db'), 0o444)
+        os.rename(os.path.join(self.tmp, 'sims'), os.path.join(self.tmp, 'sims-2'))
+
+    def waiting(self):
+        return self.one("SELECT count(*) FROM meta WHERE key LIKE 'device-%'")[0]
 
     def sims(self, *booted):
         with open(os.path.join(self.tmp, 'sims'), 'w') as f:
@@ -72,10 +96,7 @@ class Shared(Case):
         self.assertIn('问不到', self.claim(self.b, WATCH, code=2))
 
     def test_time_up_is_not_yet_free(self):
-        try:
-            subprocess.run(['ps', '-axo', 'pid='], check=True, stdout=subprocess.DEVNULL)
-        except (OSError, subprocess.CalledProcessError):
-            self.skipTest('这里不许看有哪些程序在跑')
+        self.needs_ps()
         self.claim(self.a, PHONE)
         self.sims(PHONE)      # and it is still running
         self.later(3600 + 300)
@@ -88,6 +109,43 @@ class Shared(Case):
         test.wait()
         self.claim(self.b, PHONE)
         self.assertNotIn('占着', self.a.run('state'))
+        self.assertIn('（other）用了：别再用它', self.a.run('inbox'))
+
+    def test_what_keeps_a_device_and_what_does_not(self):
+        self.needs_ps()
+        self.claim(self.a, PHONE)
+        self.sims(PHONE)
+        self.later(3600 + 700)
+        code = 'import time; time.sleep(60)'
+        test = self.wait_for(sys.executable, '-c', code, 'platform=x,name=' + NAMES[PHONE])
+        self.assertIn('过期', self.claim(self.b, PHONE, code=2))
+        test.kill()
+        test.wait()
+        for start in ('disclaimer -- xcrun ', ''):      # an app that shows it runs these all day
+            self.wait_for(sys.executable, '-c', code,
+                          start + 'simctl spawn %s notifyutil -w x' % PHONE)
+        self.claim(self.b, PHONE)
+
+    def test_a_new_chat_goes_on_with_what_the_old_one_used(self):
+        self.a.run('join', cwd=self.other)
+        self.claim(self.a, PHONE, WATCH)
+        self.a.run('-C', self.other, 'device', 'claim', '应用:Foo', '--for', 'x')
+        self.later(700)
+        c = self.chat('claude-3')
+        self.assertIn('也归你了', c.run('join', '--takeover', self.a.name))
+        self.assertIn('占着 iPhone', c.run('state'))
+        self.claim(c, PHONE, WATCH)
+        c.run('leave', '走了')      # in this project only
+        self.assertIn('应用:Foo', c.run('device', 'list'))
+        self.assertNotIn('iPhone', c.run('device', 'list'))
+
+    def test_one_thing_however_it_is_typed(self):
+        self.claim(self.a, '应用：Foo')
+        self.assertIn('在用', self.claim(self.b, '应用:/Applications/foo.app', code=2))
+        self.assertIn('你占着的是：应用：Foo', self.a.run('device', 'release', 'Foo', code=2))
+        self.assertIn('放掉了', self.a.run('device', 'release', '应用:Foo.app'))
+        self.claim(self.a, PHONE.lower())
+        self.assertIn('放掉了', self.a.run('device', 'release', PHONE.lower()))
 
     def test_what_was_started_is_stopped_before_it_is_given_back(self):
         self.claim(self.a, PHONE)
@@ -120,20 +178,67 @@ class Shared(Case):
         x = self.chat('acme-1')
         x.run('join')
         x.run('inbox')
-        shared = os.path.join(self.tmp, 'local', 'machine.db')
-        os.chmod(shared, 0o444)
-        out = self.claim(x, '真机:小明的手机')
+        self.claim(self.a, '应用:Foo')      # so that there is a table
+        self.sandboxed()
+        out = self.claim(x, NAMES[PHONE_2], NAMES[WATCH_2])      # nothing there tells about simulators
         self.assertIn('请用户打开面板', out)
-        self.assertNotIn('领到了：', out)
-        self.assertIn('没人占着', x.run('device', 'list'))
-        os.chmod(shared, 0o644)
-        self.a.run('inbox')
-        self.a.watch()
-        until(lambda: self.one("SELECT count(*) FROM messages WHERE body LIKE '%领到了%'")[0])
+        self.assertIn('别动它', out)
+        self.assertNotIn('iPhone', x.run('device', 'list'))
+        self.sims()
+        listener = self.outside(self.a)
+        until(lambda: not self.waiting())
         self.assertIn('你要的设备：领到了', x.run('inbox'))
-        os.chmod(shared, 0o444)
-        self.assertIn('真机:小明的手机', x.run('state'))
-        self.assertIn('已经托外面的代办', x.run('device', 'release'))
+        self.sandboxed()
+        self.assertIn('占着 ' + NAMES[WATCH_2], x.run('state'))
+        self.assertIn('已经托外面的代办', x.run('device', 'release', PHONE_2))
+        self.assertIn('代办', x.run('leave', '走了'))      # with the watch still in its hands
+        listener.kill()
+        self.sims()
+        self.outside(self.a)
+        until(lambda: not self.waiting())
+        self.assertNotIn('Acme', self.a.run('device', 'list'))
+
+    def test_who_left_gets_nothing_any_more(self):
+        x = self.chat('acme-1')
+        x.run('join')
+        self.claim(self.a, '应用:Foo')
+        self.sandboxed()
+        self.claim(x, '真机:小明的手机')
+        x.run('leave', '等不到')
+        self.outside(self.a)
+        until(lambda: not self.waiting())
+        self.assertNotIn('小明', self.a.run('device', 'list'))
+
+    def test_an_answer_is_never_lost(self):
+        """The listener that does it ends in the middle: the next one does it again."""
+        x = self.chat('acme-1')
+        x.run('join')
+        x.run('inbox')
+        self.claim(self.a, '应用:Foo')
+        self.sandboxed()
+        self.claim(x, NAMES[PHONE_2])
+        self.sims()
+        with open(self.env['BAND_XCRUN']) as f:
+            fast = f.read()
+        with open(self.env['BAND_XCRUN'], 'w') as f:
+            f.write('#!/bin/sh\ntouch "%s/asked"\nexec sleep 20\n' % self.tmp)
+        os.chmod(os.path.join(self.tmp, 'local', 'machine.db'), 0o644)
+        self.a.run('inbox')
+        first = self.a.start('watch', '--tick', '0.05')
+        until(lambda: os.path.exists(os.path.join(self.tmp, 'asked')))
+        first.kill()
+        with open(self.env['BAND_XCRUN'], 'w') as f:
+            f.write(fast)
+        self.outside(self.a)
+        until(lambda: not self.waiting())
+        self.assertIn('你要的设备：领到了', x.run('inbox'))
+
+    def test_a_damaged_list_is_not_a_sandbox(self):
+        self.claim(self.a, '应用:Foo')
+        with open(os.path.join(self.tmp, 'local', 'machine.db'), 'r+b') as f:
+            f.write(b'rubbish' * 200)
+        self.assertNotIn('沙盒', self.claim(self.a, '应用:Bar', code=2))
+        self.assertEqual(self.waiting(), 0)
 
 
 class Page(Panel):

@@ -89,7 +89,11 @@ def c_join(db, c):
     elif not c.as_name:
         print('不对的话（比如你其实是别家的模型）：band join --new 你是哪家')
     if c.a.takeover:
+        was = people.find(db, c.a.takeover, left=True)
+        uses = device.held(db, was, here=True)
         old, words = people.take_over(db, c.me, c.a.takeover)
+        if uses:
+            print('它占着设备。' + device.do(db, c.me, 'inherit', was['id']))
         print('已接替 %s，它的任务、角色和没处理的信都归你。%s' % (old, '\n它说：' + words if words else ''))
     with tx(db):
         for r in c.a.role or []:
@@ -122,7 +126,7 @@ def c_leave(db, c):
         db.execute('UPDATE agents SET left_at = ?, waiting = NULL, waiting_until = NULL'
                    ' WHERE id = ?', (now(), c.me['id']))
         base.note(db, c.me['id'], '交班：%s' % c.a.why)
-    freed = device.let_go(db, c.me)
+    freed = device.let_go(db, c.me, here=True)
     if freed:
         print(freed)
     print('已交班。你的任务别人可以直接接；新聊天接替你：band join --takeover %s' % c.me['name'])
@@ -253,10 +257,7 @@ def c_device(db, c):
     args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [a.things, a.leave_on]
     if a.do == 'claim':
         work.running(db, c.me)
-    try:
-        print(getattr(device, a.do)(db, c.me, *args))
-    except (OSError, sqlite3.Error):      # a sandbox
-        print(device.ask(db, c.me, {a.do: args}))
+    print(device.do(db, c.me, a.do, *args))
 
 
 def c_pause(db, c):

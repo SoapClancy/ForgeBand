@@ -2,6 +2,7 @@
 
 Whoever wants to use one writes it down first, where every project can see it. Nothing here ever
 starts, stops or changes a device."""
+import fcntl
 import json
 import os
 import re
@@ -9,13 +10,16 @@ import sqlite3
 import subprocess
 from contextlib import closing, suppress
 
-from . import base, mail
+from . import base, mail, people
 from .base import Stop, now, one, rows, tx
 
 WAIT = 600       # after its time is up, a use is respected this much longer
 BUILDS = 3       # heavy builds at the same time
 LONGEST = 240    # minutes for one claim, or a forgotten one keeps everybody away
 OTHER = re.compile('(真机|应用):.|编译$')      # nobody can look these up: they go by their name
+SIM = re.compile('[0-9A-F-]{36}$')
+# No work: what a simulator itself runs, a claim being made, a helper that apps keep for each one
+IDLE = 'CoreSimulator/Devices/', 'device claim', ' notifyutil '
 TABLE = ('CREATE TABLE IF NOT EXISTS uses (thing TEXT PRIMARY KEY, name TEXT, who TEXT, agent TEXT,'
          ' root TEXT, why TEXT, until REAL)')
 
@@ -23,7 +27,7 @@ TABLE = ('CREATE TABLE IF NOT EXISTS uses (thing TEXT PRIMARY KEY, name TEXT, wh
 def output(*command):
     try:
         out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             stdin=subprocess.DEVNULL, timeout=60).stdout
+                             stdin=subprocess.DEVNULL, timeout=30).stdout
         return out.decode('utf-8', 'replace')
     except (OSError, subprocess.TimeoutExpired):
         return ''
@@ -39,9 +43,8 @@ def simulators():
 
 
 def working():
-    """What runs on this computer, without the simulators themselves and what is open in them."""
     return '\n'.join(p for p in output('ps', '-axww', '-o', 'args=').split('\n')
-                     if 'CoreSimulator/Devices/' not in p and 'device claim' not in p)
+                     if not any(x in p for x in IDLE))
 
 
 def is_on(sims, thing):
@@ -69,11 +72,19 @@ def me_as(db, agent):
     return agent['session'] or '%s %s' % (base.get(db, 'root'), agent['name'])
 
 
+def key(word):
+    """One thing has one name, however it is typed."""
+    kind, _, name = word.replace('：', ':').partition(':')
+    if kind == '应用':
+        name = re.sub(r'\.app$', '', os.path.basename(name.rstrip('/ ')), flags=re.I)
+    return (kind.strip() + (':' + name.strip() if name.strip() else '')).upper()
+
+
 def find(word, sims, provider):
     """(thing, name) of what somebody asks for. An unknown name is refused, not registered: a typing
     mistake would look as if the device was free."""
-    if OTHER.match(word):
-        return word, word
+    if OTHER.match(key(word)):
+        return key(word), word
     fits = [d for d in sims.values() if word.upper() == d['udid'].upper() or word == d['name']]
     if len(fits) != 1:
         raise Stop('有 %d 个模拟器叫「%s」，写编号：%s' % (len(fits), word, '、'.join(
@@ -87,16 +98,17 @@ def find(word, sims, provider):
 
 def over(use, running):
     """Its time was up long ago and no program works with it any more."""
-    return now() >= use['until'] + WAIT and running != '' and use['thing'] not in running
+    names = [use['thing']] + [use['name']] * bool(SIM.match(use['thing']))
+    return now() >= use['until'] + WAIT and running != '' and not any(n in running for n in names)
 
 
 def claim(db, agent, words, why, minutes, asked=False):
     """All of them or none. Raises Stop with the reason, or returns what to tell the agent."""
     if not 0 < minutes <= LONGEST:
         raise Stop('一次最多 %d 分钟，不够到时再领' % LONGEST)
-    who, root, words = me_as(db, agent), base.get(db, 'root'), [w.replace('：', ':') for w in words]
-    sims = simulators() if any(not OTHER.match(w) for w in words) else {}
-    with closing(shared()) as all_:
+    who, root = me_as(db, agent), base.get(db, 'root')
+    with closing(shared()) as all_:      # first: a sandbox may not ask about simulators either
+        sims = simulators() if any(not OTHER.match(key(w)) for w in words) else {}
         want = dict(find(w, sims, agent['provider']) for w in words)
         old = rows(all_, 'SELECT * FROM uses')
         running = working() if any(now() > u['until'] for u in old) else ''
@@ -121,9 +133,18 @@ def claim(db, agent, words, why, minutes, asked=False):
                                 '用户说可以再加 --user-ok' % name)
             if busy:
                 raise Stop('没领到，一个都没领：\n' + '\n'.join(busy) + '\n先做别的，别自己当它空着。')
+            lost = [u for u in rows(all_, 'SELECT * FROM uses WHERE who != ?', who)
+                    if u['thing'] in want]
             for thing, name in want.items():
                 all_.execute('INSERT OR REPLACE INTO uses VALUES (?, ?, ?, ?, ?, ?, ?)', (
                     thing, name, who, agent['name'], root, why, now() + minutes * 60))
+    for u in lost:
+        said = '%s 过了时间，已经归 %s（%s）用了：别再用它，也别关它，要用重新领' % (
+            u['name'], agent['name'], os.path.basename(root))
+        with suppress(OSError, sqlite3.Error, Stop), closing(base.open_box(u['root'], wait=3)) as d:
+            old = one(d, 'SELECT id FROM agents WHERE name = ?', u['agent'])[0]
+            with tx(d):
+                mail.post(d, None, [people.heir(d, old)], 'info', said)
     rule = base.read(os.path.join(base.local(), 'device-rules')).strip()
     return '领到了，用到 %s：%s\n用完先关掉你开的，再 band device release；不够就再领一次。%s' % (
         base.clock(now() + minutes * 60), '、'.join('%s %s' % (n, '' if t == n else t)
@@ -131,32 +152,41 @@ def claim(db, agent, words, why, minutes, asked=False):
         '\n用之前先看规矩：' + rule if rule else '')
 
 
-def release(db, agent, words, leave_on=False):
-    who, out = me_as(db, agent), []
+def release(db, agent, words, leave_on=False, here=False):
+    words, uses = [key(w) for w in words], held(db, agent, here)
+    mine = [u for u in uses if not words or key(u['thing']) in words or key(u['name']) in words]
+    if uses and not mine:
+        raise Stop('没放掉，你占着的是：' + '、'.join(u['name'] for u in uses))
     with closing(shared()) as all_:
-        mine = [u for u in rows(all_, 'SELECT * FROM uses WHERE who = ?', who)
-                if not words or u['thing'] in words or u['name'] in words]
-        sims = simulators() if any(re.match(r'[0-9A-F-]{36}$', u['thing']) for u in mine) else {}
-        on = [u for u in mine if is_on(sims, u['thing'])]
-        if on and not leave_on:
+        sims = simulators() if not leave_on and any(SIM.match(u['thing']) for u in mine) else {}
+        on = [u['thing'] for u in mine if is_on(sims, u['thing'])]
+        if on:
             raise Stop('还开着，先关掉再放，不然别人领不到：\n%s\n不是你开的、不该你关，就加 --leave-on'
-                       % '\n'.join('xcrun simctl shutdown %s' % u['thing'] for u in on))
+                       % '\n'.join('xcrun simctl shutdown ' + x for x in on))
         for u in mine:
-            all_.execute('DELETE FROM uses WHERE thing = ? AND who = ?', (u['thing'], who))
-            out.append(u['name'] + ('（还开着）' if u in on else ''))
-    return '放掉了：' + '、'.join(out) if out else '你没有占着什么'
+            all_.execute('DELETE FROM uses WHERE thing = ? AND who = ?', (u['thing'], u['who']))
+    return '放掉了：' + '、'.join(u['name'] for u in mine) if mine else '你没有占着什么'
 
 
-def let_go(db, agent):
+def inherit(db, agent, old):
+    """Whoever takes over a chat goes on with what it used in this project."""
+    old = one(db, 'SELECT * FROM agents WHERE id = ?', old)
+    with closing(shared()) as all_:
+        all_.execute('UPDATE uses SET who = ?, agent = ? WHERE who = ? AND root = ?', (
+            me_as(db, agent), agent['name'], me_as(db, old), base.get(db, 'root')))
+    return '它占着的设备也归你了，看状态行'
+
+
+def let_go(db, agent, here=False):
     """The agent stops for a long time: nobody should wait for what it no longer uses."""
-    with suppress(OSError, sqlite3.Error, Stop):
-        if held(db, agent):
-            return release(db, agent, [], leave_on=True) + '。是你开的就先关掉'
+    if held(db, agent, here):
+        return do(db, agent, 'release', [], True, here) + '\n是你开的就先关掉。'
 
 
-def held(db, agent):
+def held(db, agent, here=False):
     with suppress(OSError, sqlite3.Error):
-        return seen('SELECT * FROM uses WHERE who = ? ORDER BY until', me_as(db, agent))
+        return [u for u in seen('SELECT * FROM uses WHERE who = ? ORDER BY until', me_as(db, agent))
+                if not here or u['root'] == base.get(db, 'root')]
     return []
 
 
@@ -174,25 +204,37 @@ def listed():
 
 # ---- a sandbox may neither write what is shared nor ask about simulators: somebody outside does
 
-def ask(db, agent, what):
-    with tx(db):
-        base.put(db, 'device-%.3f-%d' % (now(), agent['id']), json.dumps(what))
-    return '沙盒里领不了，已经托外面的代办，结果写信给你。没收到「领到了」之前别动它。' if mail.reachable(
-        db, agent) else '沙盒里领不了，现在也没人能代办：请用户打开面板。没收到「领到了」之前别动它。'
+DO = {'claim': claim, 'release': release, 'inherit': inherit}      # and nothing else
+
+
+def do(db, agent, what, *args):
+    try:
+        return DO[what](db, agent, *args)
+    except (OSError, sqlite3.OperationalError):      # a damaged file is another error
+        with tx(db):
+            base.put(db, 'device-%.3f-%d' % (now(), agent['id']), json.dumps([what, args]))
+    how = '已经托外面的代办' if mail.reachable(db, agent) else '现在也没人能代办：请用户打开面板'
+    return '沙盒里办不了，%s。%s' % (how, '没收到信说「领到了」之前别动它。' if what == 'claim' else '')
 
 
 def serve(db):
-    for r in rows(db, "SELECT * FROM meta WHERE key LIKE 'device-%' ORDER BY key"):
-        with suppress(OSError, sqlite3.Error):
-            shared().close()      # or it cannot be done here either: leave it to others
-            if not db.execute('DELETE FROM meta WHERE key = ? AND value = ?', tuple(r)).rowcount:
-                continue
-            agent, what = one(db, 'SELECT * FROM agents WHERE id = ?',
-                              r['key'].split('-')[2]), json.loads(r['value'])
+    """One does it at a time. A request goes only together with its answer: a listener may end."""
+    waiting = "SELECT * FROM meta WHERE key LIKE 'device-%' ORDER BY key"
+    if not one(db, waiting):
+        return
+    with suppress(OSError, sqlite3.Error), open(
+            os.path.join(base.get(db, 'root'), base.BOX, 'device.lock'), 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        shared().close()      # or it cannot be done here either: leave it to others
+        for r in rows(db, waiting):
+            agent = one(db, 'SELECT * FROM agents WHERE id = ?', r['key'].split('-')[2])
+            gone, (what, args) = agent['left_at'] or agent['successor'], json.loads(r['value'])
             try:
-                said = claim(db, agent, *what['claim']) if 'claim' in what else release(
-                    db, agent, *what['release'])
+                said = '' if gone and what == 'claim' else DO[what](db, agent, *args)
+                kind = 'ask' if what == 'claim' else 'info'
             except Stop as e:
-                said = str(e)
+                said, kind = str(e), 'ask'
             with tx(db):
-                mail.post(db, None, [agent['id']], 'ask', '你要的设备：' + said)
+                db.execute('DELETE FROM meta WHERE key = ?', (r['key'],))
+                if not gone:
+                    mail.post(db, None, [agent['id']], kind, '你要的设备：' + said)
