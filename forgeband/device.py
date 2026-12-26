@@ -1,7 +1,5 @@
 """What several projects on this computer share: simulators, real devices, apps, heavy builds.
-
-Whoever wants to use one writes it down first, where every project can see it. Nothing here ever
-starts, stops or changes a device."""
+Whoever wants one writes it down first, where all can see it. Nothing here ever touches a device."""
 import fcntl
 import json
 import os
@@ -21,7 +19,7 @@ SIM = re.compile('[0-9A-F-]{36}$')
 # No work: what a simulator itself runs, a claim being made, a helper that apps keep for each one
 IDLE = 'CoreSimulator/Devices/', 'device claim', ' notifyutil '
 TABLE = ('CREATE TABLE IF NOT EXISTS uses (thing TEXT PRIMARY KEY, name TEXT, who TEXT, agent TEXT,'
-         ' root TEXT, why TEXT, until REAL)')
+         ' root TEXT, why TEXT, until REAL, since REAL)')
 
 
 def output(*command):
@@ -80,8 +78,7 @@ def key(word):
 
 
 def find(word, sims, provider):
-    """(thing, name) of what somebody asks for. An unknown name is refused, not registered: a typing
-    mistake would look as if the device was free."""
+    """(thing, name). An unknown name is refused: a typing mistake would look as if it was free."""
     if OTHER.match(key(word)):
         return key(word), word
     fits = [d for d in sims.values() if word.upper() == d['udid'].upper() or word == d['name']]
@@ -104,7 +101,7 @@ def over(use, running):
         n in running.upper() for n in names)
 
 
-def claim(db, agent, words, why, minutes, asked=False):
+def claim(db, agent, words, why, minutes, asked=False, at=None):
     """All of them or none. Raises Stop with the reason, or returns what to tell the agent."""
     if not 0 < minutes <= LONGEST:
         raise Stop('一次最多 %d 分钟，不够到时再领' % LONGEST)
@@ -138,8 +135,8 @@ def claim(db, agent, words, why, minutes, asked=False):
             if busy:
                 raise Stop('没领到，一个都没领：\n' + '\n'.join(busy) + '\n先做别的，别自己当它空着。')
             for thing, name in want.items():
-                all_.execute('INSERT OR REPLACE INTO uses VALUES (?, ?, ?, ?, ?, ?, ?)', (
-                    thing, name, who, agent['name'], root, why, now() + minutes * 60))
+                all_.execute('INSERT OR REPLACE INTO uses VALUES (?, ?, ?, ?, ?, ?, ?, ?)', (
+                    thing, name, who, agent['name'], root, why, now() + minutes * 60, at or now()))
     for u in lost:
         said = '%s 过了时间，已经归 %s（%s）用了：别再用它，也别关它，要用重新领' % (
             u['name'], agent['name'], os.path.basename(root))
@@ -154,9 +151,10 @@ def claim(db, agent, words, why, minutes, asked=False):
         '\n用之前先看规矩：' + rule if rule else '')
 
 
-def release(db, agent, words, leave_on=False, here=False):
+def release(db, agent, words, leave_on=False, here=False, at=None):
     words, uses = [key(w) for w in words], held(db, agent, here)
-    mine = [u for u in uses if not words or key(u['thing']) in words or key(u['name']) in words]
+    mine = [u for u in uses if u['since'] <= (at or now()) and (      # not what it took since then
+        not words or key(u['thing']) in words or key(u['name']) in words)]
     if uses and not mine:
         raise Stop('没放掉，你占着的是：' + '、'.join(u['name'] for u in uses))
     with closing(shared()) as all_:
@@ -169,13 +167,14 @@ def release(db, agent, words, leave_on=False, here=False):
     return '放掉了：' + '、'.join(u['name'] for u in mine) if mine else '你没有占着什么'
 
 
-def inherit(db, agent, old):
+def inherit(db, agent, old, at=None):
     """Whoever takes over a chat goes on with what it used in this project."""
     old = one(db, 'SELECT * FROM agents WHERE id = ? AND successor = ?', old, agent['id'])
     agent = one(db, 'SELECT * FROM agents WHERE id = ?', people.heir(db, old['id']))      # by now
     with closing(shared()) as all_:
-        moved = all_.execute('UPDATE uses SET who = ?, agent = ? WHERE who = ? AND root = ?', (
-            me_as(db, agent), agent['name'], me_as(db, old), base.get(db, 'root'))).rowcount
+        moved = all_.execute('UPDATE uses SET who = ?, agent = ?, since = ? WHERE who = ? AND'
+                             ' root = ?', (me_as(db, agent), agent['name'], at or now(),
+                                           me_as(db, old), base.get(db, 'root'))).rowcount
     return release(db, agent, [], True, True) if agent['left_at'] else (
         '它占着的设备也归你了，看状态行' if moved else '它占着的设备已经放掉了，要用就领')
 
@@ -232,11 +231,12 @@ def serve(db, of=''):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         shared().close()      # or it cannot be done here either: leave it to others
         for r in rows(db, waiting):
-            agent = one(db, 'SELECT * FROM agents WHERE id = ?', r['key'].rsplit('-', 1)[1])
+            _, at, i = r['key'].split('-')
+            agent = one(db, 'SELECT * FROM agents WHERE id = ?', i)
             gone, kind = not agent or agent['left_at'] or agent['successor'], 'ask'
             try:
                 what, args = json.loads(r['value'])
-                said = '' if gone and what == 'claim' else DO[what](db, agent, *args)
+                said = '' if gone and what == 'claim' else DO[what](db, agent, *args, at=float(at))
                 kind = 'ask' if what == 'claim' else 'info'
             except Stop as e:
                 said = str(e)

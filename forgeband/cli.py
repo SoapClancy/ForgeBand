@@ -247,9 +247,8 @@ def c_usage(db, c):
 def c_device(db, c):
     a = c.a
     if a.do == 'list':
-        print('\n'.join('%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u
-                        for u in device.listed()) or '没人占着什么')
-        return
+        return print('\n'.join('%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u
+                               for u in device.listed()) or '没人占着什么')
     args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [a.things, a.leave_on]
     print(device.do(db, c.me, a.do, *args))
 

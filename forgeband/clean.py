@@ -10,8 +10,10 @@ from .base import now, rows, tx
 DAYS = 30              # after this long only the summary of a closed task stays
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
 LONG = 100000          # tokens in a chat that makes every further word expensive
-HALF = {'rebase-apply', 'rebase-merge', 'sequencer', 'MERGE_HEAD', 'MERGE_AUTOSTASH', 'BISECT_LOG',
-        'CHERRY_PICK_HEAD', 'REVERT_HEAD'}      # work in progress: Git deletes it without a word
+# All that Git keeps for a checkout with nothing half done. It deletes the rest without a word.
+DONE = set('HEAD ORIG_HEAD FETCH_HEAD REBASE_HEAD COMMIT_EDITMSG MERGE_RR AUTO_MERGE logs refs'
+           ' index sharedindex commondir gitdir info config locked modules fsmonitor--daemon'
+           ' NOTES_MERGE_WORKTREE'.split())
 
 
 def checkouts(folder):
@@ -24,14 +26,14 @@ def only_here(d):
     """Why this checkout must stay, or None if Git keeps all of it without this folder."""
     if not os.path.isfile(os.path.join(d, '.git')):
         return '是一个单独的 Git 仓库'
-    failed, changed = work.git(d, 'status', '--porcelain', '--untracked-files=normal',
-                               '--ignore-submodules=none')
+    failed, dirty = work.git(d, 'status', '--porcelain', '-unormal', '--ignore-submodules=none')
     if failed:
         return 'Git 读不了它'
     _, marked = work.git(d, 'ls-files', '-v')      # status is silent about what is not H here
-    if changed or {x[0] for x in marked.splitlines()} - {'H'} or HALF & set(
-            os.listdir(work.git(d, 'rev-parse', '--absolute-git-dir')[1])):
-        return '有没提交的改动，或做了一半的合并、rebase 之类'
+    half = {n.split('.')[0] for n in os.listdir(work.git(
+        d, 'rev-parse', '--absolute-git-dir')[1])} - DONE
+    if dirty or {x[0] for x in marked.splitlines()} - {'H'} or half:
+        return '有没提交的改动，或做了一半的合并、rebase 之类' + ''.join(sorted(half))
     failed, lost = work.git(d, 'rev-list', '-n1', 'HEAD', '--not', '--branches', '--tags',
                             '--remotes')
     return '有不在任何分支上的提交' if failed or lost else None

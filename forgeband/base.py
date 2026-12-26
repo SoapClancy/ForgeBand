@@ -318,12 +318,11 @@ def backup(db, root, keep=10):
         return str(e)
     finally:
         with contextlib.suppress(OSError):
-            for left in os.listdir(folder):      # ours, or of somebody killed long ago
-                made = re.fullmatch(r'part-(\d+)(-journal|-wal|-shm)?', left)
-                path = os.path.join(folder, left)
+            for left in os.scandir(folder):      # ours, or of somebody killed long ago
+                made = re.fullmatch(r'part-(\d+)(-journal|-wal|-shm)?', left.name)
                 with contextlib.suppress(OSError):
-                    if made and (made[1] == str(os.getpid()) or t - os.lstat(path).st_mtime > 3600):
-                        os.remove(path)
+                    if made and (made[1] == str(os.getpid()) or t - left.stat().st_mtime > 3600):
+                        os.remove(left.path)
 
 
 def broken(root, why):
