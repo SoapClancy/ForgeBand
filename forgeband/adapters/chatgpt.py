@@ -81,13 +81,13 @@ def tail(path, *keys):
                 yield json.loads(line)
 
 
-def stamp(d):
-    return calendar.timegm(time.strptime(d['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
+def stamp(d):      # with the fraction: a turn may die within a second of its last numbers
+    whole, _, part = d['timestamp'].rstrip('Z').partition('.')
+    return calendar.timegm(time.strptime(whole, '%Y-%m-%dT%H:%M:%S')) + float('0.' + part)
 
 
 def turns(path):
-    """(when, died at the limit) for the beginning and the end of its turns, newest first.
-    A turn that died leaves no numbers."""
+    """(when, died at the limit), newest first, for the beginning and the end of its turns."""
     for d in tail(path, b'"turn_context"', b'"task_complete"'):
         if d['type'] == 'turn_context' or d['payload'].get('type') == 'task_complete':
             yield stamp(d), (d['payload'].get('error') or {}).get(
@@ -101,14 +101,14 @@ def cut(session):
 
 
 def quota(session):
-    return newest(time.monotonic() // 5)
+    return newest(tuple(records('rollout-*.jsonl')))
 
 
-@functools.lru_cache(maxsize=1)
-def newest(slot):
+@functools.lru_cache(maxsize=1)      # until one of the files changes
+def newest(found):
     """The newest reading over all chats: they share one account, and one chat may be stale."""
     best, deaths = None, set()
-    for changed, path in records('rollout-*.jsonl'):
+    for changed, path in found:
         if best and changed < best['at']:
             break
         deaths.update(at for at, died in turns(path) if died)
@@ -123,9 +123,8 @@ def newest(slot):
                      'resets': w['resets_at']} for w in windows]}
             break
     blamed = False
-    for at in sorted(at for at in deaths if best and at > best['at']):
-        # Used up unseen, and nothing says which window: first the short one, maybe a new one that
-        # began elsewhere. Only if a turn dies again when that one is over, it is the long one.
+    for at in sorted(at for at in deaths if best and at >= best['at']):
+        # Nothing says which window: first the short one, maybe unseen; if it dies again, the next.
         left = sorted((w for w in best['windows'] if w['resets'] > at), key=lambda w: w['resets'])
         if not left or left[0]['minutes'] > 300 and not blamed:
             left.insert(0, {'minutes': 300, 'resets': at + 18000})

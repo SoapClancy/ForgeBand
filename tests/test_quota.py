@@ -7,7 +7,7 @@ import unittest
 
 from test_mail import Mail
 from test_panel import Panel
-from util import ends, until
+from util import Case, ends, until
 
 DAY = 86400
 
@@ -277,6 +277,19 @@ class Writing(Panel):
         self.act('stop', agent=self.a.name, project=self.project)
         self.assertIn('用户叫停', self.a.run('task', 'next', code=2))
         self.assertNotIn('用户叫停', self.x.run('task', 'next'))
+
+
+class Moments(Case):
+    def test_of_two_at_the_same_moment_the_fuller_one_holds(self):
+        from forgeband import quota
+        self.chat('claude-1').join()
+        db = self.db()
+        for used, holds in ((20, 20), (100, 100), (20, 100)):
+            quota.keep(db, [('acme', 300, used, self.t + 9000, self.t)])
+            self.assertEqual(self.one('SELECT used FROM readings')[0], holds)
+        quota.keep(db, [('acme', 300, 1, self.t + 9000, self.t + 0.001)])
+        self.assertEqual(self.one('SELECT used FROM readings')[0], 1)
+        db.close()
 
 
 if __name__ == '__main__':
