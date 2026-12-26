@@ -176,9 +176,11 @@ def _own(db, me, i):
 # ---- versions
 
 def git(folder, *args):
+    env = {k: v for k, v in os.environ.items()      # or it would look at another repository
+           if k not in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')}
     try:
         r = subprocess.run(['git', '-C', folder] + list(args), stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=60)
+                           stderr=subprocess.PIPE, timeout=60, env=env)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Stop('git 没跑成：%s' % e)
     return r.returncode, r.stdout.decode('utf-8', 'replace').strip()

@@ -1,0 +1,207 @@
+"""Closing a task deletes its temporary folder, and never anything that exists only there."""
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+
+from util import START, Case
+
+
+class Closing(Case):
+    def setUp(self):
+        super().setUp()
+        self.a = self.chat('claude-1').join()
+        self.git('config', 'status.showUntrackedFiles', 'no')      # some have it set like this
+        self.a.run('task', 'add', '画图', '--risk', '低')
+        self.a.run('task', 'claim', 1)
+        self.top = self.folder('project/.forgeband/tmp/1')
+
+    def put(self, *path, text='x'):
+        path = os.path.join(self.top, *path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as f:
+            f.write(text)
+        return path
+
+    def tree(self, name, *how):
+        path = os.path.join(self.top, name)
+        self.git('worktree', 'add', '-q', *(how or ('-b', name)), path)
+        return path
+
+    def close(self, *more, cwd=None, code=0):
+        self.a.run('deliver', 1)
+        return self.a.run(*more, 'task', 'close', 1, '画好了', cwd=cwd, code=code)
+
+    def left(self):
+        return sorted(os.listdir(self.top)) if os.path.isdir(self.top) else None
+
+    def test_everything_that_is_kept_elsewhere_goes(self):
+        code = self.tree('code')
+        with open(os.path.join(code, 'new'), 'w') as f:
+            f.write('x')
+        with open(os.path.join(code, '.gitignore'), 'w') as f:
+            f.write('build\n')
+        self.git('add', '-A', cwd=code)
+        self.git('commit', '-q', '-m', 'on its branch', cwd=code)
+        self.put('code', 'build', 'big.o')
+        self.put('export', 'src', 'a.py')
+        os.symlink(self.project, os.path.join(self.top, 'link'))
+        os.symlink('/nowhere', os.path.join(self.top, 'broken'))
+        os.mkdir(os.path.join(self.top, 'empty'))
+        out = self.close('-C', self.project, cwd=code)
+        self.assertIsNone(self.left(), out)
+        self.assertIn('先 cd %s' % self.project, out)
+        self.assertEqual(self.git('log', '-1', '--format=%s', 'code'), 'on its branch')
+        self.assertEqual(len(self.git('worktree', 'list').splitlines()), 1)
+        self.assertEqual(self.git('rev-parse', 'main'), self.first)      # not through the link
+
+    def test_what_exists_only_there_stays(self):
+        changed, new, lost = self.tree('changed'), self.tree('new'), self.tree('lost', '--detach')
+        for path, name in ((changed, 'one'), (new, 'two')):
+            with open(os.path.join(path, name), 'w') as f:
+                f.write('x')
+        self.git('add', '-A', cwd=changed)
+        self.git('commit', '-q', '--allow-empty', '-m', 'on no branch', cwd=lost)
+        clone = self.folder('project/.forgeband/tmp/1/deep/down')
+        self.git('init', '-q', cwd=clone)
+        self.git('init', '-q', '--bare', os.path.join(self.top, 'bare'))
+        locked = self.tree('locked')
+        self.git('worktree', 'lock', locked)
+        self.put('old', 'log')
+        out = self.close()
+        self.assertEqual(self.left(), ['bare', 'changed', 'deep', 'locked', 'lost', 'new'])
+        for name, why in (('changed', '有没提交的改动'), ('new', '有没提交的改动'),
+                          ('lost', '有不在任何分支上的提交'), ('deep', 'down 是一个单独的'),
+                          ('bare', '是一个单独的'), ('locked', 'Git 不肯删')):
+            self.assertRegex(out, '%s：.*%s' % (os.path.join(self.top, name), why))
+        self.assertEqual(self.git('status', '--porcelain', cwd=changed), 'A  one')
+        self.assertIn('任务 1 关闭了', out)
+
+    def test_the_folder_itself_is_the_checkout(self):
+        os.rmdir(self.top)
+        self.git('worktree', 'add', '-q', '-b', 'x', self.top)
+        self.put('new')
+        self.assertIn('有没提交的改动', self.close())
+        self.assertIn('new', self.left())
+        self.a.run('task', 'add', '再来', '--risk', '低')
+        self.a.run('task', 'claim', 2)
+        self.assertIn('都不用的：1。', self.a.run('task', 'drop', 2, '不做'))
+
+    def test_a_worktree_with_a_submodule(self):
+        lib = self.folder('lib')
+        self.git('init', '-q', cwd=lib)
+        self.git('commit', '-q', '--allow-empty', '-m', 'x', cwd=lib)
+        self.git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', lib, 'sub')
+        self.git('commit', '-q', '-m', 'sub')
+        code = self.tree('code')
+        self.git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init',
+                 cwd=code)
+        self.git('commit', '-q', '--allow-empty', '-m', 'only here', cwd=code + '/sub')
+        self.close()
+        self.assertEqual(self.left(), ['code'])
+        self.assertEqual(self.git('log', '-1', '--format=%s', cwd=code + '/sub'), 'only here')
+
+    def test_another_task_still_works_in_there(self):
+        self.put('shared', 'x')
+        self.a.run('task', 'add', '写字')
+        self.a.run('task', 'claim', 2, '--dir', os.path.join(self.top, 'shared'))
+        self.assertIn('别的任务在用', self.close())
+        self.assertEqual(self.left(), ['shared'])
+
+    def test_git_is_told_to_look_somewhere_else(self):
+        """As inside a hook: the state of another repository must not decide here."""
+        self.tree('code')
+        self.put('code', 'new')
+        self.a.env.update(GIT_DIR=os.path.join(self.project, '.git'), GIT_WORK_TREE=self.project)
+        self.close()
+        self.assertEqual(self.left(), ['code'])
+
+    def test_a_link_in_place_of_the_folder_is_not_followed(self):
+        os.rmdir(self.top)
+        other = self.folder('precious')
+        with open(os.path.join(other, 'x'), 'w'):
+            pass
+        os.symlink(other, self.top)
+        self.close()
+        self.assertEqual(os.listdir(other), ['x'])
+
+    def test_what_cannot_be_deleted_is_said(self):
+        self.put('cache', 'x')
+        os.chmod(os.path.join(self.top, 'cache'), 0o555)
+        self.addCleanup(os.chmod, os.path.join(self.top, 'cache'), 0o755)
+        self.put('log')
+        self.assertIn('没删成', self.close())
+        self.assertEqual(self.left(), ['cache'])
+
+    def test_a_project_that_has_grown_too_big(self):
+        tools = self.folder('tools')
+        with open(os.path.join(tools, 'du'), 'w') as f:
+            f.write('#!/bin/sh\nprintf "9000000\\t%s/build\\n12000000\\t%s\\n"\n' % (
+                self.project, self.project))
+        os.chmod(os.path.join(tools, 'du'), 0o755)
+        self.a.env['PATH'] = tools + ':' + os.environ['PATH']
+        self.assertIn('有 11 GB 了，告诉用户。最大的：build 8.6 GB', self.close())
+
+    def test_a_long_chat_is_told_how_a_new_one_goes_on(self):
+        def tokens(n):
+            path = os.path.join(self.folder('.claude/projects/p'), 'claude-1.jsonl')
+            with open(path, 'w') as f:
+                f.write(json.dumps({'type': 'assistant', 'message': {
+                    'model': 'm', 'usage': {'input_tokens': n}}}) + '\n')
+        self.a.run('task', 'add', '写字')
+        self.a.run('task', 'claim', 2)
+        tokens(90000)
+        self.assertNotIn('--takeover', self.close())
+        tokens(240000)
+        out = self.a.run('task', 'drop', 2, '不做')
+        self.assertIn('24 万 token', out)
+        self.assertIn('band join --takeover %s' % self.a.name, out)
+        self.assertLess(len(out.splitlines()), 12)
+
+
+class Words(Case):
+    def test_after_a_month_only_the_summary_stays(self):
+        a, b = self.chat('claude-1').join(), self.chat('acme-1').join()
+        for n in (1, 2, 3):
+            a.run('task', 'add', '画图 %d' % n, '--risk', '低', '--body', '详细 %d' % n)
+        a.run('item', 'add', '待办', '还没做', '--task', 2, '--body', '细节')
+        a.run('item', 'add', '决定', '用蓝色', '--user', '--body', '因为好看')
+        a.run('item', 'add', '待办', '旧的', '--body', '旧细节')
+        a.run('item', 'close', 3, '做了')
+        for n in (1, 2):
+            a.run('task', 'claim', n)
+            a.run('task', 'note', n, '做到一半 %d' % n)
+            a.run('deliver', n, '--note', '说明 %d' % n)
+            a.run('send', '--to', b.name, '看看 %d' % n, '--task', n)
+        b.run('inbox')
+        letters = [r[0] for r in self.db().execute(
+            "SELECT id FROM messages WHERE body LIKE '看看%'")]
+        b.run('done', *letters)
+        for n in (1, 2):
+            a.run('task', 'close', n, '小结 %d' % n)
+        self.later(29 * 86400)
+        a.run('task', 'claim', 3)
+        a.run('deliver', 3)
+        a.run('task', 'close', 3, '小结 3')
+        self.assertIn('详细 1', a.run('task', 'show', 1))
+        self.later(2 * 86400)
+        a.run('task', 'add', '新的', '--risk', '低')
+        a.run('task', 'drop', 4, '不做')
+        out = a.run('task', 'show', 1)
+        self.assertIn('小结 1', out)
+        for gone in ('详细', '做到一半', '说明'):
+            self.assertNotIn(gone, out)
+        self.assertIn('详细 2', a.run('task', 'show', 2))      # something in it is not done yet
+        self.assertIn('做到一半 2', a.run('task', 'show', 2))
+        self.assertIn('详细 3', a.run('task', 'show', 3))      # not old yet
+        self.assertIn('细节', a.run('item', 'show', 1))
+        self.assertIn('因为好看', a.run('item', 'show', 2))
+        self.assertNotIn('旧细节', a.run('item', 'show', 3))
+        self.assertEqual([self.one('SELECT body FROM messages WHERE id = ?', n)[0]
+                          for n in letters], [None, '看看 2'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -6,7 +6,7 @@ import shlex
 import sqlite3
 import sys
 
-from . import base, device, mail, people, quota, view, work
+from . import base, clean, device, mail, people, quota, view, work
 from .base import Stop, now, one, rows, tx
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -306,6 +306,11 @@ def c_task(db, c):
         trouble = base.backup(db, c.root)
         if trouble:
             print('但是团队数据库没备份成：%s。请告诉用户。' % trouble)
+        else:
+            clean.words(db)
+        for line in clean.files(db, c.root, a.id) + clean.size(c.root) + \
+                clean.handover(db, c.root, c.me):
+            print(line)
 
 
 def c_deliver(db, c):
