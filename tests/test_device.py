@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -355,6 +356,20 @@ class Shared(Case):
         self.outside(self.a)
         until(lambda: not self.waiting())
         self.assertIn('真机:一｜acme', self.a.run('device', 'list'))
+
+    def test_a_table_of_an_older_version_goes_on(self):
+        self.a.run('state')
+        with contextlib.closing(sqlite3.connect(
+                os.path.join(self.tmp, 'local', 'machine.db'))) as db, db:
+            db.execute('CREATE TABLE uses (thing TEXT PRIMARY KEY, name TEXT, who TEXT,'
+                       ' agent TEXT, root TEXT, why TEXT, until REAL)')
+            db.execute('INSERT INTO uses VALUES (?, ?, ?, ?, ?, ?, ?)', (
+                '真机:一', '真机:一', self.one('SELECT session FROM agents')[0], self.a.name,
+                self.project, 'x', self.t + 3600))
+        self.assertIn('真机:一', self.a.run('device', 'list'))
+        self.assertIn('在用', self.claim(self.b, '真机:一', code=2))
+        self.assertIn('放掉了：真机:一', self.a.run('device', 'release'))
+        self.assertIn('领到了', self.claim(self.b, '真机:一'))
 
     def test_only_the_status_line_tells_what_is_held(self):
         x = self.chat('acme-1').join()

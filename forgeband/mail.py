@@ -315,8 +315,7 @@ def reason_to_stop(db, agent):
         new, old = unread(db, agent['id']), len(stalled(db, agent))
         if new or old:
             mark_notified(db, agent['id'])
-            return '有 %d 封新信。' % new if new else \
-                '有 %d 件读过没做完的事，聊天已经 10 分钟没动。' % old
+            return '有 %d 封新信。' % new if new else '有 %d 件读过没做完的事，聊天已经 10 分钟没动。' % old
 
 
 def beat(db, root, me):

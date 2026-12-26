@@ -193,12 +193,45 @@ class Closing(Case):
         self.git('sparse-checkout', 'set', '--no-cone', '/code.txt', cwd=self.tree('sparse'))
         built = self.tree('built')
         for base in (os.path.join(built, '.build'), os.path.join(self.top, 'SourcePackages')):
-            os.makedirs(os.path.join(base, 'checkouts'))
-            self.put(base, 'workspace-state.json')
-            self.git('clone', '-q', self.project, os.path.join(base, 'checkouts', 'dep'))
-            self.git('clone', '-q', '--mirror', self.project, os.path.join(base, 'repositories'))
+            self.fetch(base)
+        self.put('cmake', 'CMakeCache.txt')
+        self.git('clone', '-q', self.project, os.path.join(self.top, 'cmake', '_deps', 'dep-src'))
         out = self.close()
         self.assertIsNone(self.left(), out)
+
+    def fetch(self, base):
+        """As SwiftPM and Xcode do it: a mirror, and a clone of that at one version."""
+        self.put(base, 'workspace-state.json')
+        mirror, dep = (os.path.join(base, *n) for n in (('repositories', 'dep-1a2b'),
+                                                       ('checkouts', 'dep')))
+        self.git('clone', '-q', '--mirror', self.project, mirror)
+        self.git('clone', '-q', '--shared', mirror, dep)
+        self.git('checkout', '-q', '--detach', 'HEAD', cwd=dep)
+        return dep
+
+    def test_what_a_build_fetched_stays_once_somebody_worked_in_it(self):
+        def change(dep):
+            with open(os.path.join(dep, 'code.txt'), 'a') as f:
+                f.write('to find a bug')
+
+        def commit(dep, *branch):
+            change(dep)
+            self.git('checkout', '-q', *(branch or ('--detach',)), cwd=dep)
+            self.git('commit', '-q', '-am', 'mine', cwd=dep)
+
+        for name, how in (
+                ('changed', change), ('committed', commit),
+                ('branch', lambda dep: commit(dep, '-b', 'mine')),
+                ('stash', lambda dep: (change(dep), self.git('stash', '-q', cwd=dep))),
+                ('new', lambda dep: self.put(dep, 'new.txt')),
+                ('stranger', lambda dep: self.git('init', '-q', self.put(
+                    dep, '..', '..', 'manual', 'only.txt')[:-9])),
+                ('strange', lambda dep: self.git('init', '-q', self.put(
+                    dep, '..', 'mine', 'only.txt')[:-9]))):
+            how(self.fetch(os.path.join(self.top, name)))
+        out = self.close()
+        self.assertEqual(self.left(), sorted(['changed', 'committed', 'branch', 'stash', 'new',
+                                              'stranger', 'strange']), out)
 
     def test_a_disk_mounted_in_there_is_not_emptied(self):
         from forgeband import clean

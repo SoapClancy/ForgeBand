@@ -136,8 +136,7 @@ def find_root(start):
 
 def check_new_place(root, is_git, here):
     if not is_git and not here:
-        raise Stop('%s 不是 Git 项目，也没有找到已有的团队。\n'
-                   '如果你本来要去别的项目：请用户在那个项目的文件夹里新开一个聊天。\n'
+        raise Stop('%s 不是 Git 项目，也没有找到已有的团队。\n如果你本来要去别的项目：请用户在那个项目的文件夹里新开一个聊天。\n'
                    '如果就是要在这里新建：band join --here' % root)
     try:
         names = os.listdir(root)
@@ -150,9 +149,8 @@ def check_new_place(root, is_git, here):
 
 
 def elsewhere(root, git):
-    return Stop('%s 是单独的 Git 项目，但上层的 %s 里已经有一个团队。\n'
-                '要给它单独建一个团队：band join --here\n要加入上层那个：band -C %s join\n'
-                '说不准就问用户。' % (git, root, shlex.quote(root)))
+    return Stop('%s 是单独的 Git 项目，但上层的 %s 里已经有一个团队。\n要给它单独建一个团队：band join --here\n'
+                '要加入上层那个：band -C %s join\n说不准就问用户。' % (git, root, shlex.quote(root)))
 
 
 # ---- the database
@@ -321,7 +319,7 @@ def backup(db, root, keep=10):
             for left in os.scandir(folder):      # ours, or of somebody killed long ago
                 made = re.fullmatch(r'part-(\d+)(-journal|-wal|-shm)?', left.name)
                 with contextlib.suppress(OSError):
-                    if made and (made[1] == str(os.getpid()) or t - left.stat().st_mtime > 3600):
+                    if made and (made[1] == str(os.getpid()) or t - os.lstat(left).st_mtime > 3600):
                         os.remove(left.path)
 
 
@@ -363,8 +361,7 @@ def one_place(db, root):
     was = get(db, 'root')
     if was != root:
         if was and real(was) != root and read(os.path.join(was, BOX, 'id')) == get(db, 'project'):
-            raise Stop('%s 是从 %s 复制来的，团队的记录也一起复制了，两边会串。\n'
-                       '去原来的团队：band -C %s join\n'
+            raise Stop('%s 是从 %s 复制来的，团队的记录也一起复制了，两边会串。\n去原来的团队：band -C %s join\n'
                        '要在这里另建一个：请用户把 %s 挪走，再 band join'
                        % (root, was, shlex.quote(was), os.path.join(root, BOX)))
         put(db, 'root', root)
@@ -406,8 +403,7 @@ def open_box(root, create=False, wait=30):
         if not found:
             raise broken(root, '里面是空的')
         if found > SCHEMA:
-            raise Stop('这个项目的数据库是新版工具写的（格式 %d），你运行的是旧版 %s。'
-                       '请运行新版的 band join。' % (found, VERSION))
+            raise Stop('这个项目的数据库是新版工具写的（格式 %d），你运行的是旧版 %s。请运行新版的 band join。' % (found, VERSION))
         if not os.path.isfile(mark):
             with open(mark, 'w') as f:
                 f.write(get(db, 'project') or '')
@@ -415,8 +411,7 @@ def open_box(root, create=False, wait=30):
         return db
     except (OSError, sqlite3.DatabaseError) as e:
         if denied(e):
-            raise Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。'
-                       '请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
+            raise Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
         raise broken(root, e)
     finally:
         if hold is not None:

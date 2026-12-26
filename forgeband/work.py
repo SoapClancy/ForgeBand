@@ -10,8 +10,7 @@ RISK = {'低': 'low', '一般': 'normal', '高': 'high'}
 SEVERITY = {'挡住': 'block', '一般': 'normal', '小': 'minor'}
 KIND = {'问题': 'issue', '待办': 'todo', '功能': 'feature', '路线图': 'roadmap', '决定': 'decision'}
 NEEDED = {'low': 0, 'normal': 1, 'high': 2}      # reviewers who did not write it
-STATE = {'open': '没人接', 'doing': '在做', 'delivered': '已交付', 'closed': '已关闭',
-         'dropped': '不做了'}
+STATE = {'open': '没人接', 'doing': '在做', 'delivered': '已交付', 'closed': '已关闭', 'dropped': '不做了'}
 
 
 def key(table, text, what):
@@ -96,8 +95,7 @@ def _take(db, me, i, workdir, old=None):
                        " AND job IN ('fix', 'close') AND open)", (me['id'], old['id'], i))
             mail.drop_jobs(db, i, old['id'])
             mail.post(db, me['id'], [old['id']], 'info', '我接手了任务 %d，你先停下。' % i, task=i)
-            tell(db, me, i, '从 %s 接手。它的工作目录：%s，先看里面有没有没提交的改动。'
-                 % (old['name'], was))
+            tell(db, me, i, '从 %s 接手。它的工作目录：%s，先看里面有没有没提交的改动。' % (old['name'], was))
     if done:
         db.execute('INSERT OR IGNORE INTO authors VALUES (?, ?, ?)', (i, me['id'], now()))
         base.note(db, me['id'], '接了任务 %d' % i + ('（原来是 %s 的）' % old['name'] if old else ''))
@@ -287,9 +285,8 @@ def reviewers(db, t, first=None):
         away = bool(quota.until(db, a)) or mail.paused(db, a) or mail.gone(db, a)
         part = bool(one(db, 'SELECT 1 FROM authors a JOIN tasks t ON t.id = a.task WHERE'
                             ' t.parent = ? AND a.agent = ?', t['id'], a['id']))
-        scored.append((a['id'] != first, away, a['id'] not in said, part,
-                       a['provider'] == owner['provider'],
-                       'review' not in people.roles_of(db, a['id']), a['id'], a))
+        scored.append((a['id'] != first, away, a['id'] not in said, part, a['provider'] ==
+                       owner['provider'], 'review' not in people.roles_of(db, a['id']), a['id'], a))
     return [s[-1] for s in sorted(scored, key=lambda s: s[:-1])]
 
 

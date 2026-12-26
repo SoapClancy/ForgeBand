@@ -51,6 +51,8 @@ def is_on(sims, thing):
 def shared():
     db = base.machine()
     db.execute(TABLE)
+    with suppress(sqlite3.OperationalError):      # it has it, unless an older version made it
+        db.execute('ALTER TABLE uses ADD since REAL DEFAULT 0')
     return db
 
 
@@ -83,9 +85,8 @@ def find(word, sims, provider):
         return key(word), word
     fits = [d for d in sims.values() if word.upper() == d['udid'].upper() or word == d['name']]
     if len(fits) != 1:
-        raise Stop('有 %d 个模拟器叫「%s」，写编号：%s' % (len(fits), word, '、'.join(
-            d['udid'] for d in fits)) if fits else
-            '没有叫「%s」的模拟器。别的写成：真机:名字、应用:名字、编译' % word)
+        raise Stop(('叫「%s」的模拟器不止一个，写编号：' if fits else '没有叫「%s」的模拟器。别的写成：真机:名字、应用:名字、编译')
+                   % word + '、'.join(d['udid'] for d in fits))
     owner = [p.strip().lower() for p in fits[0]['name'].split(' - ')[1:]]
     if owner and provider not in owner:
         raise Stop('「%s」是别家的，用你自己的（名字是「型号 - 你是哪家」）' % fits[0]['name'])
@@ -145,26 +146,26 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
                 with tx(d):
                     mail.post(d, None, [people.heir(d, old[0])], 'info', said)
     rule = base.read(os.path.join(base.local(), 'device-rules')).strip()
+    names = '、'.join(n if t == n else n + ' ' + t for t, n in want.items())
     return '领到了，用到 %s：%s\n状态行里还写着占着它才算。用完先关掉你开的，再 band device release；不够就再领一次。%s' % (
-        base.clock(now() + minutes * 60), '、'.join('%s %s' % (n, '' if t == n else t)
-                                                  for t, n in want.items()).strip(),
-        '\n用之前先看规矩：' + rule if rule else '')
+        base.clock(now() + minutes * 60), names, '\n用之前先看规矩：' + rule if rule else '')
 
 
 def release(db, agent, words, leave_on=False, here=False, at=None):
-    words, uses = [key(w) for w in words], held(db, agent, here)
-    mine = [u for u in uses if u['since'] <= (at or now()) and (      # not what it took since then
-        not words or key(u['thing']) in words or key(u['name']) in words)]
-    if uses and not mine:
-        raise Stop('没放掉，你占着的是：' + '、'.join(u['name'] for u in uses))
     with closing(shared()) as all_:
+        words, uses = [key(w) for w in words], held(db, agent, here)
+        mine = [u for u in uses if u['since'] <= (at or now()) and (      # not what it took since
+            not words or key(u['thing']) in words or key(u['name']) in words)]
+        if uses and not mine:
+            raise Stop('没放掉，你占着的是：' + '、'.join(u['name'] for u in uses))
         sims = simulators() if not leave_on and any(SIM.match(u['thing']) for u in mine) else {}
         on = [u['thing'] for u in mine if is_on(sims, u['thing'])]
         if on:
             raise Stop('还开着，先关掉再放，不然别人领不到：\n%s\n不是你开的、不该你关，就加 --leave-on'
                        % '\n'.join('xcrun simctl shutdown ' + x for x in on))
-        all_.executemany('DELETE FROM uses WHERE thing = :thing AND who = :who', map(dict, mine))
-    return '放掉了：' + '、'.join(u['name'] for u in mine) if mine else '你没有占着什么'
+        mine = [u for u in mine if all_.execute('DELETE FROM uses WHERE (thing, who, root, since)'
+                ' = (:thing, :who, :root, :since)', dict(u)).rowcount]      # if nothing changed it
+    return '放掉了：' + '、'.join(u['name'] for u in mine) if mine else '没有可放的，占着哪些看状态行'
 
 
 def inherit(db, agent, old, at=None):
@@ -199,9 +200,8 @@ def left(u):
 
 def listed():
     """Every use on this computer, for people and for the dashboard."""
-    return [{'name': u['name'], 'agent': u['agent'], 'path': u['root'], 'why': u['why'],
-             'left': left(u), 'late': u['until'] < now()}
-            for u in seen('SELECT * FROM uses ORDER BY name')]
+    return [dict(u, left=left(u), late=u['until'] < now()) for u in seen(
+        'SELECT name, agent, root AS path, why, until FROM uses ORDER BY name')]
 
 
 # ---- a sandbox may neither write what is shared nor ask about simulators: somebody outside does

@@ -10,11 +10,23 @@ from .base import now, rows, tx
 DAYS = 30              # after this long only the summary of a closed task stays
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
 LONG = 100000          # tokens in a chat that makes every further word expensive
-BUILT = {'workspace-state.json', 'CMakeCache.txt'}      # SwiftPM and Xcode, CMake: beside clones
+# Where a build puts what it fetches, and the file beside that: SwiftPM and Xcode, CMake
+BUILT = {'checkouts': 'workspace-state.json', 'repositories': 'workspace-state.json',
+         '_deps': 'CMakeCache.txt'}
 # All that Git keeps for a checkout with nothing half done. It deletes the rest without a word.
 DONE = set('HEAD ORIG_HEAD FETCH_HEAD REBASE_HEAD COMMIT_EDITMSG MERGE_RR AUTO_MERGE logs refs'
            ' index sharedindex reftable commondir gitdir info config locked modules'
            ' fsmonitor--daemon NOTES_MERGE_WORKTREE'.split())
+
+
+def fetched(d):
+    """A build put it there, and fetches the same again: nothing in it exists only here."""
+    up, name = os.path.split(os.path.dirname(d))
+    if os.path.ismount(d) or not os.path.isfile(os.path.join(up, BUILT.get(name, name))):
+        return False
+    return work.git(d, 'config', 'remote.origin.mirror')[1] == 'true' or (0, '') == work.git(
+        d, 'status', '--porcelain', '--ignore-submodules=none') == work.git(
+            d, 'rev-list', '-n1', '--all', 'HEAD', '--not', '--tags', '--remotes')
 
 
 def checkouts(folder):
@@ -22,9 +34,10 @@ def checkouts(folder):
     found = []
     for d, below, names in os.walk(folder):
         if '.git' in below + names or 'HEAD' in names and 'objects' in below or os.path.ismount(d):
-            found.append(d)
-        if BUILT & set(names):
-            below.clear()      # do not look any deeper
+            if fetched(d):
+                below.clear()      # with its submodules
+            else:
+                found.append(d)
     return found
 
 

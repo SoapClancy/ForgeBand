@@ -40,8 +40,7 @@ def needs_user(db, team):
     since = min([now() - people.moved(v['agent']) for v in team] or [0])
     busy = [v for v in team if (v['stuck'] or v['unread']) and not v['held'] and not v['paused']]
     if since > 3 * 86400 and busy:      # one line for all: other projects need the room
-        out.append('要不要接着做：%s没人动了，%d 个聊天手上还有事，可能在等你点一下。不做了就停下它'
-                   % (ago(since), len(busy)))
+        out.append('要不要接着做：%s没人动了，%d 个聊天手上还有事，可能在等你点一下。不做了就停下它' % (ago(since), len(busy)))
         busy = []
     deaf = [v for v in busy if v['unread'] and v['agent']['wake_count'] < mail.TRIES
             and not v['reach'] and v['quiet'] >= people.IDLE]

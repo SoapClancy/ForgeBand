@@ -505,8 +505,7 @@ def main(argv):
         print('没有写进去：%s' % e)
         code = 2
     except (sqlite3.DatabaseError, OSError) as e:
-        print('写不了：%s\n（这个聊天可能没有 %s 的写权限）' % (e, c.root) if base.denied(e)
-              else '出错了：%s' % e)
+        print('写不了：%s\n（这个聊天可能没有 %s 的写权限）' % (e, c.root) if base.denied(e) else '出错了：%s' % e)
         code = 2
     if db is not None and c.me is not None:
         with contextlib.suppress(sqlite3.Error):

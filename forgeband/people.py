@@ -290,8 +290,7 @@ def still_working(db, tasks, budget=200000):
             places = [os.path.join(base_dir, f) for f in (t['files'] or '').split('\n') if f]
         path = _changed(places, now() - IDLE, budget)
         if path:
-            raise Stop('任务 %d 的文件最近 10 分钟还在变：%s\n先不接，过一会儿再看。'
-                       % (t['id'], path))
+            raise Stop('任务 %d 的文件最近 10 分钟还在变：%s\n先不接，过一会儿再看。' % (t['id'], path))
 
 
 def _changed(places, since, budget):
@@ -324,8 +323,7 @@ def role_key(text):
     for key, (title, _) in role_cards().items():
         if text in (key, title):
             return key
-    raise Stop('没有「%s」这个角色。现有：%s'
-               % (text, '、'.join(t for t, _ in role_cards().values())))
+    raise Stop('没有「%s」这个角色。现有：%s' % (text, '、'.join(t for t, _ in role_cards().values())))
 
 
 def roles_of(db, agent_id):
