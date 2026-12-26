@@ -330,6 +330,7 @@ class Shared(Case):
         self.assertIn('几分钟没回信就请用户打开面板', self.claim(self.a, '真机:一'))
 
     def test_a_former_user_nobody_knows_any_more(self):
+        self.needs_ps()
         thing = '真机:Phone-%d' % os.getpid()      # no other program may be working with it
         self.claim(self.b, thing)
         shutil.rmtree(os.path.join(self.other, '.forgeband'))
