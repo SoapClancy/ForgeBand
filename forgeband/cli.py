@@ -39,7 +39,7 @@ def status(db, agent, as_name):
         '（在后台运行 %s watch）' % mail.command(base.get(db, 'root'), as_name)
     uses = device.held(db, agent)
     tail = ''.join('占着 %s，%s｜' % (u['name'], device.left(u) + (
-        '：再领一次或放掉' if u['until'] < now() + 300 else '')) for u in uses[:2]) + tail
+        '：再领一次或放掉' if u['until'] < now() + 300 else '')) for u in uses) + tail
     todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
     return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (
@@ -80,8 +80,7 @@ def c_join(db, c):
     c.me = one(db, 'SELECT * FROM agents WHERE id = ?', i)
     print('你是 %s，%s 家的。' % (c.me['name'], c.me['provider']))
     if c.as_name and first:
-        print('工具认不出这个聊天，所以以后每条命令都要带：--as %s\n'
-              '末尾 4 位数字只有你知道，别写给别人。' % c.as_name)
+        print('工具认不出这个聊天，所以以后每条命令都要带：--as %s\n末尾 4 位数字只有你知道，别写给别人。' % c.as_name)
     elif not c.as_name:
         print('不对的话（比如你其实是别家的模型）：band join --new 你是哪家')
     if c.a.takeover:
@@ -99,8 +98,7 @@ def c_join(db, c):
             mail.post(db, None, [i], 'test', None)
     quota.refresh(db)
     if base.get(db, 'registered') != c.root:
-        print('面板还不知道这个项目，没有面板就没人替你们送信。请用户在这个文件夹里运行一次：%s panel'
-              % mail.command())
+        print('面板还不知道这个项目，没有面板就没人替你们送信。请用户在这个文件夹里运行一次：%s panel' % mail.command())
     if not c.is_git:
         print('这里不是 Git 项目：一般和高风险的任务要审查一个提交，先问用户要不要 git init。')
     if not people.roles_of(db, i):
@@ -173,8 +171,7 @@ def c_inbox(db, c):
                 c.me['waiting'], base.clock(c.me['waiting_until'])))
         print('你手上的：' + '；'.join('任务 %d %s' % (t['id'], view.short(t['title'])) for t in mine))
     if any(m['kind'] in ('ask', 'user') for m in list(old) + list(new)):
-        print('做完：band done 编号；对方等结果的，改用 band send --re 编号 "…" 回它。'
-              '审查和交付会自动算处理完。')
+        print('做完：band done 编号；对方等结果的，改用 band send --re 编号 "…" 回它。审查和交付会自动算处理完。')
 
 
 def c_send(db, c):
@@ -189,8 +186,7 @@ def c_send(db, c):
                 raise Stop('没有信 %s' % c.a.re)
             mail.handle(db, c.me['id'], [c.a.re])
             if not to and not m['sender']:
-                raise Stop('信 %s 是用户发的，回话写在你自己的聊天里，然后 band done %s'
-                           % (c.a.re, c.a.re))
+                raise Stop('信 %s 是用户发的，回话写在你自己的聊天里，然后 band done %s' % (c.a.re, c.a.re))
             to = to or people.name_of(db, people.heir(db, m['sender']))
         if not to:
             raise Stop('写明收件人：--to 名字、--to role:角色，或 --to all')
@@ -212,8 +208,7 @@ def c_done(db, c):
 def c_wait(db, c):
     db.execute('UPDATE agents SET waiting = ?, waiting_until = ? WHERE id = ?',
                (c.a.what, now() + c.a.minutes * 60, c.me['id']))
-    print('记下了：在等「%s」，%d 分钟内不算你卡住。' % (c.a.what, c.a.minutes) if c.a.minutes
-          else '好，不等了')
+    print('记下了：在等「%s」，%d 分钟内不算你卡住。' % (c.a.what, c.a.minutes) if c.a.minutes else '好，不等了')
 
 
 def c_watch(db, c):
@@ -434,8 +429,7 @@ def parser():
     cmd('release', '交出去', ('id', num), ('why', {}), ('--wrote-nothing', flag), under=t)
     cmd('close', '收尾', ('id', num), ('summary', text), under=t)
     cmd('drop', '不做了', ('id', num), ('summary', text), under=t)
-    i = cmd('item', '问题、待办、功能、路线图、决定').add_subparsers(
-        dest='do', metavar='做什么', required=True)
+    i = cmd('item', '问题、待办、功能、路线图、决定').add_subparsers(dest='do', metavar='做什么', required=True)
     cmd('list', '没关闭的', ('--all', flag), under=i)
     cmd('show', '看一条', ('id', num), under=i)
     cmd('add', '记一条', ('kind', {}), ('title', {}), ('--body', text), ('--task', num),

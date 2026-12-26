@@ -105,15 +105,15 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
     """All of them or none. Raises Stop with the reason, or returns what to tell the agent."""
     if not 0 < minutes <= LONGEST:
         raise Stop('一次最多 %d 分钟，不够到时再领' % LONGEST)
-    if mail.paused(db, agent) or quota.until(db, agent):      # maybe since it asked for this
-        raise Stop('用户叫停了，或额度到线了：没领。能接着做了，要用再领。')
     who, root = me_as(db, agent), base.get(db, 'root')
     with closing(shared()) as all_:      # first: a sandbox may not ask about simulators either
         sims = simulators() if any(not OTHER.match(key(w)) for w in words) else {}
         want = dict(find(w, sims, agent['provider']) for w in words)
-        # The user may know that what still runs is no work: then only the time counts
-        running = ' ' if asked else working() if one(
+        running = ' ' if asked else working() if one(      # ' ': the user knows it is no work
             all_, 'SELECT 1 FROM uses WHERE until < ?', now()) else ''
+        a = one(db, 'SELECT * FROM agents WHERE id = ?', agent['id'])      # as it is after all that
+        if a['left_at'] or a['successor'] or mail.paused(db, a) or quota.until(db, a):
+            raise Stop('用户叫停了，额度到线了，或你已经交班：没领。能接着做了，要用再领。')
         with tx(all_):
             uses, busy = {u['thing']: u for u in rows(all_, 'SELECT * FROM uses')}, []
             if '编译' in want:      # its own place again, or an unused one, or an old one
@@ -127,25 +127,25 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
             for u in (x for x in lost if not over(x, running)):
                 busy.append('%s：%s 在用（%s，%s）%s' % (
                     want[u['thing']], u['agent'], os.path.basename(u['root']), left(u),
-                    '' if now() < u['until'] + WAIT else '。像是还有程序在用它：先问用户，'
-                    '用户说可以再加 --user-ok'))
-            busy += ['%s：开着，但没人登记，可能有没用 ForgeBand 的聊天在用。先问用户，用户说可以再加'
-                     ' --user-ok' % n for t, n in want.items()
-                     if t not in uses and not asked and is_on(sims, t)]
+                    '' if now() < u['until'] + WAIT else '。像是还有程序在用：用户说可以再加 --user-ok'))
+            busy += ['%s：开着，但没人登记，可能是没用 ForgeBand 的聊天开的：用户说可以再加 --user-ok' % n
+                     for t, n in want.items() if t not in uses and not asked and is_on(sims, t)]
             if busy:
                 raise Stop('没领到，一个都没领：\n' + '\n'.join(busy) + '\n先做别的，别自己当它空着。')
             for thing, name in want.items():
-                all_.execute('INSERT OR REPLACE INTO uses VALUES (?, ?, ?, ?, ?, ?, ?, ?)', (
+                all_.execute('INSERT OR REPLACE INTO uses SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8'
+                             ' WHERE NOT EXISTS (SELECT 1 FROM uses WHERE thing = ?1 AND who = ?3'
+                             ' AND since > ?8)', (      # not if it asked once more since then
                     thing, name, who, agent['name'], root, why, now() + minutes * 60, at or now()))
     for u in lost:
-        said = '%s 过了时间，已经归 %s（%s）用了：别再用它，也别关它，要用重新领' % (
+        said = '%s 过了时间，已经归 %s（%s）用了：别再用它，也别关它，要用重新领（现在占着哪些只看状态行）' % (
             u['name'], agent['name'], os.path.basename(root))
         with suppress(OSError, sqlite3.Error, Stop), closing(base.open_box(u['root'], wait=3)) as d:
             for old in rows(d, 'SELECT id FROM agents WHERE name = ?', u['agent']):
                 with tx(d):
                     mail.post(d, None, [people.heir(d, old[0])], 'info', said)
     rule = base.read(os.path.join(base.local(), 'device-rules')).strip()
-    return '领到了，用到 %s：%s\n用完先关掉你开的，再 band device release；不够就再领一次。%s' % (
+    return '领到了，用到 %s：%s\n状态行里还写着占着它才算。用完先关掉你开的，再 band device release；不够就再领一次。%s' % (
         base.clock(now() + minutes * 60), '、'.join('%s %s' % (n, '' if t == n else t)
                                                   for t, n in want.items()).strip(),
         '\n用之前先看规矩：' + rule if rule else '')
@@ -175,7 +175,7 @@ def inherit(db, agent, old, at=None):
         moved = all_.execute('UPDATE uses SET who = ?, agent = ?, since = ? WHERE who = ? AND'
                              ' root = ?', (me_as(db, agent), agent['name'], at or now(),
                                            me_as(db, old), base.get(db, 'root'))).rowcount
-    return release(db, agent, [], True, True) if agent['left_at'] else (
+    return release(db, agent, [], True, True) if agent['left_at'] or quota.until(db, agent) else (
         '它占着的设备也归你了，看状态行' if moved else '它占着的设备已经放掉了，要用就领')
 
 
@@ -236,7 +236,7 @@ def serve(db, of=''):
             gone, kind = not agent or agent['left_at'] or agent['successor'], 'ask'
             try:
                 what, args = json.loads(r['value'])
-                said = '' if gone and what == 'claim' else DO[what](db, agent, *args, at=float(at))
+                said = DO[what](db, agent, *args, at=float(at))
                 kind = 'ask' if what == 'claim' else 'info'
             except Stop as e:
                 said = str(e)

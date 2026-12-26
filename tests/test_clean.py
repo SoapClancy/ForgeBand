@@ -1,4 +1,5 @@
 """Closing a task deletes its temporary folder, and never anything that exists only there."""
+import contextlib
 import json
 import os
 import shlex
@@ -6,6 +7,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 from util import START, Case
 
@@ -182,6 +184,58 @@ class Closing(Case):
         self.put('mine', 'attack.py')
         return b, c
 
+    def test_a_finished_checkout_goes_however_it_is_set_up(self):
+        """A sparse one, one with what a build fetched."""
+        self.put('..', '..', '..', 'only', 'x.txt')
+        self.put('..', '..', '..', '.gitignore', text='.forgeband\n.build\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'more')
+        self.git('sparse-checkout', 'set', '--no-cone', '/code.txt', cwd=self.tree('sparse'))
+        built = self.tree('built')
+        for base in (os.path.join(built, '.build'), os.path.join(self.top, 'SourcePackages')):
+            os.makedirs(os.path.join(base, 'checkouts'))
+            self.put(base, 'workspace-state.json')
+            self.git('clone', '-q', self.project, os.path.join(base, 'checkouts', 'dep'))
+            self.git('clone', '-q', '--mirror', self.project, os.path.join(base, 'repositories'))
+        out = self.close()
+        self.assertIsNone(self.left(), out)
+
+    def test_a_disk_mounted_in_there_is_not_emptied(self):
+        from forgeband import clean
+        self.addCleanup(os.chdir, os.getcwd())
+        disk = os.path.dirname(self.put('mnt', 'precious'))
+        with patch.object(clean.os.path, 'ismount', lambda d: d == disk), \
+                contextlib.closing(self.db()) as db:
+            db.execute("UPDATE tasks SET state = 'closed'")
+            out = clean.files(db, self.project, 1, self.top)
+        self.assertIn('先推出', '\n'.join(out))
+        self.assertEqual(self.left(), ['mnt'])
+
+    def test_what_was_delivered_stays_also_when_the_checkout_moved_on(self):
+        code = self.tree('code', '--detach')
+        kept = self.tree('kept', '--detach')
+        for path in (code, kept):
+            with open(os.path.join(path, 'code.txt'), 'w') as f:
+                f.write(path)
+            self.git('commit', '-q', '-am', 'on no branch', cwd=path)
+        sha = self.git('rev-parse', 'HEAD', cwd=code)
+        self.git('update-ref', 'refs/worktree/mine', 'HEAD', cwd=kept)
+        for path in (code, kept):
+            self.git('checkout', '-q', '--detach', 'main', cwd=path)
+        self.a.run('deliver', 1, '--commit', sha)
+        self.assertIn('不在任何分支上', self.a.run('task', 'close', 1, '好了'))
+        self.assertEqual(self.left(), ['code', 'kept'])
+
+    def test_the_project_was_moved_while_another_task_worked_in_there(self):
+        b = self.chat('claude-2').join()
+        b.run('task', 'add', '写字', '--risk', '低')
+        b.run('task', 'claim', 2, cwd=os.path.dirname(self.put('shared', 'work.txt')))
+        os.rename(self.project, self.project + '-new')
+        self.project += '-new'
+        self.top = os.path.join(self.project, '.forgeband', 'tmp', '1')
+        self.assertIn('别的任务在用', self.close())
+        self.assertEqual(self.left(), ['shared'])
+
     def test_somebody_was_not_done_reviewing(self):
         _, c = self.review()
         c.run('review', 2, '--commit', self.first, '--ok')
@@ -200,6 +254,33 @@ class Closing(Case):
         b.run('inbox')
         b.run('review', 2, '--commit', two, '--ok')
         self.a.run('task', 'close', 2, '好了')
+        self.assertIsNone(self.left())
+
+    def test_the_reviewer_of_an_older_version_still_works(self):
+        """It went quiet in the middle, somebody else approved the next version."""
+        b, c = self.review()
+        self.later(3700)
+        c.run('inbox')
+        two = self.commit('two')
+        self.a.run('deliver', 2, '--commit', two)
+        c.run('review', 2, '--commit', two, '--ok')
+        self.assertIn('有人还没审完', self.a.run('task', 'close', 2, '好了'))
+        self.assertEqual(self.left(), ['mine'])
+
+    def test_a_helper_still_works(self):
+        b = self.chat('acme-1').join()
+        self.put('icons', 'a.svg')
+        self.a.run('send', '--to', b.name, '--task', 1, '帮忙画图标')
+        b.run('inbox')
+        self.close()
+        self.assertEqual(self.left(), ['icons'])
+
+    def test_letters_to_the_owner_do_not_count(self):
+        b = self.chat('acme-1').join()
+        self.put('icons', 'a.svg')
+        b.run('send', '--to', self.a.name, '--task', 1, '问一句')
+        self.a.run('inbox')
+        self.close()
         self.assertIsNone(self.left())
 
     def test_the_folder_i_stand_in_is_gone(self):
@@ -372,6 +453,19 @@ class Words(Case):
                 a.run('inbox')
         self.assertIn('用户定了：测试账号可以', a.run('item', 'show', 1))
         self.assertIn('刚写的', a.run('task', 'show', 2))
+
+    def test_what_something_open_came_from_stays(self):
+        a, b = self.chat('claude-1').join(), self.chat('claude-2').join()
+        a.run('item', 'add', '待办', '旧说法')
+        b.run('item', 'dispute', 1, '不该做，因为会丢数据')
+        a.run('item', 'replace', 1, '新说法')
+        a.run('leave', '草稿在 docs/x，下一步问用户')
+        self.later(31 * 86400)
+        b.run('inbox')
+        b.run('task', 'add', '小事', '--risk', '低')
+        b.run('task', 'drop', 1, '不做')
+        self.assertIn('会丢数据', b.run('item', 'show', 1))
+        self.assertIn('草稿在 docs/x', self.chat('claude-3').run('join', '--takeover', a.name))
 
 
 if __name__ == '__main__':

@@ -234,8 +234,8 @@ def deliver(db, me, i, commit, folder, note=None, to=None, answers=()):
         mail.drop_jobs(db, i)
         db.execute("UPDATE items SET state = 'fixed' WHERE task = ? AND severity = 'block'"
                    " AND state = 'open' AND raiser != ?", (i, me['id']))
-        db.execute('UPDATE agents SET waiting = NULL, waiting_until = NULL WHERE id = ?',
-                   (me['id'],))
+        db.execute('UPDATE agents SET waiting = NULL, waiting_until = NULL WHERE id = ? AND id NOT'
+                   " IN (SELECT owner FROM tasks WHERE state = 'doing' AND id != ?)", (me['id'], i))
         db.execute('INSERT INTO candidates (task, author, version, note, live, created)'
                    ' VALUES (?, ?, ?, ?, 1, ?)', (i, me['id'], sha, note, now()))
         db.execute('INSERT OR IGNORE INTO authors VALUES (?, ?, ?)', (i, me['id'], now()))
@@ -440,8 +440,8 @@ def close(db, me, i, summary, drop=False):
                    ('dropped' if drop else 'closed', now(), summary, i))
         mail.finish_jobs(db, me['id'], i, 'close', 'fix')
         mail.drop_jobs(db, i)
-        db.execute('UPDATE agents SET waiting = NULL, waiting_until = NULL WHERE id = ?',
-                   (me['id'],))
+        db.execute('UPDATE agents SET waiting = NULL, waiting_until = NULL WHERE id = ? AND id NOT'
+                   " IN (SELECT owner FROM tasks WHERE state = 'doing' AND id != ?)", (me['id'], i))
         base.note(db, me['id'], '%s任务 %s：%s' % ('不做' if drop else '完成', i,
                                               summary.splitlines()[0]))
         whole = t['parent'] and task(db, t['parent'])

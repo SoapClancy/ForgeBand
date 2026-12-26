@@ -135,6 +135,17 @@ class Leaving(Rounds):
             Chat(self, {}).run('join', '--new', 'gemini', '--takeover', a.name, code=2)
         self.assertEqual(self.one('SELECT count(*) FROM agents')[0], 1)
 
+    def test_something_small_meanwhile_does_not_end_the_wait(self):
+        a, b = self.chat('claude-1').join(), self.chat('claude-2').join()
+        self.task(a)
+        a.run('wait', '大测试', 180)
+        a.run('task', 'add', '小事', '--risk', '低')
+        a.run('task', 'claim', 2)
+        a.run('deliver', 2)
+        a.run('task', 'close', 2, '好了')
+        self.later(4000)
+        self.assertIn('在等', b.run('task', 'claim', 1, code=2))
+
     def test_a_long_job_is_left_alone(self):
         a, b = self.chat('claude-1').join(), self.chat('claude-2').join()
         self.task(a)

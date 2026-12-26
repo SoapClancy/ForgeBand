@@ -10,72 +10,78 @@ from .base import now, rows, tx
 DAYS = 30              # after this long only the summary of a closed task stays
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
 LONG = 100000          # tokens in a chat that makes every further word expensive
+BUILT = {'workspace-state.json', 'CMakeCache.txt'}      # SwiftPM and Xcode, CMake: beside clones
 # All that Git keeps for a checkout with nothing half done. It deletes the rest without a word.
 DONE = set('HEAD ORIG_HEAD FETCH_HEAD REBASE_HEAD COMMIT_EDITMSG MERGE_RR AUTO_MERGE logs refs'
-           ' index sharedindex commondir gitdir info config locked modules fsmonitor--daemon'
-           ' NOTES_MERGE_WORKTREE'.split())
+           ' index sharedindex reftable commondir gitdir info config locked modules'
+           ' fsmonitor--daemon NOTES_MERGE_WORKTREE'.split())
 
 
 def checkouts(folder):
-    """Everything of Git's in there, also a bare repository, which has no .git."""
-    return [d for d, below, names in os.walk(folder) if '.git' in below + names
-            or 'HEAD' in names and 'objects' in below]
+    """Everything of Git's in there, also bare or a mounted disk, but not what a build fetched."""
+    found = []
+    for d, below, names in os.walk(folder):
+        if '.git' in below + names or 'HEAD' in names and 'objects' in below or os.path.ismount(d):
+            found.append(d)
+        if BUILT & set(names):
+            below.clear()      # do not look any deeper
+    return found
 
 
-def only_here(d):
+def only_here(d, version):
     """Why this checkout must stay, or None if Git keeps all of it without this folder."""
     if not os.path.isfile(os.path.join(d, '.git')):
-        return '是一个单独的 Git 仓库'
+        return '是一个单独的 Git 仓库，或挂着的盘（先推出）'
     failed, dirty = work.git(d, 'status', '--porcelain', '-unormal', '--ignore-submodules=none')
     if failed:
         return 'Git 读不了它'
-    _, marked = work.git(d, 'ls-files', '-v')      # status is silent about what is not H here
+    marked = work.git(d, 'ls-files', '-vz')[1].split('\0')[:-1]      # status is silent about not H
     half = {n.split('.')[0] for n in os.listdir(work.git(
         d, 'rev-parse', '--absolute-git-dir')[1])} - DONE
-    if dirty or {x[0] for x in marked.splitlines()} - {'H'} or half:
+    if dirty or half or [x for x in marked if x[0] != 'H' and os.path.lexists(d + '/' + x[2:])]:
         return '有没提交的改动，或做了一半的合并、rebase 之类' + ''.join(sorted(half))
-    failed, lost = work.git(d, 'rev-list', '-n1', 'HEAD', '--not', '--branches', '--tags',
-                            '--remotes')
+    failed, lost = work.git(d, 'rev-list', '-n1', '--ignore-missing', 'HEAD', version or 'HEAD',
+                            '--glob=refs/worktree', '--not', '--branches', '--tags', '--remotes')
     return '有不在任何分支上的提交' if failed or lost else None
 
 
-def remove(path, busy):
+def remove(path, busy, version):
     """Delete one thing. Returns why it is still there, or None."""
     if os.path.islink(path) or not os.path.isdir(path):
         return os.remove(path)
     if any((w + os.sep).startswith(base.real(path) + os.sep) for w in busy):
         return '别的任务在用，或有人还没审完，别动'
     found = checkouts(path)
-    for d in found:
-        if only_here(d):
-            return '%s %s' % (os.path.relpath(d, os.path.dirname(path)), only_here(d))
+    for d, why in ((d, only_here(d, version)) for d in found):
+        if why:
+            return '%s %s' % (os.path.relpath(d, os.path.dirname(path)), why)
     for d in reversed(found):      # Git looks once more, and refuses what it would lose
         entry = work.git(d, 'rev-parse', '--absolute-git-dir')[1]      # deleted last, or not at all
         if not os.access(os.path.dirname(entry), os.W_OK) or work.git(
                 os.path.dirname(entry), 'worktree', 'remove', d)[0] and os.path.isdir(entry):
             return 'Git 不肯删 %s（锁着、有子模块，或沙盒里写不了 .git）' % os.path.basename(d)
-    if os.path.isdir(path):
-        shutil.rmtree(path)
+    return shutil.rmtree(path) if os.path.isdir(path) else None
 
 
 def files(db, root, i, here):
     """Clean up after task i. Returns what the agent has to know."""
     os.chdir(root)      # Git does nothing in a folder that is gone
     tmp = os.path.join(base.real(root), base.BOX, 'tmp')
-    top, kept = os.path.join(tmp, str(i)), []
+    top, kept, live = os.path.join(tmp, str(i)), [], work.live(db, i)
     active = rows(db, "SELECT id, workdir FROM tasks WHERE state NOT IN ('closed', 'dropped')")
-    busy = [base.real(t['workdir']) for t in active if t['workdir']]
-    busy += [base.real(top) for _ in rows(      # somebody was not done reviewing
-        db, "SELECT 1 FROM letters JOIN messages ON id = message WHERE task = ? AND read AND"
-            " job = 'review' AND state = 'dropped' AND candidate IN (SELECT id FROM candidates"
-            ' WHERE live)', i)]
+    # By the place in tmp: the project may have been moved since
+    busy = [base.real(os.path.join(tmp, str(t[1]).split('/.forgeband/tmp/')[-1])) for t in active]
+    busy += [base.real(top) for _ in rows(db, '''SELECT max(id), state FROM letters JOIN messages
+        ON id = message WHERE task = ?1 AND (job = 'review' AND (read OR handled) OR state = 'read'
+        AND recipient IS NOT (SELECT owner FROM tasks WHERE id = ?1)) GROUP BY recipient, job
+        HAVING state != 'handled' ''', i)]      # somebody else was asked, began, and is not done
     if os.path.isdir(top) and base.real(top) != top:
         kept.append('- %s：它或它上面有链接，通到别处，没动' % top)
     elif os.path.isdir(top):
         whole = base.real(top) in busy or top in checkouts(top)      # not only its parts
         for path in [top] if whole else [os.path.join(top, n) for n in sorted(os.listdir(top))]:
             try:
-                why = remove(path, busy)
+                why = remove(path, busy, live and live['version'])
             except (OSError, base.Stop) as e:
                 why = '没删成：%s' % e
             if why:
@@ -112,14 +118,14 @@ OLD = """CREATE TEMP VIEW old AS SELECT id FROM tasks t WHERE state IN ('closed'
   AND NOT EXISTS (SELECT 1 FROM tasks x WHERE x.state NOT IN ('closed', 'dropped')
     AND (x.parent = t.id OR x.id = t.parent));
 CREATE TEMP VIEW gone AS SELECT id FROM items WHERE state = 'closed' AND by_user = 0
-  AND closed < %f;
+  AND closed < %f AND replaced_by IS NULL;
 UPDATE tasks SET body = NULL WHERE id IN old; UPDATE candidates SET note = NULL WHERE task IN old;
 UPDATE reviews SET body = NULL WHERE candidate IN (SELECT id FROM candidates WHERE task IN old);
 UPDATE messages SET body = NULL WHERE task IN old AND id NOT IN (SELECT message FROM letters WHERE
   state IN ('stored', 'notified') OR state = 'read' AND messages.kind != 'info');
 DELETE FROM says WHERE (task IN old OR item IN gone) AND created < %f;
-UPDATE items SET body = NULL WHERE id IN gone; DELETE FROM events WHERE at < %f;
-DROP VIEW old; DROP VIEW gone"""
+UPDATE items SET body = NULL WHERE id IN gone; DROP VIEW old; DROP VIEW gone;
+DELETE FROM events WHERE at < %f AND body NOT LIKE '交班：%%'"""
 
 
 def words(db):

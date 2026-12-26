@@ -338,6 +338,58 @@ class Shared(Case):
         self.later(3600 + 700)
         self.assertIn('领到了', self.claim(self.a, thing))
 
+    def test_what_it_claims_elsewhere_meanwhile_is_not_given_back(self):
+        """The same chat in two projects. What it asked for here is carried out late."""
+        x = self.chat('acme-1')
+        x.run('join', cwd=self.other)
+        x.run('join')
+        self.claim(self.a, '应用:Bar')
+        everything = os.path.join(self.tmp, 'local', 'machine.db')
+        os.chmod(everything, 0o444)
+        self.claim(x, '真机:一')
+        self.later(1)
+        self.assertIn('现在办不了', x.run('device', 'release'))
+        self.later(1)
+        os.chmod(everything, 0o644)
+        self.assertIn('领到了', x.run('device', 'claim', '真机:一', '--for', 'x', cwd=self.other))
+        self.outside(self.a)
+        until(lambda: not self.waiting())
+        self.assertIn('真机:一｜acme', self.a.run('device', 'list'))
+
+    def test_only_the_status_line_tells_what_is_held(self):
+        x = self.chat('acme-1').join()
+        self.claim(self.a, '应用:Bar')
+        os.chmod(os.path.join(self.tmp, 'local', 'machine.db'), 0o444)
+        self.claim(x, '真机:一', '真机:二', '真机:三')
+        self.outside(self.a)
+        until(lambda: not self.waiting())
+        out = x.run('state')
+        for thing in '一二三':
+            self.assertIn('占着 真机:' + thing, out)
+        x.run('device', 'release')      # before it read that it got them
+        out = x.run('inbox')
+        self.assertIn('状态行里还写着占着它才算', out)
+        self.assertNotIn('占着 真机', out)
+
+    def test_who_stops_or_goes_while_somebody_asks_for_it_gets_nothing(self):
+        self.claim(self.a, '真机:一')
+        self.later(700)
+        x, y, z = self.chat('acme-1').join(), self.chat('acme-2').join(), self.chat('acme-3')
+        os.chmod(os.path.join(self.tmp, 'local', 'machine.db'), 0o444)
+        x.run('join', '--takeover', self.a.name)
+        self.later(1)
+        self.claim(y, NAMES[PHONE_2])
+        x.run('usage', '5h:95:%d' % (self.t + 3600), '--stop', '一半')
+        with open(self.env['BAND_XCRUN'], 'w') as f:
+            f.write('#!/bin/sh\ntouch "%s/asked"\nsleep 2\ncat "%s/sims"\n' % (self.tmp, self.tmp))
+        self.later(700)
+        b = self.chat('claude-3').join()
+        self.outside(b)
+        until(lambda: os.path.exists(os.path.join(self.tmp, 'asked')))
+        z.run('join', '--takeover', y.name)
+        until(lambda: not self.waiting())
+        self.assertIn('没人占着', b.run('device', 'list'))
+
     def test_an_answer_is_never_lost(self):
         """The listener that does it ends in the middle: the next one does it again."""
         x = self.chat('acme-1')
