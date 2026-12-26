@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import base, people, quota
+from . import base, people, quota, work
 from .base import Stop, now, one, rows, tx
 
 WAKES = "('ask', 'user', 'test')"
@@ -75,16 +75,12 @@ def drop_jobs(db, task, only=None):
 
 def farewell(db, agent, why):
     """It leaves: whoever waits for an answer from it must hear that none will come."""
-    asked = {}
-    for m in rows(db, "SELECT * FROM mailbox WHERE recipient = ? AND open AND kind = 'ask' AND"
-                      ' sender IS NOT NULL AND sender != recipient', agent['id']):
-        what = '任务 %d 没审，再请一个：band deliver %d --commit 同一个提交 --to 名字' % (
-            m['task'], m['task']) if m['job'] == 'review' else '信 %d 没做完' % m['id']
-        asked.setdefault(people.heir(db, m['sender']), []).append(what)
     team = [a['id'] for a in people.team(db)]
-    for i, what in asked.items():
-        if i in team:
-            post(db, agent['id'], [i], 'ask', '我交班了：%s。%s' % (why, '；'.join(what)))
+    for m in rows(db, "SELECT * FROM mailbox WHERE recipient = ? AND open AND kind = 'ask' AND"
+                      ' job IS NULL AND sender IS NOT NULL AND sender != recipient', agent['id']):
+        if people.heir(db, m['sender']) in team:
+            post(db, agent['id'], [people.heir(db, m['sender'])], 'ask',
+                 '我交班了，信 %d 没做完：%s' % (m['id'], why), reply_to=m['id'])
 
 
 # ---- reading
@@ -96,7 +92,8 @@ def inbox(db, me_id):
         unfinished = [m for m in letters if not m['fresh']]
         fresh = [m for m in letters if m['fresh']]
         for m in fresh:
-            quiet = m['kind'] in ('info', 'test')      # nothing to do beyond having read it
+            # nothing to do beyond having read it; also when the tool says: go on with your work
+            quiet = m['kind'] in ('info', 'test') or m['kind'] == 'ask' and not m['sender']
             db.execute('UPDATE letters SET state = ?, read = ?, handled = ?'
                        ' WHERE message = ? AND recipient = ?',
                        ('handled' if quiet else 'read', now(), now() if quiet else None,
@@ -133,11 +130,20 @@ def gone(db, agent):
             ' created <= ?', agent['id'], now() - people.GONE))
 
 
+def busy(db, i):
+    return one(db, "SELECT 1 FROM tasks WHERE owner = ? AND state = 'doing' UNION SELECT 1 FROM"
+                   " letters WHERE recipient = ? AND state = 'read'", i, i)
+
+
 def cut_off(db, agent):
-    """Its quota ran out in the middle of a task and is back, but the chat is not."""
-    back = quota.back(db, agent)
-    return bool(back and people.moved(agent) < back and one(
-        db, "SELECT 1 FROM tasks WHERE owner = ? AND state = 'doing'", agent['id']))
+    """Its quota ran out in the middle of something: a letter waits for it, however and whenever
+    the quota comes back."""
+    low, moved = quota.full(db, agent), people.moved(agent)
+    if low and max(r['at'] for r in low) - people.GONE < moved < min(
+            now() - people.IDLE, max(quota.ends(r) for r in low)) and not people.expected(agent):
+        with tx(db):
+            if busy(db, agent['id']) and not unread(db, agent['id']):
+                post(db, None, [agent['id']], 'ask', '额度到过停下线。接着做手上的事。')
 
 
 # ---- waking others
@@ -157,16 +163,15 @@ def pause(db, ids=None):
 
 
 def resume(db, ids=None, by=None):
-    """Go on. Whoever was in the middle of something is told, the others need no wake-up."""
-    if ids is None:
-        db.execute("DELETE FROM meta WHERE key = 'paused'")
-        ids = [a['id'] for a in people.team(db)]
-    for i in ids:
-        db.execute('UPDATE agents SET paused = NULL WHERE id = ?', (i,))
-        busy = one(db, "SELECT 1 FROM tasks WHERE owner = ? AND state = 'doing' UNION SELECT 1"
-                       " FROM letters WHERE recipient = ? AND state = 'read'", i, i)
-        if busy and i != by and not base.get(db, 'paused'):
-            post(db, None, [i], 'ask', '用户点了「继续」：接着做手上的事。')
+    """Go on. Whoever was stopped in the middle of something is told, nobody else is woken. If
+    everyone was stopped and only some go on, the others stay stopped."""
+    db.execute('UPDATE agents SET paused = coalesce(paused, ?)', (base.get(db, 'paused'),))
+    db.execute("DELETE FROM meta WHERE key = 'paused'")
+    for a in people.team(db):
+        if a['paused'] and (ids is None or a['id'] in ids):
+            db.execute('UPDATE agents SET paused = NULL WHERE id = ?', (a['id'],))
+            if a['id'] != by and busy(db, a['id']):
+                post(db, None, [a['id']], 'ask', '用户点了「继续」：接着做手上的事。')
     base.put(db, 'awake', str(now()))      # nobody was late while everything stood still
     base.note(db, None, '继续')
 
@@ -196,14 +201,15 @@ def due(db, agent):
         return waited >= AGAIN and people.idle(db, agent) >= people.IDLE
     if agent['wake_sent'] and 0 <= now() - agent['wake_sent'] < AGAIN:
         return False
-    return bool(stalled(db, agent)) or cut_off(db, agent)
+    return bool(stalled(db, agent))
 
 
 def pump(db, root, by):
-    """Wake everyone who can be woken from outside and is due. Returns what was done."""
-    done = []
+    """Ask for owed reviews, and wake everyone who can be woken from outside and is due."""
+    work.chase(db)
     for agent in people.team(db):
         kind = people.adapter(agent)
+        cut_off(db, agent)
         if not kind.PUSH or not agent['session'] or agent['id'] == by or not due(db, agent):
             continue
         if not kind.ask('can_wake') or not quota.first(db, agent):
@@ -212,8 +218,6 @@ def pump(db, root, by):
         if _claim(db, agent, by):
             ok, detail = kind.ask('wake', session, wake_text(root))
             _woken(db, agent['id'], None if ok else (detail or '没有说明'))
-            done.append((agent['name'], ok, detail))
-    return done
 
 
 def _claim(db, agent, by):
@@ -230,36 +234,27 @@ def _claim(db, agent, by):
 
 def _woken(db, agent_id, error):
     with tx(db):
-        agent = one(db, 'SELECT * FROM agents WHERE id = ?', agent_id)
-        if not (unread(db, agent_id) or cut_off(db, agent) or one(
-                db, "SELECT 1 FROM letters WHERE recipient = ? AND state = 'read'", agent_id)):
-            db.execute('UPDATE agents SET wake_claim = NULL WHERE id = ?', (agent_id,))
+        db.execute('UPDATE agents SET wake_claim = NULL WHERE id = ?', (agent_id,))
+        if not one(db, 'SELECT 1 FROM mailbox WHERE recipient = ? AND open', agent_id):
             return      # it finished everything in the meantime
-        db.execute('UPDATE agents SET wake_claim = NULL, wake_sent = ?, wake_error = ?,'
-                   ' wake_count = wake_count + 1 WHERE id = ?',
-                   (now(), error, agent_id))
+        db.execute('UPDATE agents SET wake_sent = ?, wake_error = ?, wake_count = wake_count + 1'
+                   ' WHERE id = ?', (now(), error, agent_id))
         if error is None:
             mark_notified(db, agent_id)
 
 
 def mark_notified(db, agent_id):
-    db.execute("UPDATE letters SET state = 'notified', notified = ? WHERE recipient = ?"
-               " AND state = 'stored'", (now(), agent_id))
-    db.execute("UPDATE letters SET nudges = nudges + 1 WHERE recipient = ? AND state = 'read'",
-               (agent_id,))
-
-
-def helped(db, vendor):
-    """Is anyone listening who may wake this vendor's chats?"""
-    return any(vendor in r['hands'].split() for r in rows(
-        db, 'SELECT hands FROM listeners WHERE beat > ?', now() - people.LISTEN))
+    if not db.execute("UPDATE letters SET state = 'notified', notified = ? WHERE recipient = ?"
+                      " AND state = 'stored'", (now(), agent_id)).rowcount:
+        db.execute("UPDATE letters SET nudges = nudges + 1 WHERE recipient = ? AND"
+                   " state = 'read'", (agent_id,))
 
 
 def reachable(db, agent):
-    if people.adapter(agent).PUSH and agent['session']:
-        return helped(db, agent['adapter'])
-    return one(db, 'SELECT count(*) FROM listeners WHERE agent = ? AND beat > ?',
-               agent['id'], now() - people.LISTEN)[0] > 0
+    """It listens itself, or somebody who listens may wake this vendor's chats."""
+    push = people.adapter(agent).PUSH and agent['session']
+    return any(agent['adapter'] in r['hands'].split() if push else r['agent'] == agent['id']
+               for r in rows(db, 'SELECT * FROM listeners WHERE beat > ?', now() - people.LISTEN))
 
 
 # ---- listening for myself
@@ -290,35 +285,37 @@ def hosts(pid):
 def alive(pid):
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True       # not allowed to ask: assume it lives
+    except OSError as e:      # not allowed to ask: assume it lives
+        return not isinstance(e, ProcessLookupError)
     return True
 
 
 def reason_to_stop(db, agent):
     """Why `watch` should end now, or None. Marks the letters as announced."""
-    if agent['successor']:
-        return '你已经由 %s 接替，什么都不用做。' % people.name_of(db, agent['successor'])
-    if agent['left_at']:
-        return '你已经交班，监听结束，什么都不用做。'
-    if paused(db, agent) or not (
-            unread(db, agent['id']) or stalled(db, agent) or cut_off(db, agent)):
+    if agent['successor'] or agent['left_at']:
+        return '你已经交班或由别人接替，监听结束，什么都不用做。'
+    if paused(db, agent) or not (unread(db, agent['id']) or stalled(db, agent)):
         return None
     quota.refresh(db)      # a turn started without quota would only die, and the listener with it
     if quota.until(db, agent) or not quota.first(db, agent):
         return None
     with tx(db):
-        new = unread(db, agent['id'])
-        if new:
+        new, old = unread(db, agent['id']), len(stalled(db, agent))
+        if new or old:
             mark_notified(db, agent['id'])
-            return '有 %d 封新信。' % new
-        old = stalled(db, agent)
-        if old:
-            mark_notified(db, agent['id'])
-            return '有 %d 件读过没做完的事，聊天已经 10 分钟没动。' % len(old)
-    return '额度恢复了，手上的任务还没做完。'
+            return '有 %d 封新信。' % new if new else \
+                '有 %d 件读过没做完的事，聊天已经 10 分钟没动。' % old
+
+
+def beat(db, root, me):
+    """What every listener outside a sandbox does all the time. The dashboard is number 0."""
+    old = one(db, 'SELECT beat FROM listeners WHERE agent = ? AND pid = ?', me, os.getpid())
+    if old and abs(now() - old[0]) > 120:      # the computer slept: nobody is late
+        base.put(db, 'awake', str(now()))
+    db.execute('INSERT OR REPLACE INTO listeners VALUES (?, ?, ?, ?, ?)',
+               (me, os.getpid(), now(), ' '.join(people.hands()), base.VERSION))
+    quota.refresh(db)
+    pump(db, root, me)
 
 
 def watch(root, agent_id, pid_hint=None, tick=5, say=print):
@@ -342,28 +339,20 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
     lock.write(str(chain))
     lock.flush()
     db, trouble = base.open_box(root), 0
-    can, last, beat = ' '.join(people.hands()), now(), 0
+    last = 0
     try:
         while True:
             try:
                 t = now()
                 if not all(alive(p) for p in chain):
                     return False
-                if abs(t - last) > 120:      # the computer slept: nobody is late
-                    base.put(db, 'awake', str(t))
-                last = t
                 agent = one(db, 'SELECT * FROM agents WHERE id = ?', agent_id)
-                if t - beat >= 15 or t < beat:
+                if t - last >= 15 or t < last:
                     fresh = base.open_box(root)      # it may have been restored from a copy
                     db.close()
                     db = fresh
-                    db.execute('INSERT OR REPLACE INTO listeners VALUES (?, ?, ?, ?, ?)',
-                               (agent_id, os.getpid(), t, can, base.VERSION))
-                    beat = t
-                    quota.refresh(db)
-                    pump(db, root, agent_id)
-                    if not base.get(db, 'registered') and base.register(root):
-                        base.put(db, 'registered', '1')
+                    last = t
+                    beat(db, root, agent_id)
                 why = reason_to_stop(db, agent)
                 if why:
                     say(why)

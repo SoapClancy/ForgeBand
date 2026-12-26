@@ -154,11 +154,10 @@ class Leaving(Rounds):
         b.run('inbox')
         b.run('leave', '额度没了')
         got = a.run('inbox')
-        self.assertIn('任务 1 没审', got)
-        self.assertIn('没做完', got)
+        self.assertIn('没做完：额度没了', got)
         self.assertIn('没人在审', a.run('task', 'list'))
         c = self.chat('claude-3').join()
-        self.assertIn(c.name, a.run('deliver', 1, '--commit', 'HEAD', '--to', c.name))
+        self.assertIn('在等 ' + c.name, a.run('task', 'list'))
 
 
 class Authors(Rounds):

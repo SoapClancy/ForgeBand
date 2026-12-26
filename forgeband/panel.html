@@ -66,10 +66,11 @@ ul { list-style: none; margin: 0; padding: 0; }
   white-space: nowrap; direction: rtl; margin-left: auto; min-width: 0; }
 .tag { font-size: 12px; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--line); color: var(--soft); white-space: nowrap; }
 .who { display: grid; grid-template-columns: 250px minmax(0, 1fr) 190px; gap: 4px 20px;
-  padding: 12px 20px; border-top: 1px solid var(--line); align-items: start; }
+  padding: 12px 20px; border-top: 1px solid var(--line); align-items: start; overflow-wrap: anywhere; }
 .name { font-weight: 600; }
 .small { color: var(--soft); font-size: 13px; }
 .now { display: flex; gap: 9px; }
+.now div { min-width: 0; }
 .mark { flex: none; width: 14px; height: 14px; margin-top: 4px; }
 .right { text-align: right; }
 .right .window { justify-content: flex-end; }
@@ -80,7 +81,6 @@ ul { list-style: none; margin: 0; padding: 0; }
 .split { margin-top: 14px; }
 .none { color: var(--faint); }
 .lost { background: var(--bad); color: #fff; padding: 8px 16px; border-radius: 8px; margin-bottom: 14px; }
-details summary { cursor: pointer; color: var(--soft); font-size: 13px; padding: 3px 0; }
 [hidden] { display: none !important; }
 @media (max-width: 820px) {
   main { padding: 18px 14px 220px; }
@@ -158,17 +158,17 @@ function meter(label, used, tail, warn, bad) {
   fill.style.width = Math.min(100, Math.max(used, 2)) + "%";
   return h("span", "window", label, bar, Math.round(used) + "%" + (tail && "，" + tail));
 }
-const windowName = m => m < 1440 ? Math.round(m / 60) + " 小时" : m === 10080 ? "每周" : Math.round(m / 1440) + " 天";
+const windowName = m => m < 60 ? m + " 分钟" : m < 1440 ? Math.round(m / 60) + " 小时" : m === 10080 ? "每周" : Math.round(m / 1440) + " 天";
 
 function accounts(projects, now) {
   const found = new Map();
   for (const p of projects) for (const a of p.agents || []) {
-    const windows = found.get(a.account) || [];
-    for (const w of a.quota) {
-      const i = windows.findIndex(x => x.minutes === w.minutes);
+    if (!found.has(a.account)) found.set(a.account, []);
+    for (const w of a.quota) {      // a limit of one chat's model stands under the name of that chat
+      const windows = found.get(w.account) || [], i = windows.findIndex(x => x.minutes === w.minutes);
       if (i < 0) windows.push(w); else if (w.at > windows[i].at) windows[i] = w;
+      found.set(w.account, windows);
     }
-    found.set(a.account, windows);
   }
   return [...found].map(([key, windows]) => h("div", "account", h("b", "", key),
     windows.length ? windows.map(w => {
@@ -199,27 +199,18 @@ function person(a) {
 function column(title, rows, empty) {
   return h("section", "", h("h3", "", title), rows.length ? h("ul", "", rows) : h("div", "none", empty));
 }
-function taskRow(t) {
-  const state = t.ready ? "通过了，等收尾" : t.fix ? "要修改" : t.state === "open" ? "没人接"
-    : t.state === "doing" ? "在做" : t.waits.length ? "等 " + t.waits.join("、") + " 审" : "欠审查，没人能审";
-  return h("li", "", t.title, h("span", "small", [t.owner, state].filter(Boolean).join("，")));
-}
+const taskRow = t => h("li", "", t.title, h("span", "small", [t.owner, t.stand].filter(Boolean).join("，")));
 function sentBox(p, now) {
   const box = column("你发过的", p.sent.map(m => h("li", "", m.body, h("span", "small", ago(now - m.at) + "。" + m.to.map(t => t.name + " " + t.state).join("；")))), "");
   box.className = "split";
   return box;
 }
-const opened = new Set();
 function project(p, now) {
   if (p.broken) return h("section", "project", h("div", "title", h("h2", "", p.name)), h("div", "who", p.broken));
   const left = Object.entries(p.open).map(([k, n]) => k + " " + n).join("，");
   const events = p.steps.map(e => h("li", "", e.title, h("span", "small", `${e.what}，${ago(now - e.at)}，${e.who}`),
     e.more ? h("span", "small", e.more) : null));
-  const more = h("details", "", h("summary", "", "再早一些"), h("ul", "", events.slice(4)));
-  more.open = opened.has(p.path);
-  more.addEventListener("toggle", () => more.open ? opened.add(p.path) : opened.delete(p.path));
-  const progress = column("进展", events.slice(0, 4), "还没有");
-  if (events.length > 4) progress.append(more);
+  const progress = column("进展", events, "还没有");
   const views = column("有分歧", p.disputes.map(d => h("li", "", d.title, d.says.map(s => h("span", "small", s.who + "：" + s.body)))), "没有");
   const agreed = column("定下来的", p.agreed.map(t => h("li", "", t)), "还没有");
   agreed.className = "split";
@@ -256,6 +247,7 @@ function choices(d) {          // rebuilt only when the teams changed, so a choi
     for (const a of p.agents) list.push([p.name + "：" + a.name, { project: p.path, agent: a.name }]);
   }
   const text = JSON.stringify(list), box = $("to"), old = box.value;
+  const label = old && box.selectedOptions[0].textContent.replace("（现在不在）", "");
   $("write").hidden = list.length < 2;
   if (text === targets) return;
   targets = text;
@@ -264,7 +256,11 @@ function choices(d) {          // rebuilt only when the teams changed, so a choi
     o.value = JSON.stringify(to);
     return o;
   }));
-  if (list.some(([, to]) => JSON.stringify(to) === old)) box.value = old;
+  if (old && !list.some(([, to]) => JSON.stringify(to) === old)) {      // never fall back to everybody
+    box.prepend(h("option", "", "（现在不在）" + label));
+    box.firstChild.value = old;
+  }
+  if (old) box.value = old;
   name();
 }
 function name() {
@@ -278,8 +274,9 @@ async function act(what, to, body) {
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
-    $("said").textContent = d.error || { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。" }[what];
-    return !d.error;
+    const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。" }[what];
+    $("said").textContent = d.error || (d.done.length ? good : "") + (d.bad.length ? "没成功的：" + d.bad.join("、") : "");
+    return !d.error && d.done.length > 0;
   } catch (e) {
     $("said").textContent = "没成功：面板断开了。";
     return false;
@@ -290,14 +287,16 @@ async function act(what, to, body) {
 }
 document.querySelector("form").addEventListener("submit", async e => {
   e.preventDefault();
-  if (await act("send", JSON.parse($("to").value), $("body").value)) $("body").value = "";
+  const text = $("body").value;
+  if (await act("send", JSON.parse($("to").value), text) && $("body").value === text) $("body").value = "";
 });
 $("stop").addEventListener("click", () => act("stop", JSON.parse($("to").value)));
 $("continue").addEventListener("click", () => act("continue", JSON.parse($("to").value)));
 $("to").addEventListener("change", name);
-let last = null;
-async function load() {
-  if (document.hidden) return;
+let last = null, asking = false, at = 0;
+async function load() {      // a hidden page still counts in its title what needs the user, only less often
+  if (asking || document.hidden && Date.now() - at < 60000) return;
+  asking = true;
   try {
     const r = await fetch("/data");
     if (!r.ok) throw new Error(r.status);
@@ -308,6 +307,8 @@ async function load() {
     $("lost").hidden = false;
     $("lost").textContent = "面板断开了" + (last ? "，下面停在 " + clock(last.now) + " 的情况。" : "。") + "重新运行 band panel 就会接上。";
   }
+  asking = false;
+  at = Date.now();
 }
 document.addEventListener("visibilitychange", load);
 setInterval(load, 4000);

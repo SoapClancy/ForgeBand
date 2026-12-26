@@ -142,16 +142,19 @@ class Told(Mail):
     """Quota that only the agent itself can see, and a listener that waits for it."""
 
     def test_what_may_be_written(self):
-        out = self.a.run('usage', '5h:12:19:30', '7d:41.5%:2027-01-20T05:00:00.000Z')
+        out = self.a.run('usage', '5h:12:11:30', '7d:41.5%:2027-01-20T05:00:00.000Z')
         self.assertIn('5 小时 已用 12%；每周 已用 41%', out)
         row = self.one('SELECT * FROM readings WHERE minutes = 10080')
         self.assertEqual(row['resets'], 1800421200)
         short = self.one('SELECT * FROM readings WHERE minutes = 300')['resets']
-        self.assertEqual(time.strftime('%H:%M', time.localtime(short)), '19:30')
+        self.assertEqual(time.strftime('%H:%M', time.localtime(short)), '11:30')
         self.assertTrue(self.t < short <= self.t + DAY)
         for wrong in ('5h:12', 'x:1:19:30', '5h:12:soon', '12'):
             self.a.run('usage', wrong, code=2)
-        self.assertIn('没到停下线', self.a.run('usage', '5h:99:未知', '--stop', 'x', code=2))
+        self.later(60)
+        self.assertIn('没到停下线', self.a.run('usage', '5h:79:未知', '--stop', 'x', code=2))
+        self.later(60)
+        self.assertIn('预计 13:07', self.a.run('usage', '5h:99:未知', '--stop', 'x'))
 
     def test_a_listener_waits_for_the_quota(self):
         self.a.run('usage', '5h:95:%d' % (self.t + 3600))
@@ -174,7 +177,8 @@ class Told(Mail):
         with self.assertRaises(subprocess.TimeoutExpired):
             p.wait(0.6)
         self.later(201)
-        self.assertIn('额度恢复了', ends(p))
+        self.assertIn('1 封新信', ends(p))
+        self.assertIn('接着做手上的事', self.a.run('inbox'))
 
     def test_a_reading_is_shown_and_none_is_called_unknown(self):
         self.quota((300, 85, self.t + 3600), (10080, 40, self.t + DAY))
@@ -228,7 +232,7 @@ class Writing(Panel):
 
     def test_one_message_to_all(self):
         self.assertEqual(self.act('send', '先做登录页')[0], 200)
-        self.assertEqual(len(self.woken()) - self.before, 1)
+        until(lambda: len(self.woken()) - self.before == 1)
         self.assertEqual(self.sent(), {self.a.name: '还没看', self.x.name: '还没看'})
         out = self.a.run('inbox')
         self.assertIn('用户', out)
@@ -249,11 +253,11 @@ class Writing(Panel):
             json.dump({'at': self.t, 'windows': [
                 {'minutes': 300, 'used': 100, 'resets': self.t + 3600}]}, f)
         self.act('send', 'x', agent=self.x.name)
-        self.assertIn('等额度', self.sent()[self.x.name])
+        until(lambda: '等额度' in self.sent()[self.x.name])
         self.assertEqual(len(self.woken()), self.before)
         self.later(60)
         self.act('back', account='acme')
-        self.assertEqual(len(self.woken()) - self.before, 1)
+        until(lambda: len(self.woken()) - self.before == 1)
 
     def test_stop_and_continue(self):
         self.x.run('task', 'add', '画图')
@@ -269,7 +273,7 @@ class Writing(Panel):
         words = {a['name']: a['words'] for a in self.project_data()['agents']}
         self.assertEqual(words[self.x.name], '已停下')
         self.act('continue')
-        self.assertEqual(len(self.woken()) - self.before, 1)
+        until(lambda: len(self.woken()) - self.before == 1)
         self.act('stop', agent=self.a.name, project=self.project)
         self.assertIn('用户叫停', self.a.run('task', 'next', code=2))
         self.assertNotIn('用户叫停', self.x.run('task', 'next'))

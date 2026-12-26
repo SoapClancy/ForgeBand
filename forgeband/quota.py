@@ -40,7 +40,9 @@ def refresh(db, extra=()):
     for a in people.team(db):
         q = a['session'] and people.adapter(a).ask('quota', a['session'].split(':', 1)[1])
         for w in q['windows'] if q else ():
-            found.append((account(a), w['minutes'], w['used'], w['resets'], q['at']))
+            size = [w[k] for k in ('minutes', 'used', 'resets')]
+            if w['minutes'] and all(isinstance(x or 0, (int, float)) for x in size):
+                found.append((a['name'] if w.get('own') else account(a), *size, q['at']))
     shared = base.machine()
     if shared:
         found += [tuple(r) for r in rows(shared, 'SELECT * FROM readings')]
@@ -50,37 +52,38 @@ def refresh(db, extra=()):
 
 
 def known(db, agent):
-    return rows(db, 'SELECT * FROM readings WHERE account = ? AND used IS NOT NULL'
-                    ' ORDER BY minutes', account(agent))
+    """Of the account, and of this chat alone where its model has a limit of its own."""
+    return rows(db, 'SELECT * FROM readings WHERE account IN (?, ?) AND used IS NOT NULL'
+                    ' ORDER BY minutes', account(agent), agent['name'])
 
 
 def full(db, agent):
-    """Windows at the stop line whose return time is known. Unknown times are not guessed."""
-    return [r for r in known(db, agent) if r['resets'] and r['used'] >= line(FULL, r['minutes'])]
+    return [r for r in known(db, agent) if r['used'] >= line(FULL, r['minutes'])]
+
+
+def ends(r):
+    """When it may be used again. A window never lasts longer than its own length."""
+    return (r['resets'] or r['at'] + r['minutes'] * 60) + AFTER
 
 
 def until(db, agent):
     """When this agent may be used again, or None if it may be used now."""
-    last = max([r['resets'] + AFTER for r in full(db, agent)] or [0])
+    last = max([ends(r) for r in full(db, agent)] or [0])
     return last if last > now() else None
-
-
-def back(db, agent):
-    """The time its quota came back, while nobody on the account has shown that yet."""
-    times = [r['resets'] + AFTER for r in full(db, agent)]
-    return max(times) if times and max(times) <= now() else None
 
 
 def first(db, agent):
     """After a reset one chat of the account goes first; the others follow once it worked."""
-    since = back(db, agent)
-    shared = since and base.machine()
+    since = max([ends(r) for r in full(db, agent)] or [0])
+    shared = 0 < since <= now() and base.machine()
     if not shared:
         return True
     me = agent['session'] or agent['name']
     with tx(shared):
         row = one(shared, 'SELECT * FROM probes WHERE account = ?', account(agent))
-        mine = not row or row['who'] == me or not since <= row['at'] <= now() < row['at'] + TURN
+        mine = not row or row['who'] == me or one(      # it ran a command since, so it works
+            db, 'SELECT 1 FROM agents WHERE ? IN (session, name) AND seen > ?', row['who'],
+            row['at']) or not since <= row['at'] <= now() < row['at'] + TURN
         if mine and not (row and row['who'] == me and row['at'] >= since):
             shared.execute('INSERT OR REPLACE INTO probes VALUES (?, ?, ?)',
                            (account(agent), me, now()))
@@ -105,22 +108,28 @@ def advice(db, agent):
     """What the agent should do about its own quota, or nothing."""
     stop = until(db, agent)
     if stop:
-        return '额度到停下线了，预计 %s 恢复：band usage --stop "在做什么、下一步、没提交的在哪"，' \
-               '然后结束这一轮' % base.clock(stop)
+        return '额度到停下线了，预计 %s 恢复。你读得到额度就先登记最新的；还在线上就 band usage' \
+               ' --stop "在做什么、下一步、没提交的在哪"，然后结束这一轮' % base.clock(stop)
     high = [r for r in known(db, agent) if r['used'] >= line(WARN, r['minutes'])
             and (r['resets'] or 0) > now()]
     return '额度快用完（%s 已用 %d%%），别接大任务' % (
         span(high[-1]['minutes']), high[-1]['used']) if high else ''
 
 
-def parse(text):
-    """`5h:72:19:30` or `7d:41:2026-12-27T05:00:00Z`: length, percent used, when it is back."""
-    m = re.match(r'(\d+)([mhd]):(\d+(?:\.\d+)?)%?:(.+)$', text)
+def parse(agent, text):
+    """`5h:72:19:30` or `7d:41:2026-12-27T05:00:00Z`: length, percent used, when it is back.
+    With 模型 in front it is a limit of this chat's model alone, not of the account."""
+    m = re.match(r'(模型)?(\d+)([mhd]):(\d+(?:\.\d+)?)%?:(.+)$', text)
     if not m:
         raise Stop('额度写成「多长:已用百分比:恢复时间」，例如 5h:72:19:30 或'
                    ' 7d:41:2026-12-27T05:00:00Z，收到的是：%s' % text)
-    size, unit, used, when = m.groups()
-    return int(size) * {'m': 1, 'h': 60, 'd': 1440}[unit], float(used), moment(when.strip())
+    own, size, unit, used, when = m.groups()
+    size, at = int(size) * {'m': 1, 'h': 60, 'd': 1440}[unit], moment(when.strip())
+    if at and at > now() + size * 60 + 60:
+        at -= 86400      # a clock time that has just passed
+        if at > now():
+            raise Stop('恢复时间比这个窗口还远：%s' % text)
+    return agent['name'] if own else account(agent), size, float(used), at, now()
 
 
 def moment(text):

@@ -49,9 +49,18 @@ def needs_user(db, team):
         elif v['stuck']:
             out.append('看一下 %s：手上有事，%s没动，可能在等你点允许' % (name, ago(v['quiet'])))
     for i in rows(db, "SELECT i.* FROM items i LEFT JOIN tasks t ON t.id = i.task WHERE"
-                      " i.disputed = 1 AND i.state != 'closed' AND coalesce(t.risk, 'high') ="
-                      " 'high'"):
+                      " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"
+                      " coalesce(t.risk, 'high') = 'high')"):
         out.append('定一下：%s（双方谈不拢）' % short(i['title']))
+    for t in rows(db, "SELECT * FROM tasks WHERE state = 'delivered'"):
+        if work.lacking(db, t) > len(work.reviewers(db, t)):
+            out.append('再开一个聊天来审：%s（在的人都不能审它了）' % short(t['title']))
+    for m in rows(db, "SELECT m.body, a.name FROM mailbox m JOIN agents a ON a.id = m.recipient"
+                      " WHERE m.kind = 'user' AND m.open AND a.successor IS NULL AND a.left_at > ?"
+                      ' AND NOT EXISTS (SELECT 1 FROM letters WHERE message = m.id AND recipient'
+                      " != a.id) AND NOT EXISTS (SELECT 1 FROM messages WHERE kind = 'user' AND"
+                      ' created > a.left_at)', now() - 86400):
+        out.append('重发一次：%s 走了，你让它做的没做完：%s' % (m['name'], short(m['body'])))
     return out
 
 
@@ -67,8 +76,8 @@ def team_line(v):
     if v['held']:
         parts.append('额度用完，预计 %s 回来' % base.clock(v['held']))
     else:
-        parts.append('额度' + ('、'.join('%s已用 %d%%' % (quota.span(r['minutes']), r['used'])
-                                       for r in v['quota']) or '未知'))
+        parts.append('额度' + ('、'.join('%s已用 %d%%' % (quota.span(r['minutes']), r['used']) for r
+                                       in v['quota'] if (r['resets'] or now()) >= now()) or '未知'))
         parts += ['别给它大任务'] if v['tight'] else []
     parts.append('%s前动过' % ago(v['quiet']))
     parts.append('收信' + ('通' if v['reach'] else '不通'))
@@ -151,7 +160,8 @@ def page(db, root, me=None):
 
 
 def message(db, m):
-    head = '信 %d｜%s｜%s' % (m['id'], people.name_of(db, m['sender']), base.clock(m['created']))
+    who = people.name_of(db, m['sender']) if m['sender'] or m['kind'] == 'user' else '工具'
+    head = '信 %d｜%s｜%s' % (m['id'], who, base.clock(m['created']))
     if m['kind'] == 'test':
         return '信 %d｜试信：说明你叫得醒。不用回。' % m['id']
     if m['kind'] == 'info':

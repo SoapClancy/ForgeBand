@@ -93,8 +93,11 @@ def c_join(db, c):
         db.execute('UPDATE agents SET rules = ? WHERE id = ?', (base.VERSION, i))
         if not c.me['wake_ok'] and not mail.unread(db, i, "('test')"):
             mail.post(db, None, [i], 'test', None)
-    if not base.get(db, 'registered') and base.register(c.root):
+    if base.register(c.root):
         base.put(db, 'registered', '1')
+    elif not base.get(db, 'registered'):
+        print('面板还不知道这个项目，没有面板就没人替你们送信。请用户在这个文件夹里运行一次：%s panel'
+              % mail.command())
     if not c.is_git:
         print('这里不是 Git 项目：一般和高风险的任务要审查一个提交，先问用户要不要 git init。')
     if not people.roles_of(db, i):
@@ -219,12 +222,11 @@ def c_watch(db, c):
 
 
 def c_usage(db, c):
-    found = [(quota.account(c.me),) + quota.parse(w) + (now(),) for w in c.a.windows]
-    quota.refresh(db, found)
+    quota.refresh(db, [quota.parse(c.me, w) for w in c.a.windows])
     if c.a.stop:
         when = quota.until(db, c.me)
         if not when:
-            raise Stop('登记的额度还没到停下线，不用停。到线了就先登记读数和恢复时间，再 --stop。')
+            raise Stop('登记的额度还没到停下线，不用停。到线了就先登记读数，再 --stop。')
         with tx(db):
             mail.post(db, c.me['id'], [c.me['id']], 'ask', '额度恢复了，接着做：' + c.a.stop)
         print('记下了。结束这一轮，预计 %s 恢复后会叫你。' % base.clock(when))
@@ -283,14 +285,12 @@ def c_deliver(db, c):
     if dirty:
         print('注意：工作目录里还有没提交的改动，不在这个版本里。')
     t = work.task(db, c.a.id)
-    need = work.NEEDED[t['risk']]
     if asked:
         print('请了 %s 审。先做别的，有结果会叫你。' % '、'.join(x['name'] for x in asked))
-    elif not need:
-        print('低风险，你自查过就可以收尾：band task close %d "小结"' % c.a.id)
-    if need and len(asked) < need and work.missing(db, t):
-        print('审查的人不够，记成欠审查了。先做别的，来了新人再请：band deliver %d --commit 同一个提交'
-              ' --to 名字' % c.a.id)
+    elif not work.missing(db, t):
+        print('没有要等的了，自查过就可以收尾：band task close %d "小结"' % c.a.id)
+    if work.lacking(db, t) > len(work.asked(db, t)):
+        print('审查的人不够，记成欠审查了。先做别的，来了新人会自动请。')
     return [x['id'] for x in asked]
 
 
@@ -404,9 +404,8 @@ def parser():
     cmd('show', '看一条', ('id', num), under=i)
     cmd('add', '记一条', ('kind', {}), ('title', {}), ('--body', text), ('--task', num),
         ('--user', dict(flag, help='用户亲口定的')), under=i)
-    for name, about in (('fixed', '修好了'), ('bounce', '没修好'), ('dispute', '谈不拢，写一句'),
-                        ('decide', '双方写过以后，负责人定'),
-                        ('replace', '换个写法')):
+    for name, about in (('fixed', '修好了'), ('bounce', '没修好'), ('replace', '换个写法'),
+                        ('dispute', '谈不拢，写一句'), ('decide', '双方写过以后，负责人定')):
         cmd(name, about, ('id', num), ('text', {}), under=i)
     cmd('close', '关闭', ('id', num), ('text', {}), ('--user', flag), under=i)
     return p
@@ -435,6 +434,9 @@ def main(argv):
     c.a = parser().parse_args(argv)
     if c.a.cmd == 'panel':
         from . import panel
+        root, there, _ = base.find_root(folder or os.getcwd())
+        if there:      # its chats may all be in a sandbox, where they cannot put it on the list
+            base.register(root)
         panel.serve()
         return 0
     c.is_git = True

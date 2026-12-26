@@ -55,7 +55,7 @@ def life(session):
 
 def quota(session):
     """{'at': time, 'windows': [{'minutes', 'used', 'resets'}]} or None. `used` is a percentage;
-    None means only that the window is open again."""
+    None means only that the window is open again. 'own': a limit of this chat's model alone."""
     return None
 
 

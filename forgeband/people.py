@@ -2,6 +2,7 @@
 import glob
 import hashlib
 import importlib
+import itertools
 import os
 import random
 import re
@@ -67,12 +68,8 @@ def name_for(provider, seed, attempt):
 
 
 def add_agent(db, provider, kind, session, seed, secret, address, cwd):
-    for attempt in range(1000):
-        name = name_for(provider, seed, attempt)
-        if name and not one(db, 'SELECT 1 FROM agents WHERE name = ?', name):
-            break
-    else:
-        raise Stop('名字用完了')
+    name = next(n for n in (name_for(provider, seed, k) for k in itertools.count())
+                if n and not one(db, 'SELECT 1 FROM agents WHERE name = ?', n))
     cur = db.execute(
         'INSERT INTO agents (name, provider, adapter, session, secret, address, cwd, joined, seen)'
         ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -171,8 +168,8 @@ def join(db, env=os.environ, new=None, as_name=None, cwd=None):
     if new:
         if not re.match(r'[a-z][a-z0-9]{1,15}$', new):
             raise Stop('--new 后面写你是哪家的模型，小写英文，例如 --new acme')
-        seen_kind, seen_session = detect(env) if not _ambiguous(env) else (None, None)
-        if seen_kind and seen_kind.PROVIDER == new:
+        found = [a.PROVIDER for a in adapters().values() if a.ask('session', env)]
+        if len(found) == 1 and detect(env)[0].PROVIDER == new:
             raise Stop('工具已经认出这个聊天就是 %s，不用 --new，直接运行 band join' % new)
         secret = '%04d' % random.SystemRandom().randrange(10000)
         seed = '%s%s' % (now(), random.SystemRandom().random())
@@ -196,10 +193,6 @@ def join(db, env=os.environ, new=None, as_name=None, cwd=None):
                       kind.ask('address', env), cwd)
         note(db, i, '加入')
     return i, None, True
-
-
-def _ambiguous(env):
-    return sum(1 for a in adapters().values() if a.ask('session', env)) > 1
 
 
 def replaceable(db, text):
@@ -296,28 +289,17 @@ def still_working(db, tasks, budget=200000):
 
 
 def _changed(places, since, budget):
-    todo = list(places)
-    while todo:
-        path = todo.pop()
-        try:
-            if not os.path.isdir(path) or os.path.islink(path):
-                if os.lstat(path).st_mtime > since:
+    for place in places:
+        for folder, inside, files in os.walk(place) if os.path.isdir(place) else [
+                (os.path.dirname(place), [], [os.path.basename(place)])]:
+            inside[:] = [d for d in inside if d not in ('.git', base.BOX) and not os.path.exists(
+                os.path.join(folder, d, '.git'))]      # that would be somebody's own checkout
+            for path in (os.path.join(folder, f) for f in files):
+                budget -= 1
+                if budget < 0:      # too many to look at: the silence has to be enough
+                    return None
+                if os.path.lexists(path) and os.lstat(path).st_mtime > since:
                     return path
-                continue
-            with os.scandir(path) as entries:
-                for e in entries:
-                    budget -= 1
-                    if budget < 0:      # too many to look at: the silence has to be enough
-                        return None
-                    if e.name in ('.git', base.BOX):
-                        continue
-                    if e.is_dir(follow_symlinks=False):
-                        if not os.path.exists(os.path.join(e.path, '.git')):
-                            todo.append(e.path)      # else somebody's own checkout
-                    elif e.stat(follow_symlinks=False).st_mtime > since:
-                        return e.path
-        except OSError:
-            continue
     return None
 
 

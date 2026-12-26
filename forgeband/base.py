@@ -255,8 +255,8 @@ def broken(root, why):
     saved = os.path.isdir(folder) and os.listdir(folder)
     return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。%s'
                 % (why, os.path.join(root, BOX, 'band.db'),
-                   '备份在 %s，请告诉用户，由用户决定恢复哪一份。' % folder if saved
-                   else '没有备份。请告诉用户，由用户决定怎么办。'))
+                   '备份在 %s，恢复哪一份由用户决定。' % folder if saved
+                   else '没有备份，怎么办由用户决定。'))
 
 
 def raw(path):
@@ -301,7 +301,7 @@ def open_box(root, create=False):
             with tx(db):
                 found = one(db, 'PRAGMA user_version')[0]
                 if not found:
-                    for part in split(TABLES):
+                    for part in TABLES.strip().split(';\n'):
                         db.execute(part)
                     put(db, 'project', uuid.uuid4().hex)
                     db.execute('PRAGMA user_version = %d' % SCHEMA)
@@ -315,23 +315,11 @@ def open_box(root, create=False):
             with open(mark, 'w') as f:
                 f.write(get(db, 'project') or '')
         return db
-    except (OSError, sqlite3.OperationalError) as e:
+    except (OSError, sqlite3.DatabaseError) as e:
         if denied(e):
             raise Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。'
                        '请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
         raise broken(root, e)
-    except sqlite3.DatabaseError as e:
-        raise broken(root, e)
-
-
-def split(script):
-    part = ''
-    for line in script.splitlines():
-        part += line + '\n'
-        if sqlite3.complete_statement(part):
-            if part.strip():
-                yield part
-            part = ''
 
 
 def machine():

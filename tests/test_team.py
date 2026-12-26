@@ -307,7 +307,11 @@ class Vendors(Case):
                 'isApiErrorMessage': True, 'message': {'model': 'x'}}
         self.write(path, lines + [died])
         self.assertEqual(self.ask('claude', 'about', 's1')['model'], 'm-1')
-        window = {'minutes': 300, 'used': 100, 'resets': 1798300000}
+        window = {'minutes': 300, 'used': 100, 'own': False, 'resets': 1798300000}
+        self.assertEqual(self.ask('claude', 'quota', 's1'),
+                         {'at': 1798279200, 'windows': [window]})
+        no_net = {k: v for k, v in died.items() if k != 'quotaLimits'}      # proves nothing
+        self.write(path, lines + [died, dict(no_net, timestamp='2026-12-26T10:30:00.0Z')])
         self.assertEqual(self.ask('claude', 'quota', 's1'),
                          {'at': 1798279200, 'windows': [window]})
         again = [dict(lines[0], timestamp='2026-12-26T1%d:00:00.0Z' % h) for h in (1, 2)]
@@ -316,7 +320,11 @@ class Vendors(Case):
                          {'at': 1798282800, 'windows': [dict(window, used=None)]})
         self.write(path, lines + again + [dict(died, quotaLimits={
             'resetsAt': 1798300000, 'rateLimitType': 'seven_day'})])
-        self.assertEqual(self.ask('claude', 'quota', 's1')['windows'][0]['minutes'], 10080)
+        week = self.ask('claude', 'quota', 's1')['windows'][0]
+        self.assertEqual((week['minutes'], week['own']), (10080, False))
+        self.write(path, [dict(died, quotaLimits={
+            'resetsAt': 1798300000, 'rateLimitType': 'seven_day_big'})])
+        self.assertTrue(self.ask('claude', 'quota', 's1')['windows'][0]['own'])
 
     def write(self, path, records):
         with open(path, 'w') as f:
