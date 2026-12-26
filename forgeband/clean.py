@@ -13,20 +13,31 @@ LONG = 100000          # tokens in a chat that makes every further word expensiv
 # Where a build puts what it fetches, and the file beside that: SwiftPM and Xcode, CMake
 BUILT = {'checkouts': ['workspace-state.json'], '_deps': ['CMakeCache.txt'],
          'repositories': ['workspace-state.json', 'manifests/manifest.db']}      # or its cache
-# All that Git keeps for a checkout with nothing half done. It deletes the rest without a word.
-DONE = set('HEAD ORIG_HEAD FETCH_HEAD REBASE_HEAD COMMIT_EDITMSG MERGE_RR AUTO_MERGE logs refs'
-           ' index sharedindex reftable commondir gitdir info config locked modules'
-           ' fsmonitor--daemon NOTES_MERGE_WORKTREE'.split())
+# What .git holds with nothing half done. Of a checkout Git deletes the rest without a word.
+DONE = set('objects packed-refs shallow hooks description branches HEAD ORIG_HEAD FETCH_HEAD index'
+           ' REBASE_HEAD COMMIT_EDITMSG MERGE_RR AUTO_MERGE NOTES_MERGE_WORKTREE logs refs config'
+           ' sharedindex reftable commondir gitdir info locked modules fsmonitor--daemon'.split())
+
+
+def changed(d):
+    """What no commit has: a change, also one that Git was told not to see, or half a merge."""
+    failed, dirty = work.git(d, 'status', '--porcelain', '-unormal', '--ignore-submodules=none')
+    if failed:
+        return 'Git 读不了它'
+    marked = work.git(d, 'ls-files', '-vz')[1].split('\0')[:-1]      # status is silent about not H
+    half = {n.split('.')[0] for n in os.listdir(work.git(
+        d, 'rev-parse', '--absolute-git-dir')[1])} - DONE
+    if dirty or half or [x for x in marked if x[0] != 'H' and os.path.lexists(d + '/' + x[2:])]:
+        return '有没提交的改动，或做了一半的合并、rebase 之类' + ''.join(sorted(half))
 
 
 def fetched(d):
     """A build put it there, and fetches the same again: nothing in it exists only here."""
     up, name = os.path.split(os.path.dirname(d))      # what a build fetches is borrowed or packed
-    return not os.path.ismount(d) and any(os.path.isfile(up + '/' + n) for n in BUILT.get(name, ())
-        ) and (work.git(d, 'config', 'remote.origin.mirror')[1] == 'true' or (0, '') == work.git(
-            d, 'status', '--porcelain', '-unormal', '--ignore-submodules=none') == work.git(
-                d, 'rev-list', '-n1', '--all', 'HEAD', '--not', '--tags', '--remotes',
-                '--alternate-refs') and work.git(d, 'count-objects')[1][:2] == '0 ')
+    return any(os.path.isfile(up + '/' + n) for n in BUILT.get(name, ())) and (
+        work.git(d, 'config', 'remote.origin.mirror')[1] == 'true' or not changed(d)
+        and work.git(d, 'count-objects')[1][:2] == '0 ' and (0, '') == work.git(d, 'rev-list',
+            '-n1', '--all', 'HEAD', '--not', '--tags', '--remotes', '--alternate-refs'))
 
 
 def checkouts(folder):
@@ -34,7 +45,7 @@ def checkouts(folder):
     found = []
     for d, below, names in os.walk(folder):
         if '.git' in below + names or 'HEAD' in names and 'objects' in below or os.path.ismount(d):
-            if fetched(d):
+            if not os.path.ismount(d) and fetched(d):
                 below.clear()      # with its submodules
             else:
                 found.append(d)
@@ -45,17 +56,9 @@ def only_here(d, version):
     """Why this checkout must stay, or None if Git keeps all of it without this folder."""
     if not os.path.isfile(os.path.join(d, '.git')):
         return '是一个单独的 Git 仓库，或挂着的盘（先推出）'
-    failed, dirty = work.git(d, 'status', '--porcelain', '-unormal', '--ignore-submodules=none')
-    if failed:
-        return 'Git 读不了它'
-    marked = work.git(d, 'ls-files', '-vz')[1].split('\0')[:-1]      # status is silent about not H
-    half = {n.split('.')[0] for n in os.listdir(work.git(
-        d, 'rev-parse', '--absolute-git-dir')[1])} - DONE
-    if dirty or half or [x for x in marked if x[0] != 'H' and os.path.lexists(d + '/' + x[2:])]:
-        return '有没提交的改动，或做了一半的合并、rebase 之类' + ''.join(sorted(half))
     failed, lost = work.git(d, 'rev-list', '-n1', '--ignore-missing', 'HEAD', version or 'HEAD',
                             '--glob=refs/worktree', '--not', '--branches', '--tags', '--remotes')
-    return '有不在任何分支上的提交' if failed or lost else None
+    return changed(d) or ('有不在任何分支上的提交' if failed or lost else None)
 
 
 def remove(path, busy, version):
@@ -65,9 +68,8 @@ def remove(path, busy, version):
     if any((w + os.sep).startswith(base.real(path) + os.sep) for w in busy):
         return '别的任务在用，或有人还没审完，别动'
     found = checkouts(path)
-    for d, why in ((d, only_here(d, version)) for d in found):
-        if why:
-            return '%s %s' % (os.path.relpath(d, os.path.dirname(path)), why)
+    for d, why in ((d, w) for d in found for w in [only_here(d, version)] if w):
+        return '%s %s' % (os.path.relpath(d, os.path.dirname(path)), why)
     for d in reversed(found):      # Git looks once more, and refuses what it would lose
         entry = work.git(d, 'rev-parse', '--absolute-git-dir')[1]      # deleted last, or not at all
         if not os.access(os.path.dirname(entry), os.W_OK) or work.git(

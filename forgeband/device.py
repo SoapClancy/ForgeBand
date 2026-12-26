@@ -73,10 +73,10 @@ def me_as(db, agent):
 
 def key(word):
     """One thing has one name, however it is typed."""
-    kind, _, name = word.replace('：', ':').partition(':')
+    kind, _, name = re.sub('[\\s"\'`‘’“”「」]', '', word).replace('：', ':').partition(':')
     if kind == '应用':
-        name = re.sub(r'\.app$', '', os.path.basename(name.rstrip('/ ')), flags=re.I)
-    return re.sub('[\\s"\'‘’“”]', '', kind + (':' + name if name.strip() else '')).upper()
+        name = re.sub(r'\.app$', '', os.path.basename(name.rstrip('/')), flags=re.I)
+    return (kind + (':' + name if name else '')).upper()
 
 
 def find(word, sims, provider):
@@ -95,7 +95,7 @@ def find(word, sims, provider):
 
 def over(use, running):
     """Its time was up long ago and no program works with it any more."""
-    kind, _, name = use['thing'].partition(':')      # in capitals; a build has no name to look for
+    kind, _, name = key(use['thing']).partition(':')      # a build has no name to look for
     names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
         [key(use['name'])] if SIM.match(kind) else [])
     return now() >= max(use['until'], base.woke()) + WAIT and running != '' and not any(
@@ -116,7 +116,7 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
         if a['left_at'] or a['successor'] or mail.paused(db, a) or quota.until(db, a):
             raise Stop('用户叫停了，额度到线了，或你已经交班：没领。能接着做了，要用再领。')
         with tx(all_):
-            uses, busy = {u['thing']: u for u in rows(all_, 'SELECT * FROM uses')}, []
+            uses = {key(u['thing']): u for u in rows(all_, 'SELECT * FROM uses ORDER BY until')}
             if '编译' in want:      # its own place again, or an unused one, or an old one
                 free = sorted((uses[n]['who'] != who if n in uses else .5, n) for n in (
                     '编译%d' % i for i in range(1, BUILDS + 1)) if n not in uses
@@ -125,10 +125,9 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
                     raise Stop('已经有 %d 个大型编译在跑，等一个完了再来' % BUILDS)
                 want[free[0][1]] = want.pop('编译')
             lost = [uses[t] for t in want if t in uses and uses[t]['who'] != who]
-            for u in (x for x in lost if not over(x, running)):
-                busy.append('%s：%s 在用（%s，%s）%s' % (want[u['thing']], u['agent'], os.path.basename(
-                    u['root']), left(u), '。用户同意也还不行：请用户叫它放掉' * asked if now() < max(
-                        u['until'], base.woke()) + WAIT else '。像是还有程序在用：用户说可以再加 --user-ok'))
+            busy = ['%s：%s 在用（%s，%s）%s' % (u['name'], u['agent'], os.path.basename(u['root']), left(
+                u), '。用户同意也还不行：请用户叫它放掉' * asked if now() < max(u['until'], base.woke()) + WAIT
+                    else '。像是还有程序在用：用户说可以再加 --user-ok') for u in lost if not over(u, running)]
             busy += ['%s：开着，但没人登记，可能是没用 ForgeBand 的聊天开的：用户说可以再加 --user-ok' % n
                      for t, n in want.items() if t not in uses and not asked and is_on(sims, t)]
             if busy:

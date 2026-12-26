@@ -101,7 +101,7 @@ class Between(Case):
         self.x.run('inbox')
         self.x.run('done', self.one("SELECT id FROM messages WHERE body = '第一件'")[0])
         self.a.run('send', '--to', self.x.name, '第二件')
-        mail._woken(self.box, x, None)      # only now the first one returns
+        mail._woken(self.box, x, None, self.t)      # only now the first one returns
         self.assertEqual(self.one("SELECT state FROM mailbox WHERE body = '第二件'")[0], 'stored')
 
     def test_a_listener_outlives_the_folder_it_was_started_in(self):

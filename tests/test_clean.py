@@ -228,6 +228,9 @@ class Closing(Case):
                 ('pushed', lambda dep: (commit(dep, '-b', 'fix'), self.git(
                     'push', '-q', 'origin', 'fix', cwd=dep))),      # only to the mirror beside it
                 ('packed', lambda dep: (commit(dep), self.git('gc', '-q', cwd=dep))),
+                ('hidden', lambda dep: (self.put(dep, 'code.txt'), self.git(
+                    'update-index', '--skip-worktree', 'code.txt', cwd=dep))),
+                ('halfway', lambda dep: self.put(dep, '.git', 'rebase-merge', 'message')),
                 ('new', lambda dep: self.put(dep, 'new.txt')),
                 ('stranger', lambda dep: self.git('init', '-q', self.put(
                     dep, '..', '..', 'manual', 'only.txt')[:-9])),
@@ -240,6 +243,7 @@ class Closing(Case):
         out = self.close()
         self.assertEqual(self.left(), sorted([
             'changed', 'committed', 'branch', 'stash', 'tagged', 'pushed', 'packed', 'new',
+            'hidden', 'halfway',
             'stranger', 'strange']), out)
 
     def test_a_newer_version_and_the_cache_are_fetched_too(self):

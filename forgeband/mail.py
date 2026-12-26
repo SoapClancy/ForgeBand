@@ -116,9 +116,8 @@ def stalled(db, agent):
     """Letters it read but never finished, when the chat itself has gone quiet."""
     left = rows(db, "SELECT * FROM mailbox WHERE recipient = ? AND state = 'read' AND kind IN"
                     " ('ask', 'user') AND nudges < ?", agent['id'], TRIES)
-    if not left or people.expected(agent) or people.idle(db, agent) < people.IDLE:
-        return []
-    return left
+    return left if left and not people.expected(agent) and (
+        people.idle(db, agent) >= people.IDLE) else []
 
 
 def gone(db, agent):
@@ -225,9 +224,9 @@ def pump(db, root, by):
         if not due(db, agent) or not quota.first(db, agent):
             continue
         session = agent['session'].split(':', 1)[1]
-        if _claim(db, agent, by):
+        if claim := _claim(db, agent, by):
             ok, detail = kind.ask('wake', session, wake_text(root))
-            _woken(db, agent['id'], None if ok else (detail or '没有说明'))
+            _woken(db, agent['id'], None if ok else (detail or '没有说明'), claim)
             if not ok:
                 quota.give_back(agent)
 
@@ -235,19 +234,18 @@ def pump(db, root, by):
 def _claim(db, agent, by):
     """Only one process gets to wake a given agent; a claim that led nowhere expires."""
     with tx(db):
-        fresh = one(db, 'SELECT * FROM agents WHERE id = ?', agent['id'])
-        if fresh['wake_claim'] != agent['wake_claim'] or fresh['wake_sent'] != agent['wake_sent'] \
-                or not due(db, fresh):
+        fresh, t = one(db, 'SELECT * FROM agents WHERE id = ?', agent['id']), now()
+        if any(fresh[k] != agent[k] for k in ('wake_claim', 'wake_sent')) or not due(db, fresh):
             return False
         db.execute('UPDATE agents SET wake_claim = ?, wake_by = ? WHERE id = ?',
-                   (now(), by, agent['id']))
-    return True
+                   (t, by, agent['id']))
+    return t
 
 
-def _woken(db, agent_id, error):
+def _woken(db, agent_id, error, claim=None):
     with tx(db):
-        if not db.execute('UPDATE agents SET wake_claim = NULL WHERE id = ? AND wake_claim NOTNULL',
-                          (agent_id,)).rowcount:
+        if not db.execute('UPDATE agents SET wake_claim = NULL WHERE id = ? AND wake_claim = ?',
+                          (agent_id, claim)).rowcount:
             return      # it read its letters meanwhile: a later one needs its own wake-up
         db.execute('UPDATE agents SET wake_sent = ?, wake_error = ?, wake_count = wake_count + 1'
                    ' WHERE id = ?', (now(), error, agent_id))
