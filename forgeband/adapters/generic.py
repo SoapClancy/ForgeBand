@@ -59,6 +59,11 @@ def quota(session):
     return None
 
 
+def cut(session):
+    """Did its last turn die at a limit? Only if its own record says so."""
+    return False
+
+
 def about(session):
     """Any of model, effort, context (percent), tokens. Leave out what is unknown."""
     return {}

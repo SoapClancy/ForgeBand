@@ -34,10 +34,10 @@ def status(db, agent, as_name):
         return '你是 %s，已经交班，什么都不用做。' % agent['name']
     ok = mail.reachable(db, agent)
     tail = '规则 %s，看不到全文就运行 band rules' % base.VERSION
-    if agent['rules'] != base.VERSION:
+    if base.numbers(agent['rules']) < base.numbers(base.VERSION):
         tail = '规则有新版 %s，运行 band rules' % base.VERSION
     hint = '' if ok else '（没人能替你收信）' if people.adapter(agent).PUSH else \
-        '（在后台运行 band watch）'
+        '（在后台运行 %s watch）' % mail.command(base.get(db, 'root'), as_name)
     todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
     return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (
@@ -94,9 +94,8 @@ def c_join(db, c):
         db.execute('UPDATE agents SET rules = ? WHERE id = ?', (base.VERSION, i))
         if not c.me['wake_ok'] and not mail.unread(db, i, "('test')"):
             mail.post(db, None, [i], 'test', None)
-    if base.register(c.root):
-        base.put(db, 'registered', '1')
-    elif not base.get(db, 'registered'):
+    quota.refresh(db)
+    if base.get(db, 'registered') != c.root:
         print('面板还不知道这个项目，没有面板就没人替你们送信。请用户在这个文件夹里运行一次：%s panel'
               % mail.command())
     if not c.is_git:
@@ -216,8 +215,8 @@ def c_watch(db, c):
         raise Stop('你不用开监听：处理完就结束这一轮，有信会叫醒你。')
     host = people.adapter(c.me).ask('client_pid', os.environ)
     if mail.watch(c.root, c.me['id'], host, tick=c.a.tick):
-        print('先运行 %s inbox，再重新在后台运行 band watch，然后干活。'
-              % mail.command(c.root, c.as_name))
+        band = mail.command(c.root, c.as_name)
+        print('先运行 %s inbox，再重新在后台运行 %s watch，然后干活。' % (band, band))
     else:
         c.me = None      # no status line: nothing on it asks for anything either
 
@@ -230,7 +229,9 @@ def c_usage(db, c):
             raise Stop('登记的额度还没到停下线，不用停。到线了就先登记读数，再 --stop。')
         with tx(db):
             mail.post(db, c.me['id'], [c.me['id']], 'ask', '额度恢复了，接着做：' + c.a.stop)
-        print('记下了。结束这一轮，预计 %s 恢复后会叫你。' % base.clock(when))
+        print('记下了。结束这一轮，预计 %s 恢复%s' % (
+            base.clock(when), '后会叫你。' if mail.reachable(db, c.me)
+            else '。可是现在收信不通，到时没人能叫你：先按状态行说的接通，不行就告诉用户。'))
     else:
         print('；'.join('%s 已用 %d%%' % (quota.span(r['minutes']), r['used'])
                        for r in quota.known(db, c.me)) or '没有额度读数')
@@ -267,7 +268,9 @@ def c_task(db, c):
     elif do in ('claim', 'next'):
         if quota.until(db, c.me):
             raise Stop('现在不接新任务。' + quota.advice(db, c.me))
-        folder = os.path.realpath(a.dir or os.getcwd())
+        folder = base.real(a.dir or os.getcwd())
+        if not a.dir and base.find_root(folder)[0] != c.root:      # called with -C from elsewhere
+            folder = c.root
         t = work.claim(db, c.me, a.id, folder) if do == 'claim' else \
             work.claim_next(db, c.me, folder)
         print(view.task_text(db, c.me, t) if t else '没有能接的任务')
@@ -437,7 +440,9 @@ def main(argv):
         from . import panel
         root, there, _ = base.find_root(folder or os.getcwd())
         if there:      # its chats may all be in a sandbox, where they cannot put it on the list
-            base.register(root)
+            with contextlib.suppress(OSError, sqlite3.Error), \
+                    contextlib.closing(base.machine()) as shared:
+                base.register(shared, root)
         panel.serve()
         return 0
     c.is_git = True

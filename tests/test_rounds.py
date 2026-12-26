@@ -60,7 +60,7 @@ class Loops(Rounds):
         a.run('inbox')
         p = a.watch()
         b.run('send', '--to', a.name, '来')
-        self.assertIn('再重新在后台运行 band watch', ends(p))
+        self.assertIn('band -C %s watch，然后干活' % self.project, ends(p))
 
     def test_the_listener_of_an_app_that_quit_makes_room(self):
         app = subprocess.Popen(['sleep', '60'])

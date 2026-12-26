@@ -118,7 +118,7 @@ def claim(db, me, i, workdir):
     if t['owner']:
         old = one(db, 'SELECT * FROM agents WHERE id = ?', t['owner'])
         if not mail.gone(db, old):
-            raise Stop('任务 %s 是 %s 的，%s。先做别的，或发信问它：一小时没回就能接。' % (
+            raise Stop('任务 %s 是 %s 的，%s。先做别的，或发信问它：一小时没动也没回信，就能接。' % (
                 i, old['name'], '它在等：%s' % old['waiting'] if people.expected(old)
                 else '%s前动过' % base.ago(people.idle(db, old))))
         if not old['left_at']:

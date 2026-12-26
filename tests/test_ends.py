@@ -364,10 +364,10 @@ class Shown(Panel):
     def test_a_project_that_could_not_put_itself_on_the_list(self):
         from forgeband import base
         db = base.raw(os.path.join(self.tmp, 'local', 'machine.db'))
-        db.execute('DELETE FROM projects')
-        self.assertEqual(json.loads(self.ask()[2])['projects'], [])
+        db.execute("UPDATE projects SET root = '/nowhere'")
         self.x.run('panel')      # there is one already, which now hears of this folder
-        self.assertEqual(self.project_data()['name'], 'project')
+        self.assertEqual(db.execute('SELECT count(*) FROM projects WHERE root = ?',
+                                    (self.project,)).fetchone()[0], 1)
         db.close()
 
     def test_stopped_means_stopped(self):
@@ -381,7 +381,7 @@ class Shown(Panel):
         self.assertEqual(self.words(), '已停下')
         self.later(400)
         self.active(self.x)
-        self.assertIn('还没停', self.words())      # it saw the notice and went on all the same
+        until(lambda: '还没停' in self.words())      # it saw the notice and went on all the same
 
     def test_only_one_goes_on(self):
         self.x.run('task', 'add', '画图')

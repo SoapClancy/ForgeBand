@@ -19,6 +19,10 @@ class Stop(Exception):
     """A plain refusal: the text is shown as it is, without a traceback."""
 
 
+def numbers(version):
+    return [int(n) for n in (version or '0').split('.')]
+
+
 def now():
     fake = os.environ.get('BAND_CLOCK')
     if fake:
@@ -76,10 +80,25 @@ def local():
 
 def parents(path):
     """The folder and those above it, up to but without the home folder or the disk itself."""
-    home = os.path.realpath(os.path.expanduser('~'))
+    home = real(os.path.expanduser('~'))
     while path != home and path != os.path.dirname(path):
         yield path
         path = os.path.dirname(path)
+
+
+def real(path):
+    """The one spelling of a folder: no links, and upper and lower case as the disk has it."""
+    path = os.path.realpath(path)
+    try:
+        there = os.open(path, os.O_RDONLY)
+    except OSError:
+        return path
+    try:
+        return os.fsdecode(fcntl.fcntl(there, fcntl.F_GETPATH, bytes(1024)).rstrip(b'\0'))
+    except OSError:
+        return path
+    finally:
+        os.close(there)
 
 
 def git_root(start):
@@ -94,6 +113,9 @@ def git_root(start):
             common = read(os.path.join(link, 'commondir'))
             if common:
                 main = os.path.normpath(os.path.join(link, common))
+                main = main.split('/.git/modules/')[0]      # a worktree made from a submodule
+                if os.path.isdir(os.path.join(main, '.git')):
+                    return main
                 return os.path.dirname(main) if os.path.basename(main) == '.git' else main
             inner = inner or d
     return inner
@@ -102,8 +124,9 @@ def git_root(start):
 def find_root(start):
     """(project folder, already has a box, the git repository or None). The box may be further up:
     several repositories can belong to one team."""
-    start = os.path.realpath(start)
+    start = real(start)
     git = git_root(start)
+    git = git and real(git)
     for d in parents(git or start):
         if os.path.isdir(os.path.join(d, BOX)):
             return d, True, git
@@ -267,8 +290,8 @@ def broken(root, why):
                    else '没有备份，怎么办由用户决定。'))
 
 
-def raw(path):
-    db = sqlite3.connect(path, timeout=30, isolation_level=None)
+def raw(path, wait=30):
+    db = sqlite3.connect(path, timeout=wait, isolation_level=None)
     db.row_factory = sqlite3.Row
     db.execute('PRAGMA foreign_keys = ON')
     db.execute('PRAGMA synchronous = FULL')
@@ -290,7 +313,19 @@ def private(folder):
             f.write('*\n')
 
 
-def open_box(root, create=False):
+def one_place(db, root):
+    """A copied folder brings its database along: two teams would wake the same chats."""
+    was = get(db, 'root')
+    if was != root:
+        if was and real(was) != root and read(os.path.join(was, BOX, 'id')) == get(db, 'project'):
+            raise Stop('%s 是从 %s 复制来的，团队的记录也一起复制了，两边会串。\n'
+                       '去原来的团队：band -C %s join\n'
+                       '要在这里另建一个：请用户把 %s 挪走，再 band join'
+                       % (root, was, shlex.quote(was), os.path.join(root, BOX)))
+        put(db, 'root', root)
+
+
+def open_box(root, create=False, wait=30):
     """Open the project's database, one caller at a time, since the first one has to make it.
     Nobody replaces a lost one."""
     box = os.path.join(root, BOX)
@@ -302,10 +337,18 @@ def open_box(root, create=False):
         if create:
             private(box)
         hold = os.open(box, os.O_RDONLY)
-        fcntl.flock(hold, fcntl.LOCK_EX)
+        end = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(hold, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > end:
+                    raise Stop('%s 一直被别的程序占着，过一会儿再试。' % box)
+                time.sleep(0.02)
         if os.path.isfile(mark) and not (os.path.isfile(path) and os.path.getsize(path)):
             raise broken(root, '文件不见了或是空的')
-        db = raw(path)
+        db = raw(path, wait)
         found = one(db, 'PRAGMA user_version')[0]
         if not found and create:
             db.execute('PRAGMA journal_mode = WAL')
@@ -323,6 +366,7 @@ def open_box(root, create=False):
         if not os.path.isfile(mark):
             with open(mark, 'w') as f:
                 f.write(get(db, 'project') or '')
+        one_place(db, real(root))
         return db
     except (OSError, sqlite3.DatabaseError) as e:
         if denied(e):
@@ -335,26 +379,41 @@ def open_box(root, create=False):
 
 
 def machine():
-    """Machine-wide database, or None where this process may not write it (a sandbox)."""
-    try:
-        private(local())
-        db = raw(os.path.join(local(), 'machine.db'))
-        with tx(db):
-            for table in ('projects (root TEXT PRIMARY KEY, added REAL)',
-                          'readings (account TEXT, minutes INTEGER, used REAL, resets REAL,'
-                          ' at REAL NOT NULL, PRIMARY KEY (account, minutes))',
-                          'probes (account TEXT PRIMARY KEY, who TEXT, at REAL)'):
-                db.execute('CREATE TABLE IF NOT EXISTS ' + table)
-        return db
-    except (OSError, sqlite3.Error):
-        return None
-
-
-def register(root):
-    db = machine()
-    if db is None:
-        return False
+    """What all projects on this computer share. Whoever opens it must be able to do without it:
+    in a sandbox it cannot be written, and nobody makes copies of it."""
+    path = os.path.join(local(), 'machine.db')
+    private(local())
+    db = raw(path, 3)
+    if not os.access(path, os.W_OK):      # SQLite opens it all the same, only to read
+        db.close()
+        raise PermissionError('没有写权限')
     with tx(db):
-        db.execute('INSERT OR IGNORE INTO projects VALUES (?, ?)', (root, now()))
-    db.close()
-    return True
+        for table in ('projects (root TEXT PRIMARY KEY, added REAL)',
+                      'readings (account TEXT, minutes INTEGER, used REAL, resets REAL,'
+                      ' at REAL NOT NULL, PRIMARY KEY (account, minutes))',
+                      'probes (account TEXT PRIMARY KEY, who TEXT, at REAL)'):
+            db.execute('CREATE TABLE IF NOT EXISTS ' + table)
+    return db
+
+
+def register(shared, root):
+    if not one(shared, 'SELECT 1 FROM projects WHERE root = ?', root):
+        shared.execute('INSERT OR IGNORE INTO projects VALUES (?, ?)', (root, now()))
+
+
+known = {}
+
+
+def projects():
+    """The folders on this computer's list, and what is wrong with the list, if anything. What was
+    seen once is not forgotten: a list that got lost must not hide a project from the user."""
+    wrong = None
+    try:
+        with contextlib.closing(machine()) as db:
+            known.update((real(r[0]), 1) for r in rows(db, 'SELECT root FROM projects'
+                                                           ' ORDER BY added'))
+    except (OSError, sqlite3.Error) as e:
+        wrong = '项目名单读不出来（%s），可能漏了项目：%s' % (e, os.path.join(local(), 'machine.db'))
+        if type(e) is sqlite3.DatabaseError:      # damaged, not only busy
+            wrong += '。把它挪走就行，各个项目会自己重新登记'
+    return [r for r in list(known) if os.path.isdir(os.path.join(r, BOX))], wrong

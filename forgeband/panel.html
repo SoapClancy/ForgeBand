@@ -268,7 +268,8 @@ function project(p, now, count) {
 }
 function draw(d) {
   const needs = d.projects.flatMap(p => p.needs.map(n => [n, p.name]));
-  $("answer").textContent = !d.projects.length ? "还没有项目。让一个 AI 在项目里运行 band join。"
+  if (d.wrong) needs.unshift([d.wrong, "这台电脑"]);
+  $("answer").textContent = !d.projects.length && !d.wrong ? "还没有项目。让一个 AI 在项目里运行 band join。"
     : needs.length ? `有 ${needs.length} 件事要你管` : "现在不用你管";
   document.title = (needs.length ? `(${needs.length}) ` : "") + "ForgeBand";
   $("needs").hidden = !needs.length;
@@ -350,7 +351,7 @@ async function load() {      // a hidden page still counts in its title what nee
   if (asking || document.hidden && Date.now() - at < 60000) return;
   asking = true;
   try {
-    const r = await fetch("/data");
+    const r = await fetch("/data", { signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error(r.status);
     last = await r.json();
     draw(last);

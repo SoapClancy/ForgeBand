@@ -22,11 +22,14 @@ PUSH = True
 FILES = os.environ.get('ACME_FILES', '')
 def session(env): return env.get('ACME_CHAT')
 def child(env): return bool(env.get('ACME_CHILD'))
+def told(what, session):
+    return any(os.path.exists(os.path.join(FILES, n)) for n in (what, what + '-' + session))
+def cut(session): return told('cut', session)
 def can_wake(): return os.path.isdir(FILES) and not os.environ.get('ACME_SANDBOX')
 def wake_command(session, text): return ['acme', 'poke', session, text]
 def wake(session, text):
-    if os.path.exists(os.path.join(FILES, 'refuse')): return False, 'archived'
-    if os.path.exists(os.path.join(FILES, 'hang')): __import__('time').sleep(8)
+    if told('refuse', session): return False, 'archived'
+    if told('hang', session): __import__('time').sleep(8)
     with open(os.path.join(FILES, 'woken'), 'a') as f: f.write(session + ' ' + text + '\\n')
     return True, 'ok'
 def life(session):
@@ -130,6 +133,11 @@ class Case(unittest.TestCase):
             return []
         with open(path) as f:
             return f.read().splitlines()
+
+    def tell(self, what):
+        """The fake vendor's wake-ups 'refuse' or 'hang', or a turn was 'cut' off at a limit."""
+        with open(os.path.join(self.files, what), 'w'):
+            pass
 
     def active(self, chat, t=None):
         """Pretend the vendor's own record of this chat changed at time t."""

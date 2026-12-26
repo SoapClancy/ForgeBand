@@ -1,4 +1,5 @@
 """Who is who: adapters, names, joining, taking over, signs of life."""
+import functools
 import glob
 import hashlib
 import importlib
@@ -6,6 +7,7 @@ import itertools
 import os
 import random
 import re
+import time
 
 from . import base
 from .adapters import generic
@@ -242,12 +244,16 @@ def _hand_over(db, old, new):
 
 # ---- signs of life
 
+@functools.lru_cache(maxsize=300)
+def life(kind, session, slot):
+    """Looked up once per slot of 2 seconds: one page asks hundreds of times."""
+    return adapter({'adapter': kind}).ask('life', session.split(':', 1)[1]) or 0
+
+
 def moved(agent):
     """When the chat last did anything we can see."""
-    life = 0
-    if agent['session']:
-        life = adapter(agent).ask('life', agent['session'].split(':', 1)[1]) or 0
-    return max(agent['seen'], life)
+    return max(agent['seen'], agent['session'] and life(
+        agent['adapter'], agent['session'], time.monotonic() // 2) or 0)
 
 
 def awake(db):

@@ -97,6 +97,10 @@ def about(session):
     return {}
 
 
+def cut(session):
+    return any(d.get('error') == 'rate_limit' for d in list(spoken(session))[:1])
+
+
 def quota(session):
     """The app writes down when a turn died at a limit, and when that limit ends."""
     works = None

@@ -1,5 +1,6 @@
 """ChatGPT in the Codex app and command line."""
 import calendar
+import functools
 import glob
 import json
 import os
@@ -88,12 +89,31 @@ def stamp(d):
     return calendar.timegm(time.strptime(d['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
 
 
+def ended(path):
+    """(when, died at the limit) of its turns, newest first. Such a turn leaves no numbers."""
+    for d in tail(path, b'"task_complete"'):
+        if d['payload'].get('type') == 'task_complete':
+            yield stamp(d), (d['payload'].get('error') or {}).get(
+                'codex_error_info') == 'usage_limit_exceeded'
+
+
+def cut(session):
+    found = records('rollout-*%s.jsonl' % glob.escape(session))
+    return bool(found) and next(ended(found[0][1]), (0, False))[1]
+
+
 def quota(session):
+    return newest(time.monotonic() // 5)
+
+
+@functools.lru_cache(maxsize=1)
+def newest(slot):
     """The newest reading over all chats: they share one account, and one chat may be stale."""
-    best = None
+    best, died = None, 0
     for changed, path in records('rollout-*.jsonl'):
         if best and changed < best['at']:
             break
+        died = max(died, next((at for at, full in ended(path) if full), 0))
         for d in tail(path, b'"token_count"'):
             limits = d['payload'].get('rate_limits') or {}
             if limits.get('limit_id') != 'codex' or not limits.get('primary'):
@@ -104,6 +124,10 @@ def quota(session):
                     {'minutes': w['window_minutes'], 'used': w['used_percent'],
                      'resets': w['resets_at']} for w in windows]}
             break
+    if best and died > best['at']:      # used up unseen: try again when the first window is back
+        left = sorted((w for w in best['windows'] if w['resets'] > died),
+                      key=lambda w: w['resets']) or [{'minutes': 300, 'resets': None}]
+        best = {'at': died, 'windows': [dict(left[0], used=100)] + left[1:]}
     return best
 
 

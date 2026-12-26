@@ -1,4 +1,5 @@
 """Letters and waking: who must be told, who tells them, and when to stop trying."""
+import contextlib
 import fcntl
 import os
 import shlex
@@ -138,9 +139,14 @@ def busy(db, i):
 def cut_off(db, agent):
     """Its quota ran out in the middle of something: a letter waits for it, however and whenever
     the quota comes back."""
-    low, moved = quota.full(db, agent), people.moved(agent)
-    if low and max(r['at'] for r in low) - people.GONE < moved < min(
-            now() - people.IDLE, max(quota.ends(r) for r in low)) and not people.expected(agent):
+    moved = people.moved(agent)
+    if not now() - 8 * 86400 < moved < now() - people.IDLE or people.expected(agent) \
+            or unread(db, agent['id']) or not busy(db, agent['id']):
+        return
+    low = quota.full(db, agent)      # or else its own record still tells how its last turn ended
+    if low and max(r['at'] for r in low) - people.GONE < moved < max(quota.ends(r) for r in low) \
+            or agent['session'] and people.adapter(agent).ask(
+                'cut', agent['session'].split(':', 1)[1]):
         with tx(db):
             if busy(db, agent['id']) and not unread(db, agent['id']):
                 post(db, None, [agent['id']], 'ask', '额度到过停下线。接着做手上的事。')
@@ -218,6 +224,8 @@ def pump(db, root, by):
         if _claim(db, agent, by):
             ok, detail = kind.ask('wake', session, wake_text(root))
             _woken(db, agent['id'], None if ok else (detail or '没有说明'))
+            if not ok:
+                quota.give_back(agent)
 
 
 def _claim(db, agent, by):
@@ -318,6 +326,20 @@ def beat(db, root, me):
     pump(db, root, me)
 
 
+def help_others(root):
+    """Projects where nobody listens who may wake others: whoever listens anywhere does it."""
+    for other in base.projects()[0] if people.hands() else ():
+        with contextlib.suppress(Stop, sqlite3.Error, OSError):
+            if other == root:
+                continue
+            with contextlib.closing(base.open_box(other, wait=3)) as db:
+                if one(db, "SELECT 1 FROM listeners WHERE beat > ? AND hands != '' AND pid != ?",
+                       now() - people.LISTEN, os.getpid()):
+                    db.execute('DELETE FROM listeners WHERE pid = ?', (os.getpid(),))
+                else:
+                    beat(db, other, 0)
+
+
 def watch(root, agent_id, pid_hint=None, tick=5, say=print):
     """Returns True if the chat now has something to do and must listen again."""
     run = os.path.join(root, base.BOX, 'run')
@@ -353,6 +375,7 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
                     db = fresh
                     last = t
                     beat(db, root, agent_id)
+                    help_others(root)
                 why = reason_to_stop(db, agent)
                 if why:
                     say(why)

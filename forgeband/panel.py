@@ -22,15 +22,6 @@ def about(kind, session, slot):
     return people.adapter({'adapter': kind}).ask('about', session.split(':', 1)[1])
 
 
-def projects():
-    db = base.machine()
-    if db is None:
-        return []
-    found = [r['root'] for r in rows(db, 'SELECT root FROM projects ORDER BY added')]
-    db.close()
-    return [r for r in found if os.path.isdir(os.path.join(r, base.BOX))]
-
-
 def names(roots):
     """The folder's name, with as much of the path before it as tells it from the others."""
     def tail(root, n):
@@ -57,7 +48,7 @@ def mood(db, v, still):
     if v['waiting']:
         return 'wait', '在等：' + view.short(v['waiting'], 40)
     if v['stuck']:
-        return 'bad', '手上有事，但 %s没动过' % ago(v['quiet'])
+        return 'bad', '手上有事，但 %s没动过' % ago(still)
     if still < (people.IDLE if v['doing'] else 120):
         return 'busy', '在干活'
     if v['doing']:
@@ -140,29 +131,30 @@ def sent(db):
 
 
 def data():
-    out = []
-    for root, name in names(projects()).items():
+    out, (roots, wrong) = [], base.projects()
+    for root, name in names(roots).items():
         try:
-            db = base.open_box(root)
+            db = base.open_box(root, wait=3)
             with contextlib.closing(db):
                 out.append(dict(snapshot(db, root), name=name))
         except Exception as e:      # one unreadable project must not hide the others
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
                 '这个项目的记录打不开，要你决定怎么办'], 'broken': str(e) if isinstance(e, Stop)
                         else '读不出来：%s %s' % (type(e).__name__, e)})
-    return {'now': now(), 'version': base.VERSION, 'projects': out,
+    return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong,
             'roles': {k: title for k, (title, _) in people.role_cards().items()}}
 
 
 def act(do, to, body):
     """Do what the user clicked in every project it is meant for. Returns where it worked, and
     where it did not: one broken project must not keep the others from hearing it."""
-    out, bad = [], []
-    for root, name in names(projects()).items():
+    out, (roots, wrong) = [], base.projects()
+    bad = [wrong] if wrong else []
+    for root, name in names(roots).items():
         if to.get('project') not in (None, root):
             continue
         try:
-            with contextlib.closing(base.open_box(root)) as db:
+            with contextlib.closing(base.open_box(root, wait=3)) as db:
                 ids = [a['id'] for a in people.team(db) if to.get('agent') in (None, a['name'])
                        and (not to.get('role') or to['role'] in people.roles_of(db, a['id']))]
                 some = ids if to.get('agent') or to.get('role') else None
@@ -179,7 +171,8 @@ def act(do, to, body):
                     quota.recovered(db, to['account'])
             out.append(name)
         except (Stop, sqlite3.Error) as e:
-            bad.append('%s（%s）' % (name, str(e).split('\n')[0]))
+            bad.append('%s（%s）' % (name, '正被别的程序占着，过一会儿再点一次' if 'locked' in str(e)
+                                   else str(e).split('\n')[0]))
     clicked.set()      # waking takes a while, and the user should not have to wait for it
     return out, bad
 
@@ -244,16 +237,21 @@ class Page(http.server.BaseHTTPRequestHandler):
 clicked = threading.Event()
 
 
+def tend(root):
+    with contextlib.suppress(Exception), contextlib.closing(base.open_box(root, wait=3)) as db:
+        mail.beat(db, root, 0)
+
+
 def carry():
-    """While the page is up it also delivers wake-ups, like any listener outside a sandbox."""
+    """While the page is up it also delivers wake-ups, like any listener outside a sandbox. One
+    that hangs goes on by itself: the other projects wait 2 seconds for it, and no longer."""
+    jobs = {}
     while True:
-        for root in projects():
-            try:
-                with contextlib.closing(base.open_box(root)) as db:
-                    base.put(db, 'registered', '1')
-                    mail.beat(db, root, 0)
-            except Exception:      # the other projects still need their mail
-                continue
+        for root in base.projects()[0]:
+            if root not in jobs or not jobs[root].is_alive():
+                jobs[root] = threading.Thread(target=tend, args=(root,), daemon=True)
+                jobs[root].start()
+                jobs[root].join(2)
         clicked.wait(15)
         clicked.clear()
 
@@ -269,7 +267,9 @@ def serve():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         lock.seek(0)
-        say('面板已经开着：%s' % lock.read().strip())
+        url, _, code = lock.read().partition('\n')
+        say('面板已经开着：%s%s' % (url, '' if code in ('', base.CODE) else
+                               '\n它是另一份工具开的：%s\n要换成这一份，先关掉它再运行一次。' % code))
         return
     try:
         server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), Page)
@@ -281,7 +281,7 @@ def serve():
     server.daemon_threads = True
     url = 'http://127.0.0.1:%d/' % server.server_port
     lock.truncate(0)
-    lock.write(url)
+    lock.write(url + '\n' + base.CODE)
     lock.flush()
     say('面板：%s\n关掉这个命令就关掉面板。只有这台电脑能打开。' % url)
     threading.Thread(target=carry, daemon=True).start()

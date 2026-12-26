@@ -5,6 +5,8 @@ a chat, and each window counts on its own: the newest reading of a window is the
 """
 import datetime
 import re
+import sqlite3
+from contextlib import closing, suppress
 
 from . import base, people
 from .base import Stop, now, one, rows, tx
@@ -43,11 +45,18 @@ def refresh(db, extra=()):
             size = [w[k] for k in ('minutes', 'used', 'resets')]
             if w['minutes'] and all(isinstance(x or 0, (int, float)) for x in size):
                 found.append((a['name'] if w.get('own') else account(a), *size, q['at']))
-    shared = base.machine()
-    if shared:
+    with suppress(OSError, sqlite3.Error), closing(base.machine()) as shared:
+        root = base.get(db, 'root')      # it may have been moved, or the list lost
+        base.register(shared, root)
+        if base.get(db, 'registered') != root:
+            base.put(db, 'registered', root)
+        for p in rows(shared, "SELECT * FROM probes WHERE who != ''"):
+            seen = one(db, 'SELECT max(seen) FROM agents WHERE ? IN (session, name)', p['who'])[0]
+            if (seen or 0) > p['at']:      # it ran a command since: the account is open for all
+                shared.execute("UPDATE probes SET who = '', at = ? WHERE account = ? AND who = ?",
+                               (seen, p['account'], p['who']))
         found += [tuple(r) for r in rows(shared, 'SELECT * FROM readings')]
         keep(shared, found + [tuple(r) for r in rows(db, 'SELECT * FROM readings')])
-        shared.close()
     keep(db, found)
 
 
@@ -75,20 +84,26 @@ def until(db, agent):
 def first(db, agent):
     """After a reset one chat of the account goes first; the others follow once it worked."""
     since = max([ends(r) for r in full(db, agent)] or [0])
-    shared = 0 < since <= now() and base.machine()
-    if not shared:
-        return True
+    mine = True
+    if not 0 < since <= now():
+        return mine
     me = agent['session'] or agent['name']
-    with tx(shared):
-        row = one(shared, 'SELECT * FROM probes WHERE account = ?', account(agent))
-        mine = not row or row['who'] == me or one(      # it ran a command since, so it works
-            db, 'SELECT 1 FROM agents WHERE ? IN (session, name) AND seen > ?', row['who'],
-            row['at']) or not since <= row['at'] <= now() < row['at'] + TURN
-        if mine and not (row and row['who'] == me and row['at'] >= since):
+    with suppress(OSError, sqlite3.Error), closing(base.machine()) as shared, \
+            tx(shared):
+        row = one(shared, 'SELECT * FROM probes WHERE account = ? AND at BETWEEN ? AND ?',
+                  account(agent), since, now())
+        ours = row and row['who'] in (me, '')      # nobody: one has proved that it works
+        mine = bool(not row or ours or now() >= row['at'] + TURN)
+        if mine and not ours:
             shared.execute('INSERT OR REPLACE INTO probes VALUES (?, ?, ?)',
                            (account(agent), me, now()))
-    shared.close()
     return mine
+
+
+def give_back(agent):
+    """It could not even be woken: the next one goes first, at once."""
+    with suppress(OSError, sqlite3.Error), closing(base.machine()) as shared:
+        shared.execute('DELETE FROM probes WHERE who = ?', (agent['session'] or agent['name'],))
 
 
 def recovered(db, name):

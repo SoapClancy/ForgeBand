@@ -37,17 +37,21 @@ def agent_view(db, a):
 def needs_user(db, team):
     """Only what the user alone can do or decide."""
     out = []
-    for v in team:
+    since = min([now() - people.moved(v['agent']) for v in team] or [0])
+    busy = [v for v in team if (v['stuck'] or v['unread']) and not v['held'] and not v['paused']]
+    if since > 3 * 86400 and busy:      # one line for all: other projects need the room
+        out.append('要不要接着做：%s没人动了，%d 个聊天手上还有事，可能在等你点一下。不做了就停下它'
+                   % (ago(since), len(busy)))
+        busy = []
+    for v in busy:
         a, name = v['agent'], v['agent']['name']
-        if v['held'] or v['paused']:
-            continue
         if v['unread'] and a['wake_count'] >= mail.TRIES:
             out.append('点一下 %s：叫了 %d 次没反应%s' % (
                 name, a['wake_count'], '（%s）' % short(a['wake_error']) if a['wake_error'] else ''))
         elif v['unread'] and not v['reach'] and v['quiet'] >= people.IDLE:
             out.append('点一下 %s：有 %d 封信，但它收不到' % (name, v['unread']))
         elif v['stuck']:
-            out.append('看一下 %s：手上有事，%s没动，可能在等你点允许' % (name, ago(v['quiet'])))
+            out.append('看一下 %s：手上有事，%s没动，可能在等你点允许' % (name, ago(now() - people.moved(a))))
     for i in rows(db, "SELECT i.* FROM items i LEFT JOIN tasks t ON t.id = i.task WHERE"
                       " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"
                       " coalesce(t.risk, 'high') = 'high')"):

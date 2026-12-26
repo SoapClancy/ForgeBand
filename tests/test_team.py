@@ -319,6 +319,36 @@ class Vendors(Case):
         self.assertEqual([w['minutes'] for w in got['windows']], [300, 10080])
         self.assertEqual(got['at'], START - 100)
 
+    def turn(self, at, *used):
+        """What a finished turn leaves behind. One that died at a limit gives no numbers."""
+        windows = [{'used_percent': u, 'window_minutes': m, 'resets_at': START + r} for u, m, r in
+                   zip(used, (300, 10080), (9000, 400000))] or [None, None]
+        when = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(at))
+        return [{'timestamp': when, 'type': 'event_msg', 'payload': p} for p in (
+            {'type': 'token_count', 'info': None, 'rate_limits': {
+                'limit_id': 'codex' if used else 'premium',
+                'primary': windows[0], 'secondary': windows[1]}},
+            {'type': 'task_complete', 'error': None if used else {
+                'message': 'x', 'codex_error_info': 'usage_limit_exceeded'}})]
+
+    def test_chatgpt_used_up_on_another_computer(self):
+        path = os.path.join(self.folder('.codex/sessions/2026/12/26'), 'rollout-x-a.jsonl')
+        left = lambda: [(w['minutes'], w['used']) for w in
+                        self.ask('chatgpt', 'quota', 'a')['windows']]
+        first = self.turn(START, 80, 88)
+        self.write(path, first)
+        self.assertEqual([left(), self.ask('chatgpt', 'cut', 'a')],
+                         [[(300, 80), (10080, 88)], False])
+        # which of the two is empty is not said: try again when the shorter one is back
+        self.write(path, first + self.turn(START + 7000))
+        self.assertEqual([left(), self.ask('chatgpt', 'cut', 'a')],
+                         [[(300, 100), (10080, 88)], True])
+        self.write(path, first + self.turn(START + 7000) + self.turn(START + 9400))
+        self.assertEqual(left(), [(10080, 100)])      # so it was the longer one
+        self.write(path, first + self.turn(START + 7000) + self.turn(START + 9400, 3, 20))
+        self.assertEqual([left(), self.ask('chatgpt', 'cut', 'a')],
+                         [[(300, 3), (10080, 20)], False])
+
     def test_chatgpt_nothing_recorded(self):
         self.assertIsNone(self.ask('chatgpt', 'quota', 'a'))
         self.assertIsNone(self.ask('chatgpt', 'life', 'a'))
@@ -341,12 +371,14 @@ class Vendors(Case):
         window = {'minutes': 300, 'used': 100, 'own': False, 'resets': 1798300000}
         self.assertEqual(self.ask('claude', 'quota', 's1'),
                          {'at': 1798279200, 'windows': [window]})
+        self.assertTrue(self.ask('claude', 'cut', 's1'))
         no_net = {k: v for k, v in died.items() if k != 'quotaLimits'}      # proves nothing
         self.write(path, lines + [died, dict(no_net, timestamp='2026-12-26T10:30:00.0Z')])
         self.assertEqual(self.ask('claude', 'quota', 's1'),
                          {'at': 1798279200, 'windows': [window]})
         again = [dict(lines[0], timestamp='2026-12-26T1%d:00:00.0Z' % h) for h in (1, 2)]
         self.write(path, lines + [died] + again)      # it answered again: the window is open
+        self.assertFalse(self.ask('claude', 'cut', 's1'))
         self.assertEqual(self.ask('claude', 'quota', 's1'),
                          {'at': 1798282800, 'windows': [dict(window, used=None)]})
         self.write(path, lines + again + [dict(died, quotaLimits={
