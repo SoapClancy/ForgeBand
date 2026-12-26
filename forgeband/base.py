@@ -301,6 +301,8 @@ def backup(db, root, keep=10):
     folder, t = os.path.join(root, BOX, 'backup'), time.time()
     name = 'band-%s-%03d.db' % (time.strftime('%Y%m%d-%H%M%S', time.localtime(t)), t % 1 * 1000)
     part = os.path.join(folder, 'part-%d' % os.getpid())
+    if os.path.islink(folder):      # another project may use it too, and lose its copies here
+        return '%s 是通到别处的链接，别的项目可能也在用。换成真的文件夹才备份' % folder
     try:
         os.makedirs(folder, exist_ok=True)
         with contextlib.closing(sqlite3.connect(part)) as copy:

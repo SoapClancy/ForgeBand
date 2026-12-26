@@ -10,6 +10,8 @@ from .base import now, rows, tx
 DAYS = 30              # after this long only the summary of a closed task stays
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
 LONG = 100000          # tokens in a chat that makes every further word expensive
+HALF = {'rebase-apply', 'rebase-merge', 'sequencer', 'MERGE_HEAD', 'MERGE_AUTOSTASH', 'BISECT_LOG',
+        'CHERRY_PICK_HEAD', 'REVERT_HEAD'}      # work in progress: Git deletes it without a word
 
 
 def checkouts(folder):
@@ -27,9 +29,9 @@ def only_here(d):
     if failed:
         return 'Git 读不了它'
     _, marked = work.git(d, 'ls-files', '-v')      # status is silent about what is not H here
-    private = os.listdir(work.git(d, 'rev-parse', '--absolute-git-dir')[1])      # an autostash
-    if changed or {x[0] for x in marked.splitlines()} - {'H'} or 'rebase-merge' in private:
-        return '有没提交的改动，或做了一半的 rebase'
+    if changed or {x[0] for x in marked.splitlines()} - {'H'} or HALF & set(
+            os.listdir(work.git(d, 'rev-parse', '--absolute-git-dir')[1])):
+        return '有没提交的改动，或做了一半的合并、rebase 之类'
     failed, lost = work.git(d, 'rev-list', '-n1', 'HEAD', '--not', '--branches', '--tags',
                             '--remotes')
     return '有不在任何分支上的提交' if failed or lost else None

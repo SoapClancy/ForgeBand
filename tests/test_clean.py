@@ -141,6 +141,36 @@ class Closing(Case):
         self.close()
         self.assertEqual(self.left(), ['r', 's', 'u'])
 
+    def test_whatever_git_is_in_the_middle_of_stays(self):
+        """Each looks clean to `git status`, and `git worktree remove` deletes it without a word."""
+        self.git('switch', '-q', '-c', 'side')
+        for text in 'ab':
+            self.git('commit', '-q', '-am', text, cwd=self.edit(self.project, text))
+        self.git('format-patch', '-q', '-1', '-o', self.tmp)
+        patch, = (os.path.join(self.tmp, n) for n in os.listdir(self.tmp) if n.endswith('.patch'))
+        self.git('switch', '-q', 'main')
+        self.git('commit', '-q', '-am', 'c', cwd=self.edit(self.project, 'c'))
+        for name, how in (
+                ('merge', ['merge', 'side']), ('pick', ['cherry-pick', 'side']),
+                ('picks', ['cherry-pick', 'side~1', 'side']), ('revert', ['revert', 'HEAD~1']),
+                ('am', ['am', patch]), ('rebase', ['rebase', '--apply', 'side']),
+                ('bisect', ['bisect', 'start', 'HEAD'])):
+            code = self.tree(name)
+            if name == 'revert':
+                self.git('commit', '-q', '-am', 'd', cwd=self.edit(code, 'd'))
+            subprocess.run(['git', '-C', code] + how, env=self.env, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+            self.git('checkout', '-q', 'HEAD', '--', '.', cwd=code)
+            self.assertEqual(self.git('status', '--porcelain', cwd=code), '')
+        out = self.close()
+        self.assertEqual(self.left(), sorted(
+            ['merge', 'pick', 'picks', 'revert', 'am', 'rebase', 'bisect']), out)
+
+    def edit(self, folder, text):
+        with open(os.path.join(folder, 'code.txt'), 'w') as f:
+            f.write(text)
+        return folder
+
     def review(self):
         """Reviewer b has read the request for task 2 and writes its own tests."""
         b, c = self.chat('acme-1').join(), self.chat('chatgpt-1').join()

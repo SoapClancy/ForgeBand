@@ -195,6 +195,13 @@ class Backup(Case):
         db.close()
         self.assertEqual(sorted(set(os.listdir(self.folder)) - set(self.saved())), sorted(mine))
 
+    def test_a_folder_that_may_belong_to_others_too_is_left_alone(self):
+        elsewhere = os.path.join(self.tmp, 'elsewhere')
+        os.mkdir(elsewhere)
+        os.symlink(elsewhere, self.folder)
+        self.assertIn('没备份成：%s 是通到别处的链接' % self.folder, self.close())
+        self.assertEqual(os.listdir(elsewhere), [])
+
     def test_sixteen_at_once(self):
         script = ('import sys; sys.path.insert(0, sys.argv[1])\nfrom forgeband import base\n'
                   'db = base.open_box(sys.argv[2])\n'

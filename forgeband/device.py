@@ -26,9 +26,8 @@ TABLE = ('CREATE TABLE IF NOT EXISTS uses (thing TEXT PRIMARY KEY, name TEXT, wh
 
 def output(*command):
     try:
-        out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             stdin=subprocess.DEVNULL, timeout=30).stdout
-        return out.decode('utf-8', 'replace')
+        return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=30,
+                              stderr=subprocess.DEVNULL, encoding='utf-8', errors='replace').stdout
     except (OSError, subprocess.TimeoutExpired):
         return ''
 
@@ -128,12 +127,11 @@ def claim(db, agent, words, why, minutes, asked=False):
                     raise Stop('已经有 %d 个大型编译在跑，等一个完了再来' % BUILDS)
                 want[free[0][1]] = want.pop('编译')
             lost = [uses[t] for t in want if t in uses and uses[t]['who'] != who]
-            for u in lost:
-                if not over(u, running):
-                    busy.append('%s：%s 在用（%s，%s）%s' % (
-                        want[u['thing']], u['agent'], os.path.basename(u['root']), left(u),
-                        '' if now() < u['until'] + WAIT else '。像是还有程序在用它：先问用户，'
-                        '用户说可以再加 --user-ok'))
+            for u in (x for x in lost if not over(x, running)):
+                busy.append('%s：%s 在用（%s，%s）%s' % (
+                    want[u['thing']], u['agent'], os.path.basename(u['root']), left(u),
+                    '' if now() < u['until'] + WAIT else '。像是还有程序在用它：先问用户，'
+                    '用户说可以再加 --user-ok'))
             busy += ['%s：开着，但没人登记，可能有没用 ForgeBand 的聊天在用。先问用户，用户说可以再加'
                      ' --user-ok' % n for t, n in want.items()
                      if t not in uses and not asked and is_on(sims, t)]
@@ -214,20 +212,21 @@ DO = {'claim': claim, 'release': release, 'inherit': inherit}      # and nothing
 
 def do(db, agent, what, *args):
     try:
-        serve(db, '-%d' % agent['id'])      # what it asked before comes first
+        if serve(db, '-%d' % agent['id']):      # what it asked before comes first
+            raise BlockingIOError      # somebody is at it: then this has to wait as well
         return DO[what](db, agent, *args)
     except (OSError, sqlite3.OperationalError):      # a damaged file is another error
         with tx(db):
             base.put(db, 'device-%.3f-%d' % (now(), agent['id']), json.dumps([what, args]))
     how = '已经托外面的代办，几分钟没回信就请用户打开面板' if mail.reachable(db, agent) else '现在也没人能代办：请用户打开面板'
-    return '沙盒里办不了，%s。%s' % (how, '没收到信说「领到了」之前别动它。' if what == 'claim' else '')
+    return '现在办不了，%s。%s' % (how, '没收到信说「领到了」之前别动它。' if what == 'claim' else '')
 
 
 def serve(db, of=''):
-    """One does it at a time. A request goes only together with its answer: a listener may end."""
+    """One at a time. A request goes only together with its answer. Returns one that is left."""
     waiting = "SELECT * FROM meta WHERE key LIKE 'device-%" + of + "' ORDER BY key"
     if not one(db, waiting):
-        return
+        return None
     with suppress(OSError, sqlite3.Error), open(
             os.path.join(base.get(db, 'root'), base.BOX, 'device.lock'), 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -248,3 +247,4 @@ def serve(db, of=''):
                 if not gone:
                     mail.post(db, None, [agent['id']], kind, '你要的设备：' + (
                         said.encode('utf-8', 'replace').decode()))
+    return one(db, waiting)
