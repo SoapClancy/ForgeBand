@@ -317,10 +317,11 @@ def backup(db, root, keep=10):
     finally:
         with contextlib.suppress(OSError):
             for left in os.listdir(folder):      # ours, or of somebody killed long ago
-                path = os.path.join(folder, left)
+                path, made = os.path.join(folder, left), re.fullmatch(
+                    r'part-(\d+)(-journal|-wal|-shm)?', left)
                 with contextlib.suppress(OSError):
-                    if (left + '-').startswith(os.path.basename(part) + '-') or (
-                            left.startswith('part-') and t - os.lstat(path).st_mtime > 3600):
+                    if made and (int(made.group(1)) == os.getpid()
+                                 or t - os.lstat(path).st_mtime > 3600):
                         os.remove(path)
 
 

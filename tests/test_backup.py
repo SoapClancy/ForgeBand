@@ -184,6 +184,17 @@ class Backup(Case):
         db.close()
         self.assertTrue(os.path.exists(other))
 
+    def test_only_what_the_tool_made_goes(self):
+        os.makedirs(self.folder)
+        mine = ['part-notes.txt', 'part-', 'part-1.db', 'part-%d-notes' % os.getpid(), 'x-part-1']
+        for name in mine + ['part-1', 'part-1-journal', 'part-2-wal']:
+            open(os.path.join(self.folder, name), 'w').close()
+            os.utime(os.path.join(self.folder, name), (1, 1))
+        db = self.db()
+        self.assertIsNone(self.base.backup(db, self.project))
+        db.close()
+        self.assertEqual(sorted(set(os.listdir(self.folder)) - set(self.saved())), sorted(mine))
+
     def test_sixteen_at_once(self):
         script = ('import sys; sys.path.insert(0, sys.argv[1])\nfrom forgeband import base\n'
                   'db = base.open_box(sys.argv[2])\n'
