@@ -1,4 +1,5 @@
 """Simulators and the like: one use at a time, seen by every project on this computer."""
+import contextlib
 import json
 import os
 import subprocess
@@ -125,6 +126,63 @@ class Shared(Case):
             self.wait_for(sys.executable, '-c', code,
                           start + 'simctl spawn %s notifyutil -w x' % PHONE)
         self.claim(self.b, PHONE)
+
+    def test_an_app_or_a_real_device_somebody_still_works_with(self):
+        self.needs_ps()
+        app, phone = 'Foo%d' % os.getpid(), '小明的 iPhone %d' % os.getpid()
+        code = 'import time; time.sleep(60)'
+        self.claim(self.a, '应用:' + app, '真机:' + phone, '编译')
+        self.wait_for(sys.executable, '-c', code, '-C', '/x/%s/watch' % app)      # a folder: no work
+        some = [self.wait_for(sys.executable, '-c', code, x) for x in (
+            '/x/%s.app/Contents/MacOS/%s' % (app.lower(), app), 'platform=iOS,name=' + phone)]
+        self.later(3600 + 300)
+        self.assertIn('过期', self.claim(self.b, '应用:' + app, code=2, more=('--user-ok',)))
+        self.later(400)
+        for name in ('应用:/x/%s.app' % app, '真机:' + phone):
+            self.assertIn('用户说可以再加 --user-ok', self.claim(self.b, name, code=2))
+        self.claim(self.b, '真机:' + phone, more=('--user-ok',))      # the user looked at it
+        for p in some:
+            p.kill()
+            p.wait()
+        self.claim(self.b, '应用:' + app)
+        self.assertIn('小明', self.a.run('inbox'))      # was told
+
+    def test_who_was_stopped_since_it_asked_gets_nothing(self):
+        x, y = self.chat('acme-1'), self.chat('acme-2')
+        for chat in (x, y):
+            chat.run('join')
+        self.claim(self.a, '应用:Foo')
+        self.sandboxed()
+        self.claim(x, '真机:一')
+        self.claim(y, '真机:二')
+        x.run('pause')
+        y.run('usage', '5h:95:%d' % (self.t + 3600))
+        self.outside(self.a)
+        until(lambda: not self.waiting())
+        self.assertNotIn('真机', self.a.run('device', 'list'))
+        for chat in (x, y):
+            self.assertIn('没领', chat.run('inbox'))
+
+    def test_a_request_nobody_understands_does_not_hold_up_the_others(self):
+        x = self.chat('acme-1')
+        x.run('join')
+        self.claim(self.a, '应用:Foo')
+        self.sandboxed()
+        n = self.one('SELECT max(id) FROM agents')[0]
+        with contextlib.closing(self.db()) as db:
+            for k, (who, value) in enumerate((
+                    (n, '["later", []]'), (n, 'x'), (n, '[1]'), (n, '["claim", [5, "", 9]]'),
+                    (n, '["claim", [["\\udcff"], "", 9]]'), (n, '["inherit", [1]]'),
+                    (99, '["release", [[]]]'), ('x', '["release", [[]]]'))):
+                db.execute('INSERT INTO meta VALUES (?, ?)', ('device-%d.0-%s' % (k, who), value))
+            db.commit()
+        self.claim(x, '真机:一')
+        self.outside(self.a)
+        until(lambda: not self.waiting())
+        out = self.a.run('device', 'list')
+        self.assertIn('真机:一', out)
+        self.assertIn('应用:Foo｜claude', out)      # not inherited by somebody else
+        self.assertIn('看不懂', x.run('inbox'))
 
     def test_a_new_chat_goes_on_with_what_the_old_one_used(self):
         self.a.run('join', cwd=self.other)
