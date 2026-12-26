@@ -62,8 +62,24 @@ ul { list-style: none; margin: 0; padding: 0; }
 .meter.bad i { background: var(--bad); }
 .project { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 22px; }
 .title { display: flex; align-items: baseline; gap: 12px; padding: 16px 20px 12px; }
-.title .path { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis;
+.path { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; direction: rtl; margin-left: auto; min-width: 0; }
+summary.title { list-style: none; cursor: pointer; align-items: center; padding: 13px 20px; border-radius: 12px; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; flex: none; width: 7px; height: 7px; margin-right: 2px; border: solid var(--faint);
+  border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+[open] > summary::before { transform: rotate(45deg); }
+summary h2 { flex: none; max-width: 40%; font-size: 16px; overflow-wrap: anywhere; }
+[open] > summary h2 { font-size: 19px; }
+[open] > summary .gist { display: none; }
+.gist { display: flex; gap: 4px 16px; min-width: 0; flex: 1; color: var(--soft); font-size: 13px; }
+.gist > * { white-space: nowrap; }
+.gist .mark { width: 11px; height: 11px; margin: 0 5px -1px 0; }
+.gist .doing { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.tag.call { background: var(--call); border-color: var(--call-line); color: var(--ink); }
+details.project + details.project { margin-top: 10px; }
+.bar { display: flex; align-items: center; gap: 16px; padding: 0 20px 12px; }
+.bar .path { margin: 0 auto 0 0; }
 .tag { font-size: 12px; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--line); color: var(--soft); white-space: nowrap; }
 .who { display: grid; grid-template-columns: 250px minmax(0, 1fr) 190px; gap: 4px 20px;
   padding: 12px 20px; border-top: 1px solid var(--line); align-items: start; overflow-wrap: anywhere; }
@@ -91,6 +107,10 @@ ul { list-style: none; margin: 0; padding: 0; }
   .below { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 14px 16px 18px; }
   .title { padding: 14px 16px 10px; flex-wrap: wrap; }
   .title .path { margin-left: 0; width: 100%; direction: ltr; }
+  summary h2 { max-width: 80%; }
+  .gist { flex-basis: 100%; flex-wrap: wrap; }
+  .gist .doing { flex-basis: 100%; order: 1; }
+  .bar { padding: 0 16px 10px; }
   .needs .where { display: none; }
 }
 </style>
@@ -162,7 +182,7 @@ const windowName = m => m < 60 ? m + " 分钟" : m < 1440 ? Math.round(m / 60) +
 
 function accounts(projects, now) {
   const found = new Map();
-  for (const p of projects) for (const a of p.agents || []) {
+  for (const p of projects) for (const a of p.agents) {
     if (!found.has(a.account)) found.set(a.account, []);
     for (const w of a.quota) {      // a limit of one chat's model stands under the name of that chat
       const windows = found.get(w.account) || [], i = windows.findIndex(x => x.minutes === w.minutes);
@@ -205,7 +225,27 @@ function sentBox(p, now) {
   box.className = "split";
   return box;
 }
-function project(p, now) {
+const MOODS = { bad: "卡住了", busy: "在干活", wait: "在等", idle: "空闲", off: "停着" };
+function gist(p) {      // one line that says what goes on in there
+  const n = m => p.agents.filter(a => a.mood === m).length;
+  return h("span", "gist",
+    p.agents.length ? Object.keys(MOODS).filter(n).map(m => h("span", "", mark(m), n(m) + " 个" + MOODS[m])) : "没有人在",
+    h("span", "doing", p.agents.flatMap(a => a.doing.map(t => t.title)).join("、")),
+    p.agents.length ? h("span", "", ago(Math.min(...p.agents.map(a => a.quiet)))) : null);
+}
+let opened = {};      // what the user folded or unfolded, by folder
+try { opened = JSON.parse(localStorage.getItem("opened")) || {}; } catch (e) { /* only this visit then */ }
+function fold(p, few, title, rest) {
+  const box = h("details", "project", title, rest);
+  box.open = p.path in opened ? opened[p.path] : few;
+  title.dataset.path = p.path;
+  title.addEventListener("click", () => {
+    opened[p.path] = !box.open;
+    try { localStorage.setItem("opened", JSON.stringify(opened)); } catch (e) { /* as above */ }
+  });
+  return box;
+}
+function project(p, now, count) {
   if (p.broken) return h("section", "project", h("div", "title", h("h2", "", p.name)), h("div", "who", p.broken));
   const left = Object.entries(p.open).map(([k, n]) => k + " " + n).join("，");
   const events = p.steps.map(e => h("li", "", e.title, h("span", "small", `${e.what}，${ago(now - e.at)}，${e.who}`),
@@ -218,55 +258,63 @@ function project(p, now) {
   if (p.sent.length) progress.append(sentBox(p, now));
   const path = h("span", "path", "\u200e" + p.path);
   path.title = p.path;
-  return h("section", "project",
-    h("div", "title", h("h2", "", p.name), p.paused ? h("span", "tag", "全部叫停中") : null, path),
-    p.agents.length ? p.agents.map(person) : h("div", "who none", "没有人在"),
-    h("div", "below", column("任务", p.tasks.map(taskRow).concat(left ? h("li", "small", "另外记着：" + left) : []), "没有在做的"), views, progress));
+  const name = [h("h2", "", p.name), p.paused ? h("span", "tag", "全部叫停中") : null];
+  const rest = [p.agents.length ? p.agents.map(person) : h("div", "who none", "没有人在"),
+    h("div", "below", column("任务", p.tasks.map(taskRow).concat(left ? h("li", "small", "另外记着：" + left) : []), "没有在做的"), views, progress)].flat();
+  if (count === 1) return h("section", "project", h("div", "title", name, path), rest);
+  const write = p.agents.length ? button("给这个项目写信", () => { $("to").value = JSON.stringify({ project: p.path }); label(); $("body").focus(); }) : null;
+  return fold(p, count < 3, h("summary", "title", name, p.needs.length ? h("span", "tag call", "要你管 " + p.needs.length) : null, gist(p)),
+    [h("div", "bar", path, write), ...rest]);
 }
 function draw(d) {
-  const needs = d.projects.flatMap(p => (p.needs || []).map(n => [n, p.name]));
+  const needs = d.projects.flatMap(p => p.needs.map(n => [n, p.name]));
   $("answer").textContent = !d.projects.length ? "还没有项目。让一个 AI 在项目里运行 band join。"
     : needs.length ? `有 ${needs.length} 件事要你管` : "现在不用你管";
   document.title = (needs.length ? `(${needs.length}) ` : "") + "ForgeBand";
   $("needs").hidden = !needs.length;
   $("needs").replaceChildren(...needs.map(([text, where]) => h("li", "", mark("bad"), h("span", "", text), h("span", "where", where))));
   $("accounts").replaceChildren(...accounts(d.projects, d.now));
-  const busy = p => (p.agents || []).some(a => a.mood === "busy" || a.mood === "bad") ? 0 : 1;
-  $("projects").replaceChildren(...d.projects.slice().sort((a, b) => busy(a) - busy(b)).map(p => project(p, d.now)));
+  const still = p => p.needs.length || p.agents.some(a => a.quiet < 86400) ? 0 : 1;      // or else they would jump about
+  const at = document.activeElement.dataset.path, count = d.projects.length;
+  $("projects").replaceChildren(...d.projects.slice().sort((a, b) => still(a) - still(b)).map(p => project(p, d.now, count)));
+  if (at) [...document.querySelectorAll("summary")].filter(s => s.dataset.path === at).forEach(s => s.focus({ preventScroll: true }));
   choices(d);
-  $("when").textContent = clock(d.now) + " 的情况";
+  $("when").textContent = clock(d.now) + " 的情况" + (count > 1 ? "，" + count + " 个项目" : "");
 }
-let targets = "";
+let targets = "", many = false;
 function choices(d) {          // rebuilt only when the teams changed, so a choice stays chosen
-  const list = [["全部项目的所有 AI", {}]];
+  many = d.projects.length > 1;      // then nobody is chosen at first: a letter must not reach every project by mistake
+  const list = many ? [["先选发给谁", null], ["全部项目的所有 AI", {}]] : [];
   for (const p of d.projects) {
-    if (!p.agents || !p.agents.length) continue;
+    if (!p.agents.length) continue;
     list.push([p.name + "：所有 AI", { project: p.path }]);
     for (const [key, title] of Object.entries(d.roles))
       if (p.agents.some(a => a.roles.includes(title))) list.push([p.name + "：" + title, { project: p.path, role: key }]);
     for (const a of p.agents) list.push([p.name + "：" + a.name, { project: p.path, agent: a.name }]);
   }
   const text = JSON.stringify(list), box = $("to"), old = box.value;
-  const label = old && box.selectedOptions[0].textContent.replace("（现在不在）", "");
-  $("write").hidden = list.length < 2;
+  const before = old && box.selectedOptions[0].textContent.replace("（现在不在）", "");
+  $("write").hidden = !d.projects.some(p => p.agents.length);
   if (text === targets) return;
   targets = text;
-  box.replaceChildren(...list.map(([label, to]) => {
-    const o = h("option", "", label);
+  box.replaceChildren(...list.map(([text, to]) => {
+    const o = h("option", "", text);
     o.value = JSON.stringify(to);
     return o;
   }));
   if (old && !list.some(([, to]) => JSON.stringify(to) === old)) {      // never fall back to everybody
-    box.prepend(h("option", "", "（现在不在）" + label));
+    box.prepend(h("option", "", "（现在不在）" + before));
     box.firstChild.value = old;
   }
   if (old) box.value = old;
-  name();
+  label();
 }
-function name() {
-  const all = $("to").value === "{}", who = all ? "全部" : "让它";
+const chosen = () => JSON.parse($("to").value || "null");
+function label() {
+  const to = chosen(), who = !to || !to.project ? "全部" + (many ? "项目" : "") : to.agent ? "让它" : to.role ? "让这些" : many ? "这个项目" : "全部";
   $("stop").textContent = who + "停下";
   $("continue").textContent = who + "继续";
+  $("send").disabled = !to;
 }
 async function act(what, to, body) {
   const buttons = document.querySelectorAll("button");
@@ -282,17 +330,21 @@ async function act(what, to, body) {
     return false;
   } finally {
     buttons.forEach(b => b.disabled = false);
+    label();
     load();
   }
 }
 document.querySelector("form").addEventListener("submit", async e => {
   e.preventDefault();
   const text = $("body").value;
-  if (await act("send", JSON.parse($("to").value), text) && $("body").value === text) $("body").value = "";
+  if (!chosen() || !await act("send", chosen(), text)) return;
+  if ($("body").value === text) $("body").value = "";
+  if (many && !chosen().project) $("to").value = "null";      // everybody only once, not from now on
+  label();
 });
-$("stop").addEventListener("click", () => act("stop", JSON.parse($("to").value)));
-$("continue").addEventListener("click", () => act("continue", JSON.parse($("to").value)));
-$("to").addEventListener("change", name);
+$("stop").addEventListener("click", () => act("stop", chosen() || {}));
+$("continue").addEventListener("click", () => act("continue", chosen() || {}));
+$("to").addEventListener("change", () => { $("said").textContent = ""; label(); });
 let last = null, asking = false, at = 0;
 async function load() {      // a hidden page still counts in its title what needs the user, only less often
   if (asking || document.hidden && Date.now() - at < 60000) return;

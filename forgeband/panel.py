@@ -31,6 +31,19 @@ def projects():
     return [r for r in found if os.path.isdir(os.path.join(r, base.BOX))]
 
 
+def names(roots):
+    """The folder's name, with as much of the path before it as tells it from the others."""
+    def tail(root, n):
+        return root.split(os.sep)[-n:]
+    out = {}
+    for root in roots:
+        n = 1
+        while any(o != root and tail(o, n) == tail(root, n) for o in roots):
+            n += 1
+        out[root] = os.sep.join(tail(root, n))
+    return out
+
+
 def mood(db, v, still):
     """One word for the colour, a few for the person: what is this chat doing right now?"""
     if v['paused']:
@@ -97,7 +110,7 @@ def snapshot(db, root):
         for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
     count = {k: n for k, n in rows(
         db, "SELECT kind, count(*) FROM items WHERE state != 'closed' GROUP BY kind")}
-    return {'name': os.path.basename(root), 'path': root, 'paused': bool(base.get(db, 'paused')),
+    return {'path': root, 'paused': bool(base.get(db, 'paused')),
             'needs': view.needs_user(db, team), 'agents': agents, 'tasks': tasks, 'sent': sent(db),
             'disputes': disputes, 'open': {work.label(work.KIND, k): n for k, n in count.items()
                                            if k != 'decision'},
@@ -128,13 +141,13 @@ def sent(db):
 
 def data():
     out = []
-    for root in projects():
+    for root, name in names(projects()).items():
         try:
             db = base.open_box(root)
             with contextlib.closing(db):
-                out.append(snapshot(db, root))
+                out.append(dict(snapshot(db, root), name=name))
         except Exception as e:      # one unreadable project must not hide the others
-            out.append({'name': os.path.basename(root), 'path': root, 'needs': [
+            out.append({'name': name, 'path': root, 'agents': [], 'needs': [
                 '这个项目的记录打不开，要你决定怎么办'], 'broken': str(e) if isinstance(e, Stop)
                         else '读不出来：%s %s' % (type(e).__name__, e)})
     return {'now': now(), 'version': base.VERSION, 'projects': out,
@@ -145,7 +158,7 @@ def act(do, to, body):
     """Do what the user clicked in every project it is meant for. Returns where it worked, and
     where it did not: one broken project must not keep the others from hearing it."""
     out, bad = [], []
-    for root in projects():
+    for root, name in names(projects()).items():
         if to.get('project') not in (None, root):
             continue
         try:
@@ -164,9 +177,9 @@ def act(do, to, body):
                         mail.resume(db, some)
                 if do == 'back':
                     quota.recovered(db, to['account'])
-            out.append(os.path.basename(root))
+            out.append(name)
         except (Stop, sqlite3.Error) as e:
-            bad.append('%s（%s）' % (os.path.basename(root), str(e).split('\n')[0]))
+            bad.append('%s（%s）' % (name, str(e).split('\n')[0]))
     clicked.set()      # waking takes a while, and the user should not have to wait for it
     return out, bad
 

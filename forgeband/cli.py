@@ -443,10 +443,16 @@ def main(argv):
     c.is_git = True
     verb = (c.a.cmd, c.a.do) if hasattr(c.a, 'do') else c.a.cmd
     try:
-        c.root, exists, c.is_git = base.find_root(folder or os.getcwd())
-        if not exists and c.a.cmd == 'join':
+        joins = c.a.cmd == 'join'
+        c.root, exists, git = base.find_root(folder or os.getcwd())
+        if joins and exists and git and c.a.here:
+            c.root, exists = git, os.path.isdir(os.path.join(git, base.BOX))
+        c.is_git, above = bool(git), exists and git and len(git) > len(c.root)
+        if not exists and joins:
             base.check_new_place(c.root, c.is_git, c.a.here)
-        db = base.open_box(c.root, create=c.a.cmd == 'join')
+        db = base.open_box(c.root, create=joins)
+        if joins and above and not people.me(db, c.as_name):
+            raise base.elsewhere(c.root, git)
         if verb in READING:
             with contextlib.suppress(Stop):
                 c.me = people.me(db, c.as_name)

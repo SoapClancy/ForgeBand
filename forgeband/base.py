@@ -100,13 +100,14 @@ def git_root(start):
 
 
 def find_root(start):
-    """(project folder, already has a box, is a git repository)."""
+    """(project folder, already has a box, the git repository or None). The box may be further up:
+    several repositories can belong to one team."""
     start = os.path.realpath(start)
     git = git_root(start)
     for d in parents(git or start):
         if os.path.isdir(os.path.join(d, BOX)):
-            return d, True, bool(git)
-    return git or start, False, bool(git)
+            return d, True, git
+    return git or start, False, git
 
 
 def check_new_place(root, is_git, here):
@@ -122,6 +123,12 @@ def check_new_place(root, is_git, here):
     if below and not here:
         raise Stop('子文件夹里已经有团队：%s\n加入它：band -C %s join\n确实要另建一个：band join --here'
                    % ('、'.join(below), shlex.quote(os.path.join(root, below[0]))))
+
+
+def elsewhere(root, git):
+    return Stop('%s 是单独的 Git 项目，但上层的 %s 里已经有一个团队。\n'
+                '要给它单独建一个团队：band join --here\n要加入上层那个：band -C %s join\n'
+                '说不准就问用户。' % (git, root, shlex.quote(root)))
 
 
 # ---- the database
