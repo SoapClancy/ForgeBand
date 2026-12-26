@@ -187,6 +187,9 @@ CREATE TABLE letters (
   notified REAL, read REAL, handled REAL, nudges INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (message, recipient));
 CREATE INDEX letters_by_recipient ON letters(recipient, state);
+CREATE VIEW mailbox AS SELECT m.*, l.recipient, l.state, l.nudges,
+  l.state IN ('stored', 'notified') AS fresh, l.state IN ('stored', 'notified', 'read') AS open
+  FROM messages m JOIN letters l ON l.message = m.id;
 CREATE TABLE readings (
   account TEXT, minutes INTEGER, used REAL, resets REAL, at REAL NOT NULL,
   PRIMARY KEY (account, minutes));

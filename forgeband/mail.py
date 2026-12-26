@@ -11,7 +11,6 @@ from . import base, people, quota
 from .base import Stop, now, one, rows, tx
 
 WAKES = "('ask', 'user', 'test')"
-OPEN = "('stored', 'notified')"
 CLAIM = 60        # a dispatcher that claimed a wake-up has this long to do it
 AGAIN = 600       # still unread after this long: wake again
 TRIES = 3         # then leave it to the user
@@ -26,9 +25,8 @@ def post(db, sender, to, kind, body, task=None, candidate=None, job=None, reply_
         raise Stop('没有收件人')
     for r in to if kind != 'info' else ():      # the tries that failed were for older letters
         db.execute('UPDATE agents SET wake_count = 0, wake_sent = NULL, wake_error = NULL WHERE'
-                   " id = ? AND (wake_sent <= ? OR NOT EXISTS (SELECT 1 FROM letters WHERE"
-                   " recipient = agents.id AND state IN ('stored', 'notified', 'read')))",
-                   (r, now() - AGAIN))
+                   ' id = ? AND (wake_sent <= ? OR NOT EXISTS (SELECT 1 FROM mailbox WHERE'
+                   ' recipient = agents.id AND open))', (r, now() - AGAIN))
     cur = db.execute(
         'INSERT INTO messages (sender, kind, job, body, task, candidate, reply_to, created)'
         ' VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -63,26 +61,23 @@ def handle(db, me_id, ids):
 def finish_jobs(db, me_id, task, *jobs):
     """The work itself was just recorded, so the letters that asked for it are done too."""
     for job in jobs:
-        db.execute("UPDATE letters SET state = 'handled', handled = ? WHERE recipient = ?"
-                   " AND state IN ('stored', 'notified', 'read')"
-                   ' AND message IN (SELECT id FROM messages WHERE task = ? AND job = ?)',
+        db.execute("UPDATE letters SET state = 'handled', handled = ? WHERE recipient = ? AND"
+                   ' message IN (SELECT id FROM mailbox WHERE task = ? AND job = ? AND open)',
                    (now(), me_id, task, job))
 
 
 def drop_jobs(db, task, only=None):
     """Requests about an older version, or to a former owner, no longer need an answer."""
-    db.execute("UPDATE letters SET state = 'dropped' WHERE state IN ('stored', 'notified', 'read')"
-               ' AND message IN (SELECT id FROM messages WHERE task = ? AND job IS NOT NULL)'
+    db.execute("UPDATE letters SET state = 'dropped' WHERE (message, recipient) IN (SELECT id,"
+               ' recipient FROM mailbox WHERE task = ? AND job IS NOT NULL AND open)'
                ' AND (? IS NULL OR recipient = ?)', (task, only, only))
 
 
 def farewell(db, agent, why):
     """It leaves: whoever waits for an answer from it must hear that none will come."""
     asked = {}
-    for m in rows(db, 'SELECT m.* FROM letters l JOIN messages m ON m.id = l.message WHERE'
-                      " l.recipient = ? AND l.state IN ('stored', 'notified', 'read') AND"
-                      " m.kind = 'ask' AND m.sender IS NOT NULL AND m.sender != l.recipient",
-                  agent['id']):
+    for m in rows(db, "SELECT * FROM mailbox WHERE recipient = ? AND open AND kind = 'ask' AND"
+                      ' sender IS NOT NULL AND sender != recipient', agent['id']):
         what = '任务 %d 没审，再请一个：band deliver %d --commit 同一个提交 --to 名字' % (
             m['task'], m['task']) if m['job'] == 'review' else '信 %d 没做完' % m['id']
         asked.setdefault(people.heir(db, m['sender']), []).append(what)
@@ -94,15 +89,12 @@ def farewell(db, agent, why):
 
 # ---- reading
 
-LETTER = 'SELECT m.*, l.state, l.nudges FROM letters l JOIN messages m ON m.id = l.message' \
-         ' WHERE l.recipient = ? AND l.state IN %s ORDER BY m.id'
-
-
 def inbox(db, me_id):
     """(what I had read but not finished, what is new). Reading clears the pending wake-up."""
     with tx(db):
-        unfinished = rows(db, LETTER % "('read')", me_id)
-        fresh = rows(db, LETTER % OPEN, me_id)
+        letters = rows(db, 'SELECT * FROM mailbox WHERE recipient = ? AND open ORDER BY id', me_id)
+        unfinished = [m for m in letters if not m['fresh']]
+        fresh = [m for m in letters if m['fresh']]
         for m in fresh:
             quiet = m['kind'] in ('info', 'test')      # nothing to do beyond having read it
             db.execute('UPDATE letters SET state = ?, read = ?, handled = ?'
@@ -117,15 +109,14 @@ def inbox(db, me_id):
 
 
 def unread(db, me_id, kinds=WAKES):
-    return one(db, 'SELECT count(*) FROM letters l JOIN messages m ON m.id = l.message WHERE'
-               ' l.recipient = ? AND l.state IN %s AND m.kind IN %s' % (OPEN, kinds), me_id)[0]
+    return one(db, 'SELECT count(*) FROM mailbox WHERE recipient = ? AND fresh AND kind IN '
+                   + kinds, me_id)[0]
 
 
 def stalled(db, agent):
     """Letters it read but never finished, when the chat itself has gone quiet."""
-    left = rows(db, "SELECT l.* FROM letters l JOIN messages m ON m.id = l.message WHERE"
-                " l.recipient = ? AND l.state = 'read' AND m.kind IN ('ask', 'user')"
-                ' AND l.nudges < ?', agent['id'], TRIES)
+    left = rows(db, "SELECT * FROM mailbox WHERE recipient = ? AND state = 'read' AND kind IN"
+                    " ('ask', 'user') AND nudges < ?", agent['id'], TRIES)
     if not left or people.expected(agent) or people.idle(db, agent) < people.IDLE:
         return []
     return left
@@ -138,9 +129,8 @@ def gone(db, agent):
     if people.idle(db, agent) < people.GONE or people.expected(agent) or paused(db, agent):
         return False
     return not reachable(db, agent) or bool(quota.until(db, agent)) or bool(one(
-        db, 'SELECT 1 FROM letters l JOIN messages m ON m.id = l.message WHERE l.recipient = ?'
-            " AND l.state IN ('stored', 'notified', 'read') AND m.kind IN ('ask', 'user') AND"
-            ' m.created <= ?', agent['id'], now() - people.GONE))
+        db, "SELECT 1 FROM mailbox WHERE recipient = ? AND open AND kind IN ('ask', 'user') AND"
+            ' created <= ?', agent['id'], now() - people.GONE))
 
 
 def cut_off(db, agent):
@@ -202,7 +192,7 @@ def due(db, agent):
     if unread(db, agent['id']):
         if not agent['wake_sent']:
             return True
-        waited = now() - max(agent['wake_sent'], float(base.get(db, 'awake') or 0))
+        waited = now() - max(agent['wake_sent'], people.awake(db))
         return waited >= AGAIN and people.idle(db, agent) >= people.IDLE
     if agent['wake_sent'] and 0 <= now() - agent['wake_sent'] < AGAIN:
         return False

@@ -22,9 +22,8 @@ def agent_view(db, a):
     quiet = people.idle(db, a)
     doing = rows(db, "SELECT id, title, claimed FROM tasks WHERE owner = ? AND state = 'doing'",
                  a['id'])
-    owes = one(db, "SELECT count(*) FROM letters l JOIN messages m ON m.id = l.message WHERE"
-                   " l.recipient = ? AND l.state = 'read' AND m.kind IN ('ask', 'user')",
-               a['id'])[0]
+    owes = one(db, "SELECT count(*) FROM mailbox WHERE recipient = ? AND state = 'read' AND kind"
+                   " IN ('ask', 'user')", a['id'])[0]
     return {'agent': a, 'quiet': quiet, 'doing': doing, 'owes': owes,
             'roles': [people.role_cards()[r][0] for r in people.roles_of(db, a['id'])
                       if r in people.role_cards()],
@@ -125,10 +124,8 @@ def page(db, root, me=None):
     tasks = [task_line(db, t) for t in rows(db, TASKS)]
     mine = ['信 %d 给 %s｜%s｜%s' % (m['id'], people.name_of(db, m['recipient']),
                                  '读了，没做完' if m['state'] == 'read' else '还没读', short(m['body']))
-            for m in rows(db, 'SELECT m.id, m.body, l.recipient, l.state FROM letters l JOIN'
-                              ' messages m ON m.id = l.message WHERE m.sender = ? AND m.job IS'
-                              " NULL AND m.kind = 'ask' AND l.state IN ('stored', 'notified',"
-                              " 'read')", me['id'] if me else 0)]
+            for m in rows(db, "SELECT * FROM mailbox WHERE sender = ? AND job IS NULL AND kind ="
+                              " 'ask' AND open", me['id'] if me else 0)]
     events = ['%s %s：%s' % (base.clock(e['at']), people.name_of(db, e['agent']), short(e['body']))
               for e in rows(db, 'SELECT * FROM events ORDER BY id DESC LIMIT 6')]
     parts = [('需要用户', needs_user(db, team), 'band state'),

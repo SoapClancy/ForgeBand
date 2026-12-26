@@ -58,9 +58,9 @@ def add(db, me, title, body=None, risk='一般', files=None, parent=None, role=N
     return cur.lastrowid
 
 
-def tell(db, me, i, text):
+def tell(db, me, i, text, about='task'):
     """A note that stays with the task: the plan, what is half done, where the work lies."""
-    db.execute('INSERT INTO says (task, agent, body, created) VALUES (?, ?, ?, ?)',
+    db.execute('INSERT INTO says (%s, agent, body, created) VALUES (?, ?, ?, ?)' % about,
                (i, me['id'], text, now()))
 
 
@@ -68,8 +68,7 @@ def settle(db, me, i):
     """The last obstacle may just have gone: then the owner has to hear that it can finish."""
     t = task(db, i)
     if t['state'] == 'delivered' and not missing(db, t) and t['owner'] != me['id'] and not one(
-            db, "SELECT 1 FROM letters l JOIN messages m ON m.id = l.message WHERE m.job = 'close'"
-                " AND m.task = ? AND l.state IN ('stored', 'notified', 'read')", i):
+            db, "SELECT 1 FROM mailbox WHERE job = 'close' AND task = ? AND open", i):
         mail.post(db, me['id'], [t['owner']], 'ask', None, task=i,
                   candidate=live(db, i)['id'], job='close')
 
@@ -213,18 +212,15 @@ def deliver(db, me, i, commit, folder, note=None, to=None, answers=()):
     with tx(db):
         running(db, one(db, 'SELECT * FROM agents WHERE id = ?', me['id']))
         t = _own(db, me, i)
-        if one(db, "SELECT 1 FROM letters l JOIN messages m ON m.id = l.message WHERE m.job ="
-                   " 'fix' AND m.task = ? AND l.recipient = ? AND l.state IN ('stored',"
-                   " 'notified')", i, me['id']):
+        if one(db, "SELECT 1 FROM mailbox WHERE job = 'fix' AND task = ? AND recipient = ? AND"
+                   ' fresh', i, me['id']):
             raise Stop('有人要求修改任务 %s，你还没看。先运行 band inbox，看完再交付。' % i)
         mail.handle(db, me['id'], answers)
         old = live(db, i)
         if sha and old and old['version'] == sha:      # said twice: at most ask one more person
             ask = [a for a in picked[:1] if to and may_review(db, a['id'], i)
-                   and not one(db, "SELECT 1 FROM letters l JOIN messages m ON m.id = l.message"
-                                   " WHERE m.candidate = ? AND m.job = 'review' AND"
-                                   " l.recipient = ? AND l.state NOT IN ('dropped', 'handled')",
-                                   old['id'], a['id'])]
+                   and not one(db, "SELECT 1 FROM mailbox WHERE candidate = ? AND job = 'review'"
+                                   ' AND recipient = ? AND open', old['id'], a['id'])]
             _ask_review(db, me, i, old['id'], ask, note)
             return old, ask, dirty
         db.execute('UPDATE candidates SET live = 0 WHERE task = ? AND live = 1', (i,))
@@ -306,9 +302,9 @@ def asked(db, t):
     """Whose review of the present version is still to come."""
     c = live(db, t['id'])
     return [r[0] for r in rows(
-        db, 'SELECT DISTINCT a.name FROM letters l JOIN messages m ON m.id = l.message JOIN agents'
-            " a ON a.id = l.recipient WHERE m.candidate = ? AND m.job = 'review' AND a.left_at IS"
-            " NULL AND l.state IN ('stored', 'notified', 'read')", c['id'] if c else 0)]
+        db, "SELECT DISTINCT a.name FROM mailbox m JOIN agents a ON a.id = m.recipient WHERE"
+            " m.candidate = ? AND m.job = 'review' AND m.open AND a.left_at IS NULL",
+        c['id'] if c else 0)]
 
 
 def missing(db, t):
@@ -459,8 +455,7 @@ def item(db, n):
 
 
 def say(db, me, n, text):
-    db.execute('INSERT INTO says (item, agent, body, created) VALUES (?, ?, ?, ?)',
-               (n, me['id'], text, now()))
+    tell(db, me, n, text, 'item')
 
 
 def fixed(db, me, n, text):

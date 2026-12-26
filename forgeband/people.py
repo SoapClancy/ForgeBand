@@ -241,10 +241,8 @@ def _hand_over(db, old, new):
                (new, old))
     db.execute('INSERT OR IGNORE INTO roles SELECT ?, role FROM roles WHERE agent = ?', (new, old))
     # a test letter was only about the old chat's own wake-up path
-    waiting = "recipient = ? AND state IN ('stored', 'notified', 'read') AND message IN" \
-              " (SELECT id FROM messages WHERE kind IN ('ask', 'user', 'info'))"
-    db.execute("INSERT OR IGNORE INTO letters (message, recipient, state)"
-               " SELECT message, ?, 'stored' FROM letters WHERE " + waiting, (new, old))
+    db.execute("INSERT OR IGNORE INTO letters (message, recipient, state) SELECT id, ?, 'stored'"
+               " FROM mailbox WHERE recipient = ? AND open AND kind != 'test'", (new, old))
     db.execute("UPDATE letters SET state = 'dropped' WHERE recipient = ?"
                " AND state IN ('stored', 'notified', 'read')", (old,))
 
@@ -259,12 +257,18 @@ def moved(agent):
     return max(agent['seen'], life)
 
 
+def awake(db):
+    """Since when everybody had a chance to do something: the last wake-up of the computer, or
+    the end of a stop by the user."""
+    return max(t for t in (0, base.woke(), float(base.get(db, 'awake') or 0)) if t <= now() + 60)
+
+
 def idle(db, agent):
     """Seconds since anything moved. Time the computer slept does not count."""
     if agent['left_at']:
         return float('inf')
-    signs = [moved(agent), base.woke(), float(base.get(db, 'awake') or 0)]
-    return max(0, now() - max(t for t in signs + [0] if t <= now() + 60))
+    life = moved(agent)
+    return max(0, now() - max(life if life <= now() + 60 else 0, awake(db)))
 
 
 def expected(agent):

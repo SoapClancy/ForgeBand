@@ -287,6 +287,7 @@ class Listening(Mail):
     def test_a_sleeping_computer_makes_nobody_late(self):
         self.letter()
         p = self.a.watch()
+        time.sleep(0.5)      # not in the middle of its first round: only a real clock covers that
         self.later(5 * 3600)
         until(lambda: self.one("SELECT count(*) FROM meta WHERE key = 'awake'")[0])
         until(lambda: self.one('SELECT max(beat) FROM listeners')[0] == self.t)
