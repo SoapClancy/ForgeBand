@@ -397,6 +397,9 @@ class Vendors(Case):
         self.assertEqual(self.ask('claude', 'quota', 's1'),
                          {'at': 1798279200, 'windows': [window]})
         self.assertTrue(self.ask('claude', 'cut', 's1'))
+        # Later than what was registered by hand within the same second
+        self.write(path, lines + [dict(died, timestamp='2026-12-26T10:00:00.750Z')])
+        self.assertEqual(self.ask('claude', 'quota', 's1')['at'], 1798279200.75)
         no_net = {k: v for k, v in died.items() if k != 'quotaLimits'}      # proves nothing
         self.write(path, lines + [died, dict(no_net, timestamp='2026-12-26T10:30:00.0Z')])
         self.assertEqual(self.ask('claude', 'quota', 's1'),

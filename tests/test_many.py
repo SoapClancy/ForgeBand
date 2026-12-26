@@ -371,6 +371,39 @@ class Many(Panel, Several):
         until(lambda: any(w.startswith('acme-2') for w in self.woken()), 6)
         self.assertFalse(any(w.startswith('acme-1') for w in self.woken()))
 
+    def test_many_that_hang_take_no_longer_than_one(self):
+        b = self.chat('claude-2', ACME_SANDBOX='1')
+        for n in range(1, 6):
+            x, root = self.chat('acme-%d' % n, ACME_SANDBOX='1'), self.another('p%d' % n)
+            for chat in (x, b):
+                chat.run('join', cwd=root)
+                chat.run('inbox', cwd=root)
+            if n < 5:
+                self.tell('hang-acme-%d' % n)      # for 8 seconds
+        began = time.monotonic()
+        self.do('send')
+        until(lambda: any(w.startswith('acme-5') for w in self.woken()), 7)
+        self.assertLess(time.monotonic() - began, 7)
+        self.assertEqual(len(self.woken()), 1)
+
+    def test_two_copies_of_one_team_wake_nobody(self):
+        """The copy was used while the disk with the original was away. Then it came back."""
+        x, b = self.chat('acme-1', ACME_SANDBOX='1'), self.another('b')
+        x.run('join', cwd=b)
+        x.run('inbox', cwd=b)
+        away, copy = b + '-away', os.path.join(self.tmp, 'copy')
+        shutil.copytree(b, copy)
+        os.rename(b, away)
+        x.run('state', cwd=copy)
+        os.rename(away, b)
+        self.a.run('send', '--to', 'all', '来', cwd=b)
+        self.assertIn('同一个团队', json.loads(self.ask()[2])['wrong'])
+        before = len(self.woken())
+        self.do('send')
+        time.sleep(1)
+        self.assertEqual(len(self.woken()), before)
+        self.assertEqual(sorted(self.do('stop')['done']), ['b', 'copy', 'project'])
+
     def test_a_project_nobody_touched_for_weeks_takes_one_line(self):
         b, other = self.chat('claude-2'), self.another('b')
         b.run('join', cwd=other)

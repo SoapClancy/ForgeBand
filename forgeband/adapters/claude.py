@@ -105,7 +105,8 @@ def quota(session):
     """The app writes down when a turn died at a limit, and when that limit ends."""
     works = None
     for d in spoken(session):
-        at = calendar.timegm(time.strptime(d['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
+        whole, _, part = d['timestamp'].rstrip('Z').partition('.')
+        at = calendar.timegm(time.strptime(whole, '%Y-%m-%dT%H:%M:%S')) + float('0.' + part)
         limit = d.get('quotaLimits') or {}
         if d.get('error') != 'rate_limit' or not limit.get('resetsAt'):
             works = works if d.get('isApiErrorMessage') else at      # the first answer after it

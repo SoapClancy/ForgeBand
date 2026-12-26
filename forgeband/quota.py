@@ -25,15 +25,17 @@ def line(levels, minutes):
 
 
 def keep(db, found):
-    """Store (account, minutes, used, resets, at) where it is newer than what is there."""
-    have = {(r['account'], r['minutes']): r['at'] for r in rows(db, 'SELECT * FROM readings')}
-    new = [r for r in found if r[4] > have.get(r[:2], 0)]
+    """Store (account, minutes, used, resets, at) where it is newer than what is there. Of two at
+    the same moment the fuller one came last."""
+    have = {(r['account'], r['minutes']): (r['at'], r['used'] or 0)
+            for r in rows(db, 'SELECT * FROM readings')}
+    new = [r for r in found if (r[4], r[2] or 0) > have.get(r[:2], (0, 0))]
     if new:
         with tx(db):
             db.executemany(
                 'INSERT INTO readings VALUES (?, ?, ?, ?, ?) ON CONFLICT (account, minutes) DO'
                 ' UPDATE SET used = excluded.used, resets = excluded.resets, at = excluded.at'
-                ' WHERE excluded.at > readings.at', new)
+                ' WHERE (excluded.at, excluded.used) > (readings.at, readings.used)', new)
 
 
 def refresh(db, extra=()):

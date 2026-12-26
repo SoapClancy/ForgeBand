@@ -149,7 +149,7 @@ def c_who(db, c):
 
 
 def c_state(db, c):
-    print(view.page(db, c.root, c.me))
+    print(view.page(db, c.root, c.me, status(db, c.me, c.as_name) if c.me else ''))
 
 
 def c_rules(db, c):

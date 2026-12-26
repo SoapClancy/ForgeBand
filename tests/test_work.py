@@ -196,6 +196,14 @@ class Work(Case):
         self.assertIn('只有用户', self.b.run('item', 'close', 4, 'x', code=2))
         self.assertIn('不能替用户', self.b.run('item', 'replace', 4, '用红色', code=2))
 
+    def test_page_stays_short_wherever_the_project_is(self):
+        """The line under the page, with its two long paths, counts too."""
+        for size in range(130, 300, 10):      # the lists get shorter in steps
+            self.project = self.folder('p' * max(1, size - len(self.tmp) - 1))
+            self.git('init', '-q')
+            self.a.run('join')
+            self.test_page_stays_short()
+
     def test_page_stays_short(self):
         sys.path.insert(0, REPO)
         from forgeband import base, view
