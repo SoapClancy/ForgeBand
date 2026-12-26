@@ -460,4 +460,5 @@ def projects():
         wrong = '项目名单读不出来（%s），可能漏了项目：%s' % (e, os.path.join(local(), 'machine.db'))
         if type(e) is sqlite3.DatabaseError:      # damaged, not only busy
             wrong += '。把它挪走就行，各个项目会自己重新登记'
-    return [r for r in list(known) if os.path.isdir(os.path.join(r, BOX))], wrong
+    there = dict.fromkeys(real(r) for r in list(known))      # one may have become a link since
+    return [r for r in there if os.path.isdir(os.path.join(r, BOX))], wrong

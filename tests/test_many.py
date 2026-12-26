@@ -203,6 +203,18 @@ class Account(Mail, Several):
             until(lambda: self.sql(self.other, 'SELECT max(beat) FROM listeners')[0][0] == self.t)
         until(lambda: self.new() == ['acme-2'])
 
+    def test_a_wake_up_that_hangs_elsewhere_makes_no_listener_deaf(self):
+        y, b = [self.chat(n, ACME_SANDBOX='1') for n in ('acme-2', 'claude-2')]
+        y.run('inbox', cwd=self.other)
+        b.run('send', '--to', 'all', '来', cwd=self.other)
+        self.tell('hang-acme-2')      # for 8 seconds
+        listener = self.a.watch()
+        time.sleep(0.5)
+        self.x.env['ACME_SANDBOX'] = '1'
+        self.x.run('send', '--to', self.a.name, '急事')
+        self.assertIn('信', ends(listener, 5))
+        self.assertEqual(self.new(), [])
+
     def test_helping_now_and_then_is_no_sleep(self):
         """The helper was away while the project listened for itself: nobody was asleep."""
         self.a.watch()
@@ -254,6 +266,16 @@ class Many(Panel, Several):
         projects = json.loads(self.ask()[2])['projects']
         self.assertEqual([p['name'] for p in projects],
                          ['project', 'one/app', self.tmp.split(os.sep)[-1] + '/two/app', 'x/two/app'])
+
+    def test_one_that_became_a_link_is_not_there_twice(self):
+        b, new = self.another('b'), os.path.join(self.tmp, 'new')
+        json.loads(self.ask()[2])
+        os.rename(b, new)
+        os.symlink(new, b)
+        self.a.run('state', cwd=new)
+        self.assertEqual([p['path'] for p in json.loads(self.ask()[2])['projects']],
+                         [self.project, new])
+        self.assertEqual(len(self.do('send')['done']), 2)
 
     def test_a_click_for_one_project_stays_there(self):
         other = self.another('other')
