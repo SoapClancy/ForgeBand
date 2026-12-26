@@ -121,7 +121,7 @@ CREATE TABLE agents (
   wake_error TEXT, wake_ok REAL, held_until REAL);
 CREATE TABLE roles (agent INTEGER REFERENCES agents(id), role TEXT, PRIMARY KEY (agent, role));
 CREATE TABLE listeners (
-  agent INTEGER PRIMARY KEY REFERENCES agents(id), pid INTEGER, beat REAL NOT NULL,
+  agent INTEGER PRIMARY KEY, pid INTEGER, beat REAL NOT NULL,      -- 0: the dashboard
   hands TEXT NOT NULL, version TEXT);
 CREATE TABLE tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT,

@@ -331,6 +331,7 @@ def parser():
     cmd('done', '信处理完了', ('ids', {'type': int, 'nargs': '+'}))
     cmd('wait', '在等一件要很久的事', ('what', {}), ('minutes', num))
     cmd('watch', '在后台听信', ('--tick', {'type': float, 'default': 5, 'help': '测试用'}))
+    cmd('panel', '给用户看的面板，一个管所有项目')
     cmd('pause', '用户叫停', ('--all', flag))
     cmd('resume', '用户说继续', ('--all', flag))
     cmd('deliver', '交付一个版本', ('id', num), ('--commit', {}), ('--note', text), ('--to', {}),
@@ -382,6 +383,10 @@ def main(argv):
     argv, folder = pull(argv, '-C')
     argv, c.as_name = pull(argv, '--as')
     c.a = parser().parse_args(argv)
+    if c.a.cmd == 'panel':
+        from . import panel
+        panel.serve()
+        return 0
     verb = (c.a.cmd, c.a.do) if hasattr(c.a, 'do') else c.a.cmd
     try:
         c.root, exists, is_git = base.find_root(folder or os.getcwd())
