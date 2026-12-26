@@ -214,6 +214,37 @@ class Closing(Case):
         self.close()
         self.assertEqual(self.left(), ['x'])
 
+    def locked(self, path, mode=0o555):
+        os.chmod(path, mode)
+        self.addCleanup(lambda: os.path.isdir(path) and os.chmod(path, 0o755))
+
+    def test_a_worktree_git_may_not_forget_stays_whole(self):
+        """Git deletes the files first and its own entry last: half of that blocks the branch."""
+        code = self.tree('code')
+        self.put('export', 'a.py')
+        self.locked(os.path.join(self.project, '.git', 'worktrees'))
+        self.assertIn('写不了 .git', self.close())
+        self.assertEqual(self.left(), ['code'])
+        self.assertEqual(self.git('status', '--porcelain', cwd=code), '')
+        self.assertIn('code.txt', os.listdir(code))
+
+    def test_what_git_leaves_behind_is_named_for_what_it_is(self):
+        code = self.tree('code')
+        with open(os.path.join(self.project, '.git', 'info', 'exclude'), 'a') as f:
+            f.write('cache\n')
+        self.put('code', 'cache', 'mod', 'f')
+        self.locked(os.path.join(code, 'cache', 'mod'))
+        out = self.close()
+        self.assertIn('没删成', out)
+        self.assertNotIn('Git 不肯删', out)
+        self.assertEqual(len(self.git('worktree', 'list').splitlines()), 1)
+
+    def test_the_folder_itself_may_not_go(self):
+        self.put('a.py')
+        self.locked(os.path.dirname(self.top))
+        self.assertNotIn('出错了', self.close())
+        self.assertEqual(self.left(), [])
+
     def test_what_cannot_be_deleted_is_said(self):
         self.put('cache', 'x')
         os.chmod(os.path.join(self.top, 'cache'), 0o555)

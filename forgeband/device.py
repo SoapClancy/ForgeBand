@@ -120,8 +120,8 @@ def claim(db, agent, words, why, minutes, asked=False):
             all_, 'SELECT 1 FROM uses WHERE until < ?', now()) else ''
         with tx(all_):
             uses, busy = {u['thing']: u for u in rows(all_, 'SELECT * FROM uses')}, []
-            if '编译' in want:      # its own place again, or a free one
-                free = sorted((n not in uses or uses[n]['who'] != who, n) for n in (
+            if '编译' in want:      # its own place again, or an unused one, or an old one
+                free = sorted((uses[n]['who'] != who if n in uses else .5, n) for n in (
                     '编译%d' % i for i in range(1, BUILDS + 1)) if n not in uses
                               or uses[n]['who'] == who or over(uses[n], running))
                 if not free:
@@ -146,9 +146,9 @@ def claim(db, agent, words, why, minutes, asked=False):
         said = '%s 过了时间，已经归 %s（%s）用了：别再用它，也别关它，要用重新领' % (
             u['name'], agent['name'], os.path.basename(root))
         with suppress(OSError, sqlite3.Error, Stop), closing(base.open_box(u['root'], wait=3)) as d:
-            old = one(d, 'SELECT id FROM agents WHERE name = ?', u['agent'])[0]
-            with tx(d):
-                mail.post(d, None, [people.heir(d, old)], 'info', said)
+            for old in rows(d, 'SELECT id FROM agents WHERE name = ?', u['agent']):
+                with tx(d):
+                    mail.post(d, None, [people.heir(d, old[0])], 'info', said)
     rule = base.read(os.path.join(base.local(), 'device-rules')).strip()
     return '领到了，用到 %s：%s\n用完先关掉你开的，再 band device release；不够就再领一次。%s' % (
         base.clock(now() + minutes * 60), '、'.join('%s %s' % (n, '' if t == n else t)
@@ -167,20 +167,19 @@ def release(db, agent, words, leave_on=False, here=False):
         if on:
             raise Stop('还开着，先关掉再放，不然别人领不到：\n%s\n不是你开的、不该你关，就加 --leave-on'
                        % '\n'.join('xcrun simctl shutdown ' + x for x in on))
-        for u in mine:
-            all_.execute('DELETE FROM uses WHERE thing = ? AND who = ?', (u['thing'], u['who']))
+        all_.executemany('DELETE FROM uses WHERE thing = :thing AND who = :who', map(dict, mine))
     return '放掉了：' + '、'.join(u['name'] for u in mine) if mine else '你没有占着什么'
 
 
 def inherit(db, agent, old):
     """Whoever takes over a chat goes on with what it used in this project."""
     old = one(db, 'SELECT * FROM agents WHERE id = ? AND successor = ?', old, agent['id'])
-    if not old:
-        raise Stop('你没有接替它，它的设备不归你')
+    agent = one(db, 'SELECT * FROM agents WHERE id = ?', people.heir(db, old['id']))      # by now
     with closing(shared()) as all_:
-        all_.execute('UPDATE uses SET who = ?, agent = ? WHERE who = ? AND root = ?', (
-            me_as(db, agent), agent['name'], me_as(db, old), base.get(db, 'root')))
-    return '它占着的设备也归你了，看状态行'
+        moved = all_.execute('UPDATE uses SET who = ?, agent = ? WHERE who = ? AND root = ?', (
+            me_as(db, agent), agent['name'], me_as(db, old), base.get(db, 'root'))).rowcount
+    return release(db, agent, [], True, True) if agent['left_at'] else (
+        '它占着的设备也归你了，看状态行' if moved else '它占着的设备已经放掉了，要用就领')
 
 
 def let_go(db, agent, here=False):
@@ -215,17 +214,18 @@ DO = {'claim': claim, 'release': release, 'inherit': inherit}      # and nothing
 
 def do(db, agent, what, *args):
     try:
+        serve(db, '-%d' % agent['id'])      # what it asked before comes first
         return DO[what](db, agent, *args)
     except (OSError, sqlite3.OperationalError):      # a damaged file is another error
         with tx(db):
             base.put(db, 'device-%.3f-%d' % (now(), agent['id']), json.dumps([what, args]))
-    how = '已经托外面的代办' if mail.reachable(db, agent) else '现在也没人能代办：请用户打开面板'
+    how = '已经托外面的代办，几分钟没回信就请用户打开面板' if mail.reachable(db, agent) else '现在也没人能代办：请用户打开面板'
     return '沙盒里办不了，%s。%s' % (how, '没收到信说「领到了」之前别动它。' if what == 'claim' else '')
 
 
-def serve(db):
+def serve(db, of=''):
     """One does it at a time. A request goes only together with its answer: a listener may end."""
-    waiting = "SELECT * FROM meta WHERE key LIKE 'device-%' ORDER BY key"
+    waiting = "SELECT * FROM meta WHERE key LIKE 'device-%" + of + "' ORDER BY key"
     if not one(db, waiting):
         return
     with suppress(OSError, sqlite3.Error), open(
