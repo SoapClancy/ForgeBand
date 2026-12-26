@@ -70,7 +70,7 @@ def me_as(db, agent):
 
 def key(word):
     """One thing has one name, however it is typed."""
-    word = re.sub('[\\s"\'`‘’“”「」『』]', '', unicodedata.normalize('NFKC', word))      # ：（） too
+    word = re.sub('[\\s"\'`‘’“”「」『』=]', '', unicodedata.normalize('NFKC', word))      # ：（） too
     kind, _, name = word.partition(':')
     if kind == '应用':
         name = re.sub(r'\.app$', '', os.path.basename(name.rstrip('/')), flags=re.I)
@@ -95,7 +95,7 @@ def over(use, running):
     """Its time was up long ago and no program works with it any more."""
     kind, _, name = key(use['thing']).partition(':')      # a build has no name to look for
     names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
-        [key(use['name'])] if SIM.match(kind) else ['ID=00008', 'DEVICE00008'] * (kind == '真机'))
+        [key(use['name'])] if SIM.match(kind) else ['ID00008', 'DEVICE00008'] * (kind == '真机'))
     return now() >= max(use['until'], base.woke()) + WAIT and running != '' and not any(
         n in key(running) for n in names)
 

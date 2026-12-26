@@ -323,12 +323,15 @@ class Closing(Case):
         from forgeband import clean
         self.addCleanup(os.chdir, os.getcwd())
         disk = os.path.dirname(self.put('mnt', 'precious'))
-        with patch.object(clean.os.path, 'ismount', lambda d: d == disk), \
+        dep = self.fetch(os.path.join(self.top, 'build'))
+        self.put(dep, '.git', 'info', 'exclude', text='mnt')
+        inner = os.path.dirname(self.put(dep, 'mnt', 'precious'))
+        with patch.object(clean.os.path, 'ismount', lambda d: d in (disk, inner)), \
                 contextlib.closing(self.db()) as db:
             db.execute("UPDATE tasks SET state = 'closed'")
             out = clean.files(db, self.project, 1, self.top)
         self.assertIn('先推出', '\n'.join(out))
-        self.assertEqual(self.left(), ['mnt'])
+        self.assertEqual(self.left(), ['build', 'mnt'])
 
     def test_what_was_delivered_stays_also_when_the_checkout_moved_on(self):
         code = self.tree('code', '--detach')

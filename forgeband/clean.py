@@ -40,12 +40,14 @@ def fetched(d):
     """A build put it there, and fetches the same again: no repository in it has anything new."""
     up, name = os.path.split(os.path.dirname(d))
     return any(os.path.isfile(up + '/' + n) for n in BUILT.get(name, ())) and not any(
-        (work.git(x, 'config', 'remote.origin.mirror')[1] != 'true' or os.path.isdir(x + '/logs'))
-        and (changed(x) or work.git(x, 'log', '-g', '-1', '-E', '--grep-reflog=' + MADE)[1] or (
-            0, '') != work.git(x, 'rev-list', '-n1', '--all', '--reflog', 'HEAD', '--not', '--tags',
-                               '--remotes', '--alternate-refs')) for x in {d} | {
-            g[:-5] if g.endswith('/.git') else work.git(g, 'rev-parse', '--show-toplevel')[1] or g
-            for g, below, _ in os.walk(d) if {'objects', 'refs'} <= set(below)})
+        os.path.ismount(x) or (work.git(x, 'config', 'remote.origin.mirror')[1] != 'true'
+            or os.path.isdir(x + '/logs')) and (changed(x) or (0, '') != work.git(x, 'rev-list',
+            '-n1', '--all', '--reflog', 'HEAD', '--not', '--tags', '--remotes', '--alternate-refs')
+            or work.git(x, 'log', '-g', '-1', '-E', '--grep-reflog=' + MADE)[1]) for x in {d} | {
+            {'objects', 'refs'} <= set(below) and work.git(
+                g, 'rev-parse', '--show-toplevel')[1] or g for g, below, names in os.walk(d)
+            if '.git' in below + names or os.path.ismount(g)
+            or {'objects', 'refs'} <= set(below) and not g.endswith('/.git')})
 
 
 def checkouts(folder):
@@ -53,10 +55,9 @@ def checkouts(folder):
     found = []
     for d, below, names in os.walk(folder):
         if '.git' in below + names or 'HEAD' in names and 'objects' in below or os.path.ismount(d):
-            if not os.path.ismount(d) and fetched(d):
-                below.clear()
-            else:
-                found.append(d)
+            mine = not fetched(d)
+            found += [d] * mine
+            below[:] = below * mine
     return found
 
 
