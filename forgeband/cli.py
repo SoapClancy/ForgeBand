@@ -2,7 +2,6 @@
 import argparse
 import contextlib
 import os
-import shlex
 import sqlite3
 import sys
 
@@ -52,12 +51,11 @@ def text_of(value):
     return sys.stdin.read().strip() if value == '-' else value
 
 
-def told(db, root, ids):
+def told(db, ids):
     """After sending: who will not hear about it, and what to do then."""
     out = []
     for i in ids:
         a = one(db, 'SELECT * FROM agents WHERE id = ?', i)
-        kind = people.adapter(a)
         wait = quota.until(db, a)
         if wait:
             out.append('%s 额度用完了，预计 %s 再叫它，先做别的。' % (a['name'], base.clock(wait)))
@@ -66,10 +64,8 @@ def told(db, root, ids):
         elif a['wake_error']:
             out.append('没叫醒 %s：%s' % (a['name'], a['wake_error']))
         elif not mail.reachable(db, a) and mail.unread(db, i) and not a['wake_sent']:
-            line = kind.PUSH and a['session'] and kind.wake_command(
-                a['session'].split(':', 1)[1], mail.wake_text(root))
-            out.append('%s 现在收不到信。%s' % (a['name'], '申请放行运行一次：\n' + ' '.join(
-                shlex.quote(x) for x in line) if line else '信已存好，它回来就会看到。'))
+            out.append('%s 现在收不到信。信已存好，%s' % (a['name'], '请用户打开面板，才有人叫它。'
+                       if people.adapter(a).PUSH else '它回来就会看到。'))
     return out
 
 
@@ -507,7 +503,7 @@ def main(argv):
         sys.stdout.flush()      # waking others may hang; what was done must be on the screen
         if c.me:
             mail.pump(db, c.root, c.me['id'])
-            for line in told(db, c.root, wrote):
+            for line in told(db, wrote):
                 print(line)
     except Stop as e:
         print(e)

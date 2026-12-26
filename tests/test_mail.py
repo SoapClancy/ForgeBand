@@ -191,14 +191,15 @@ class Waking(Mail):
         self.assertEqual(
             self.one('SELECT wake_count FROM agents WHERE name = ?', self.x.name)[0], 1)
 
-    def test_a_sandboxed_sender_gets_a_command_or_a_helper(self):
+    def test_a_sandboxed_sender_needs_somebody_outside_and_no_more_rights(self):
         y = self.chat('acme-2', ACME_SANDBOX='1').join()
         out = y.run('send', '--to', self.x.name, 'x')
-        self.assertIn('acme poke acme-1', out)
+        self.assertIn('信已存好，请用户打开面板', out)
+        self.assertNotIn('放行', out)
         self.assertEqual(self.pokes(), 0)
         self.a.watch()
         until(lambda: self.pokes() == 1)
-        self.assertNotIn('申请放行', y.run('send', '--to', self.x.name, 'y'))
+        self.assertNotIn('打开面板', y.run('send', '--to', self.x.name, 'y'))
 
     def test_many_dispatchers_send_once(self):
         code = '''
