@@ -2,6 +2,7 @@
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -266,6 +267,75 @@ class Shared(Case):
         self.outside(self.a)
         until(lambda: not self.waiting())
         self.assertNotIn('小明', self.a.run('device', 'list'))
+
+    def test_what_it_asked_for_earlier_comes_first(self):
+        """Asked in a sandbox while nobody was there to do it; later the same chat may do it itself."""
+        x = self.chat('acme-1')
+        x.run('join')
+        self.claim(x, '真机:一')
+        everything = os.path.join(self.tmp, 'local', 'machine.db')
+        os.chmod(everything, 0o444)
+        self.claim(x, '真机:二')
+        self.later(1)
+        x.run('device', 'release', '真机:一')
+        self.assertEqual(self.waiting(), 2)
+        os.chmod(everything, 0o644)
+        self.claim(x, '真机:一')
+        self.assertEqual(self.waiting(), 0)
+        out = self.a.run('device', 'list')
+        self.assertIn('真机:一', out)
+        self.assertIn('真机:二', out)
+        self.assertIn('领到了', x.run('inbox'))
+
+    def test_a_device_goes_to_whoever_is_there_now(self):
+        """The takeover was asked for in a sandbox, and the next one came before anybody did it."""
+        for n, last in enumerate(('taken over', 'left', 'nothing to take over')):
+            with self.subTest(last):
+                old, new, newest = (self.chat('acme-%d%d' % (n, i)) for i in range(3))
+                thing = '真机:%d' % n
+                old.join()
+                self.claim(old, thing)
+                os.chmod(os.path.join(self.tmp, 'local', 'machine.db'), 0o444)
+                if last == 'nothing to take over':
+                    old.run('leave', '走了')
+                self.later(700)
+                new.join('--takeover', old.name)
+                if last == 'taken over':
+                    self.later(700)
+                    newest.join('--takeover', new.name)
+                elif last == 'left':
+                    new.run('leave', '走了')
+                listener = self.outside(self.a)
+                until(lambda: not self.waiting())
+                listener.kill()
+                if last == 'taken over':
+                    self.assertIn('占着 ' + thing, newest.run('state'))
+                    self.assertIn('放掉了', newest.run('device', 'release'))
+                else:
+                    self.assertNotIn(thing, self.a.run('device', 'list'))
+                if last == 'nothing to take over':
+                    self.assertIn('已经放掉了', new.run('inbox'))
+
+    def test_a_build_leaves_an_old_place_alone_while_another_is_free(self):
+        self.claim(self.a, '编译')
+        self.later(3600 + 660)
+        self.assertIn('编译2', self.claim(self.b, '编译'))
+        self.assertNotIn('要用重新领', self.a.run('inbox'))
+
+    def test_who_only_listens_to_itself_is_told_the_way_out(self):
+        self.a.run('inbox')
+        self.claim(self.a, '应用:Foo')
+        self.sandboxed()
+        self.a.watch()
+        self.assertIn('几分钟没回信就请用户打开面板', self.claim(self.a, '真机:一'))
+
+    def test_a_former_user_nobody_knows_any_more(self):
+        thing = '真机:Phone-%d' % os.getpid()      # no other program may be working with it
+        self.claim(self.b, thing)
+        shutil.rmtree(os.path.join(self.other, '.forgeband'))
+        self.chat('claude-9').run('join', cwd=self.other)
+        self.later(3600 + 700)
+        self.assertIn('领到了', self.claim(self.a, thing))
 
     def test_an_answer_is_never_lost(self):
         """The listener that does it ends in the middle: the next one does it again."""
