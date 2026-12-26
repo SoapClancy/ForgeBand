@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Run the tests side by side. Names given on the command line limit it to those."""
+import ast
 import concurrent.futures
 import glob
 import os
-import re
 import subprocess
 import sys
 import time
@@ -14,10 +14,11 @@ here = os.path.dirname(os.path.realpath(__file__))
 def tests():
     for path in sorted(glob.glob(os.path.join(here, 'test_*.py'))):
         with open(path, encoding='utf-8') as f:
-            text = f.read()
-        for name, body in re.findall(r'^class (\w+)\(.*\):\n((?:(?:    .*)?\n)*)', text, re.M):
-            for test in re.findall(r'^    def (test_\w+)', body, re.M):
-                yield '%s.%s.%s' % (os.path.basename(path)[:-3], name, test)
+            classes = [c for c in ast.parse(f.read()).body if isinstance(c, ast.ClassDef)]
+        for c in classes:
+            for name in (getattr(part, 'name', '') for part in c.body):
+                if name.startswith('test_'):
+                    yield '%s.%s.%s' % (os.path.basename(path)[:-3], c.name, name)
 
 
 def run(name):

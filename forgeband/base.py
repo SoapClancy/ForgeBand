@@ -1,6 +1,7 @@
 """Clock, places and the database. Nothing here knows any AI vendor."""
 import contextlib
 import ctypes
+import fcntl
 import os
 import shlex
 import sqlite3
@@ -283,29 +284,30 @@ def private(folder):
 
 
 def open_box(root, create=False):
-    """Open the project's database. Exactly one caller creates it; nobody replaces a lost one."""
+    """Open the project's database, one caller at a time, since the first one has to make it.
+    Nobody replaces a lost one."""
     box = os.path.join(root, BOX)
     path, mark = os.path.join(box, 'band.db'), os.path.join(box, 'id')
-    empty = not os.path.isfile(path) or os.path.getsize(path) == 0
-    if empty and os.path.isfile(mark):
-        raise broken(root, '文件不见了或是空的')
-    if empty and not create:
+    if not create and not os.path.isfile(mark):
         raise Stop('%s 里还没有团队，先运行 band join' % root)
+    hold = None
     try:
         if create:
             private(box)
+        hold = os.open(box, os.O_RDONLY)
+        fcntl.flock(hold, fcntl.LOCK_EX)
+        if os.path.isfile(mark) and not (os.path.isfile(path) and os.path.getsize(path)):
+            raise broken(root, '文件不见了或是空的')
         db = raw(path)
         found = one(db, 'PRAGMA user_version')[0]
         if not found and create:
             db.execute('PRAGMA journal_mode = WAL')
             with tx(db):
-                found = one(db, 'PRAGMA user_version')[0]
-                if not found:
-                    for part in TABLES.strip().split(';\n'):
-                        db.execute(part)
-                    put(db, 'project', uuid.uuid4().hex)
-                    db.execute('PRAGMA user_version = %d' % SCHEMA)
-                    found = SCHEMA
+                for part in TABLES.strip().split(';\n'):
+                    db.execute(part)
+                put(db, 'project', uuid.uuid4().hex)
+                db.execute('PRAGMA user_version = %d' % SCHEMA)
+            found = SCHEMA
         if not found:
             raise broken(root, '里面是空的')
         if found > SCHEMA:
@@ -320,6 +322,9 @@ def open_box(root, create=False):
             raise Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。'
                        '请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
         raise broken(root, e)
+    finally:
+        if hold is not None:
+            os.close(hold)
 
 
 def machine():

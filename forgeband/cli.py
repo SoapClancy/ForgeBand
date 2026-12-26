@@ -1,5 +1,6 @@
 """The `band` command."""
 import argparse
+import contextlib
 import os
 import shlex
 import sqlite3
@@ -447,10 +448,8 @@ def main(argv):
             base.check_new_place(c.root, c.is_git, c.a.here)
         db = base.open_box(c.root, create=c.a.cmd == 'join')
         if verb in READING:
-            try:
+            with contextlib.suppress(Stop):
                 c.me = people.me(db, c.as_name)
-            except Stop:
-                pass
         elif c.a.cmd != 'join':
             c.me = people.must(db, c.as_name)
         if c.me:
@@ -473,9 +472,7 @@ def main(argv):
               else '出错了：%s' % e)
         code = 2
     if db is not None and c.me is not None:
-        try:
+        with contextlib.suppress(sqlite3.Error):
             fresh = one(db, 'SELECT * FROM agents WHERE id = ?', c.me['id'])
             print(status(db, fresh, c.as_name))
-        except sqlite3.Error:
-            pass
     return code

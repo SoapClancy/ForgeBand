@@ -85,6 +85,37 @@ class Database(Case):
         with open(os.path.join(self.project, '.forgeband', 'id')) as f:
             self.assertEqual(f.read(), self.one("SELECT value FROM meta WHERE key='project'")[0])
 
+    def test_sixteen_open_a_new_project_at_the_same_moment(self):
+        """Starting sixteen programs spreads them out; here all of them wait at one line."""
+        script = os.path.join(self.tmp, 'open.py')
+        with open(script, 'w') as f:
+            f.write('''import multiprocessing as mp, os, sys
+sys.path.insert(0, sys.argv[1])
+from forgeband import base
+
+def work(line, said):
+    for n in range(12):
+        line.wait(60)
+        try:
+            db = base.open_box(os.path.join(sys.argv[2], str(n)), create=True)
+            said.put((n, base.get(db, 'project')))
+            db.close()
+        except Exception as e:
+            said.put((n, repr(e)))
+
+mp = mp.get_context('fork')
+line, said = mp.Barrier(16), mp.Queue()
+for _ in range(16):
+    mp.Process(target=work, args=(line, said), daemon=True).start()
+got = [said.get(timeout=60) for _ in range(12 * 16)]
+assert len(set(got)) == 12, set(got)
+''')
+        for n in range(12):
+            os.makedirs(os.path.join(self.tmp, 'new', str(n)))
+        p = subprocess.run([sys.executable, script, self.tool, os.path.join(self.tmp, 'new')],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(p.returncode, 0, p.stdout.decode())
+
     def lost(self, change):
         self.chat('claude-1').join()
         box = os.path.join(self.project, '.forgeband')
