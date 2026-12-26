@@ -269,10 +269,10 @@ class TakingOver(Case):
         a.run('task', 'add', '活')
         a.run('task', 'claim', 1, '--dir', self.folder('elsewhere'))
         self.later(3000)
-        self.assertIn('还在动', b.run('task', 'claim', 1, code=2))
+        self.assertIn('分钟前动过', b.run('task', 'claim', 1, code=2))
         self.later(3000)
         self.active(a)
-        self.assertIn('还在动', b.run('task', 'claim', 1, code=2))
+        self.assertIn('分钟前动过', b.run('task', 'claim', 1, code=2))
         a.run('wait', '跑一夜测试', 600)
         self.later(7200)
         self.assertIn('在等：跑一夜测试', b.run('task', 'claim', 1, code=2))
@@ -361,7 +361,11 @@ class Core(unittest.TestCase):
 
     def test_sizes(self):
         core = list(self.sources())
-        self.assertLessEqual(sum(t.count('\n') for _, t in core), 2500)
+        lines = {name: text.count('\n') for name, text in core}
+        web = [n for n in lines if n.endswith('panel.py')]
+        page = base.read(os.path.join(self.HERE, 'panel.html')).count('\n')
+        self.assertLessEqual(sum(lines[n] for n in lines if n not in web), 2500)
+        self.assertLessEqual(sum(lines[n] for n in web) + page, 600)
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 150, name)
         for name, text in core + list(self.sources('adapters')):

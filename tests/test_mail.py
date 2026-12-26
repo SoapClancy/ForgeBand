@@ -188,7 +188,8 @@ class Waking(Mail):
         out = self.a.run('send', '--to', self.x.name, 'x')
         self.assertIn('没叫醒 %s：archived' % self.x.name, out)
         self.a.run('inbox')
-        self.assertEqual(self.one('SELECT wake_count FROM agents WHERE name = ?', self.x.name)[0], 1)
+        self.assertEqual(
+            self.one('SELECT wake_count FROM agents WHERE name = ?', self.x.name)[0], 1)
 
     def test_a_sandboxed_sender_gets_a_command_or_a_helper(self):
         y = self.chat('acme-2', ACME_SANDBOX='1').join()
@@ -210,7 +211,8 @@ mail.pump(db, %r, 1)
 ''' % (self.tool, self.project, self.project)
         db = self.db()
         for turn in range(5):
-            db.execute("INSERT INTO messages (sender, kind, body, created) VALUES (1, 'ask', 'x', 0)")
+            db.execute("INSERT INTO messages (sender, kind, body, created)"
+                       " VALUES (1, 'ask', 'x', 0)")
             db.execute("INSERT INTO letters (message, recipient, state)"
                        " SELECT max(id), 2, 'stored' FROM messages")
             running = [subprocess.Popen([sys.executable, '-c', code], stdin=subprocess.PIPE,

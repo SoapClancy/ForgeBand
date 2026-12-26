@@ -26,6 +26,7 @@ def can_wake(): return os.path.isdir(FILES) and not os.environ.get('ACME_SANDBOX
 def wake_command(session, text): return ['acme', 'poke', session, text]
 def wake(session, text):
     if os.path.exists(os.path.join(FILES, 'refuse')): return False, 'archived'
+    if os.path.exists(os.path.join(FILES, 'hang')): __import__('time').sleep(8)
     with open(os.path.join(FILES, 'woken'), 'a') as f: f.write(session + ' ' + text + '\\n')
     return True, 'ok'
 def life(session):

@@ -176,6 +176,12 @@ class Told(Mail):
         self.later(201)
         self.assertIn('额度恢复了', ends(p))
 
+    def test_a_reading_is_shown_and_none_is_called_unknown(self):
+        self.quota((300, 85, self.t + 3600), (10080, 40, self.t + DAY))
+        seen = self.a.run('who').splitlines()
+        self.assertTrue(any(self.x.name in s and '已用 85%' in s for s in seen), seen)
+        self.assertTrue(any(self.a.name in s and '额度未知' in s for s in seen), seen)
+
     def test_continuing_wakes_only_who_was_busy(self):
         self.a.run('pause', '--all')
         self.a.run('resume', '--all')

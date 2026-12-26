@@ -161,7 +161,7 @@ class Work(Case):
             '还有没提交', '还没提交'))
 
     def test_parts_first(self):
-        whole = self.task()
+        whole = self.task('--risk', '低')
         out = self.a.run('task', 'add', '一半', '--parent', whole, '--risk', '低')
         part = int(out.split('任务 ', 1)[1].split(' ', 1)[0])
         self.assertIn('没关闭的子任务', self.a.run('task', 'close', whole, '完', code=2))
@@ -218,8 +218,8 @@ class Race(Case):
         db = self.db()
         db.execute('BEGIN')
         for n in range(2000):
-            db.execute("INSERT INTO tasks (title, risk, state, created) VALUES (?, 'low', 'open', 0)",
-                       (str(n),))
+            db.execute("INSERT INTO tasks (title, risk, state, created)"
+                       " VALUES (?, 'low', 'open', 0)", (str(n),))
         for n in range(16):
             db.execute('INSERT INTO agents (id, name, provider, adapter, joined, seen)'
                        " VALUES (?, ?, 'x', 'generic', 0, 0)", (100 + n, 'x-%d-y' % n))
@@ -244,8 +244,8 @@ while True:
         everything = [x for part in got for x in part]
         self.assertEqual(len(everything), 2000)
         self.assertEqual(len(set(everything)), 2000)
-        self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE state = 'doing'").fetchone()[0],
-                         2000)
+        doing = "SELECT count(*) FROM tasks WHERE state = 'doing'"
+        self.assertEqual(db.execute(doing).fetchone()[0], 2000)
         db.close()
 
 

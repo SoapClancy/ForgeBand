@@ -3,9 +3,8 @@
 Readings come from vendors' own files and from `band usage`. They belong to an account, not to
 a chat, and each window counts on its own: the newest reading of a window is the one that holds.
 """
-import calendar
+import datetime
 import re
-import time
 
 from . import base, people
 from .base import Stop, now, one, rows, tx
@@ -128,16 +127,13 @@ def moment(text):
     """Epoch seconds, HH:MM (the next one), or ISO time, in UTC when it ends in Z."""
     if text in ('未知', '?'):
         return None
-    if re.match(r'\d{9,}(\.\d+)?$', text):
+    if re.match(r'\d{9,}$', text):
         return float(text)
-    m = re.match(r'(\d\d?):(\d\d)$', text)
-    if m:
-        t = list(time.localtime(now()))
-        t[3:6] = int(m.group(1)), int(m.group(2)), 0
-        found = time.mktime(tuple(t[:8]) + (-1,))
-        return found if found > now() else found + 86400
-    m = re.match(r'(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z?)$', text)
-    if not m:
+    today = datetime.datetime.fromtimestamp(now())
+    try:
+        if re.match(r'\d\d?:\d\d$', text):
+            at = datetime.datetime.combine(today, datetime.time(*map(int, text.split(':'))))
+            return (at if at > today else at + datetime.timedelta(1)).timestamp()
+        return datetime.datetime.fromisoformat(text.replace('Z', '+00:00')).timestamp()
+    except ValueError:
         raise Stop('看不懂恢复时间「%s」' % text)
-    t = time.strptime(m.group(1) + ' ' + m.group(2), '%Y-%m-%d %H:%M')
-    return calendar.timegm(t) if m.group(3) else time.mktime(t)

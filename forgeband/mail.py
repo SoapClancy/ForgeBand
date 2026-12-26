@@ -24,6 +24,11 @@ def post(db, sender, to, kind, body, task=None, candidate=None, job=None, reply_
     to = sorted(set(to))
     if not to:
         raise Stop('没有收件人')
+    for r in to if kind != 'info' else ():      # the tries that failed were for older letters
+        db.execute('UPDATE agents SET wake_count = 0, wake_sent = NULL, wake_error = NULL WHERE'
+                   " id = ? AND (wake_sent <= ? OR NOT EXISTS (SELECT 1 FROM letters WHERE"
+                   " recipient = agents.id AND state IN ('stored', 'notified', 'read')))",
+                   (r, now() - AGAIN))
     cur = db.execute(
         'INSERT INTO messages (sender, kind, job, body, task, candidate, reply_to, created)'
         ' VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -55,13 +60,13 @@ def handle(db, me_id, ids):
                    " WHERE message = ? AND recipient = ? AND state = 'read'", (now(), i, me_id))
 
 
-def finish_jobs(db, me_id, task, jobs):
+def finish_jobs(db, me_id, task, *jobs):
     """The work itself was just recorded, so the letters that asked for it are done too."""
-    marks = ','.join('?' * len(jobs))
-    db.execute("UPDATE letters SET state = 'handled', handled = ? WHERE recipient = ?"
-               " AND state IN ('stored', 'notified', 'read') AND message IN"
-               " (SELECT id FROM messages WHERE task = ? AND job IN (%s))" % marks,
-               (now(), me_id, task) + tuple(jobs))
+    for job in jobs:
+        db.execute("UPDATE letters SET state = 'handled', handled = ? WHERE recipient = ?"
+                   " AND state IN ('stored', 'notified', 'read')"
+                   ' AND message IN (SELECT id FROM messages WHERE task = ? AND job = ?)',
+                   (now(), me_id, task, job))
 
 
 def drop_jobs(db, task, only=None):
@@ -69,6 +74,22 @@ def drop_jobs(db, task, only=None):
     db.execute("UPDATE letters SET state = 'dropped' WHERE state IN ('stored', 'notified', 'read')"
                ' AND message IN (SELECT id FROM messages WHERE task = ? AND job IS NOT NULL)'
                ' AND (? IS NULL OR recipient = ?)', (task, only, only))
+
+
+def farewell(db, agent, why):
+    """It leaves: whoever waits for an answer from it must hear that none will come."""
+    asked = {}
+    for m in rows(db, 'SELECT m.* FROM letters l JOIN messages m ON m.id = l.message WHERE'
+                      " l.recipient = ? AND l.state IN ('stored', 'notified', 'read') AND"
+                      " m.kind = 'ask' AND m.sender IS NOT NULL AND m.sender != l.recipient",
+                  agent['id']):
+        what = '任务 %d 没审，再请一个：band deliver %d --commit 同一个提交 --to 名字' % (
+            m['task'], m['task']) if m['job'] == 'review' else '信 %d 没做完' % m['id']
+        asked.setdefault(people.heir(db, m['sender']), []).append(what)
+    team = [a['id'] for a in people.team(db)]
+    for i, what in asked.items():
+        if i in team:
+            post(db, agent['id'], [i], 'ask', '我交班了：%s。%s' % (why, '；'.join(what)))
 
 
 # ---- reading
@@ -110,6 +131,18 @@ def stalled(db, agent):
     return left
 
 
+def gone(db, agent):
+    """May others take its work? Being idle is not enough while it can still be asked."""
+    if agent['left_at']:
+        return True
+    if people.idle(db, agent) < people.GONE or people.expected(agent) or paused(db, agent):
+        return False
+    return not reachable(db, agent) or bool(quota.until(db, agent)) or bool(one(
+        db, 'SELECT 1 FROM letters l JOIN messages m ON m.id = l.message WHERE l.recipient = ?'
+            " AND l.state IN ('stored', 'notified', 'read') AND m.kind IN ('ask', 'user') AND"
+            ' m.created <= ?', agent['id'], now() - people.GONE))
+
+
 def cut_off(db, agent):
     """Its quota ran out in the middle of a task and is back, but the chat is not."""
     back = quota.back(db, agent)
@@ -144,6 +177,7 @@ def resume(db, ids=None, by=None):
                        " FROM letters WHERE recipient = ? AND state = 'read'", i, i)
         if busy and i != by and not base.get(db, 'paused'):
             post(db, None, [i], 'ask', '用户点了「继续」：接着做手上的事。')
+    base.put(db, 'awake', str(now()))      # nobody was late while everything stood still
     base.note(db, None, '继续')
 
 
@@ -162,14 +196,15 @@ def due(db, agent):
     """Is there a reason to wake this agent now, and is it time?"""
     if agent['wake_count'] >= TRIES or paused(db, agent):
         return False
-    if agent['wake_claim'] and now() - agent['wake_claim'] < CLAIM or quota.until(db, agent):
+    if agent['wake_claim'] and 0 <= now() - agent['wake_claim'] < CLAIM \
+            or quota.until(db, agent):
         return False
     if unread(db, agent['id']):
         if not agent['wake_sent']:
             return True
         waited = now() - max(agent['wake_sent'], float(base.get(db, 'awake') or 0))
         return waited >= AGAIN and people.idle(db, agent) >= people.IDLE
-    if agent['wake_sent'] and now() - agent['wake_sent'] < AGAIN:
+    if agent['wake_sent'] and 0 <= now() - agent['wake_sent'] < AGAIN:
         return False
     return bool(stalled(db, agent)) or cut_off(db, agent)
 
@@ -275,9 +310,9 @@ def alive(pid):
 def reason_to_stop(db, agent):
     """Why `watch` should end now, or None. Marks the letters as announced."""
     if agent['successor']:
-        return '你已经由 %s 接替，不用再听了。' % people.name_of(db, agent['successor'])
+        return '你已经由 %s 接替，什么都不用做。' % people.name_of(db, agent['successor'])
     if agent['left_at']:
-        return '你已经交班，监听结束。'
+        return '你已经交班，监听结束，什么都不用做。'
     if paused(db, agent) or not (
             unread(db, agent['id']) or stalled(db, agent) or cut_off(db, agent)):
         return None
@@ -297,45 +332,58 @@ def reason_to_stop(db, agent):
 
 
 def watch(root, agent_id, pid_hint=None, tick=5, say=print):
+    """Returns True if the chat now has something to do and must listen again."""
     run = os.path.join(root, base.BOX, 'run')
     os.makedirs(run, exist_ok=True)
-    lock = open(os.path.join(run, '%d.lock' % agent_id), 'w')
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        say('已经在听，不用再开。')
-        return
-    chain = [pid_hint] if pid_hint else hosts(os.getpid())
+    lock = open(os.path.join(run, '%d.lock' % agent_id), 'a+')
+    chain, tries = [pid_hint] if pid_hint else hosts(os.getpid()), 0
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:      # the listener of an app that just quit needs a moment to notice
+            lock.seek(0)
+            tries += 1
+            if lock.read() == str(chain) or tries > 14:
+                say('已经在听，什么都不用做，也不要再开。')
+                return False
+            time.sleep(0.5)
+    lock.truncate(0)
+    lock.write(str(chain))
+    lock.flush()
     db, trouble = base.open_box(root), 0
     can, last, beat = ' '.join(people.hands()), now(), 0
     try:
         while True:
             try:
                 t = now()
-                if t - last > 120:      # the computer slept: nobody is late
+                if not all(alive(p) for p in chain):
+                    return False
+                if abs(t - last) > 120:      # the computer slept: nobody is late
                     base.put(db, 'awake', str(t))
                 last = t
                 agent = one(db, 'SELECT * FROM agents WHERE id = ?', agent_id)
                 if t - beat >= 15 or t < beat:
-                    if not all(alive(p) for p in chain):
-                        return
+                    fresh = base.open_box(root)      # it may have been restored from a copy
+                    db.close()
+                    db = fresh
                     db.execute('INSERT OR REPLACE INTO listeners VALUES (?, ?, ?, ?, ?)',
                                (agent_id, os.getpid(), t, can, base.VERSION))
                     beat = t
-                    if not base.get(db, 'registered') and base.register(root):
-                        base.put(db, 'registered', '1')
                     quota.refresh(db)
                     pump(db, root, agent_id)
+                    if not base.get(db, 'registered') and base.register(root):
+                        base.put(db, 'registered', '1')
                 why = reason_to_stop(db, agent)
                 if why:
                     say(why)
-                    return
+                    return not (agent['successor'] or agent['left_at'])
                 trouble = 0
-            except sqlite3.Error as e:
+            except (sqlite3.Error, Stop) as e:
                 trouble += 1
                 if trouble >= 5:
-                    say('监听读不了数据库：%s' % e)
-                    return
+                    say('监听读不了数据库：%s。请告诉用户。' % e)
+                    return False
             sys.stdout.flush()
             time.sleep(tick)
     finally:

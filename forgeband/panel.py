@@ -8,8 +8,8 @@ import sqlite3
 import threading
 import time
 
-from . import base, mail, people, quota, view
-from .base import Stop, now, rows, tx
+from . import base, mail, people, quota, view, work
+from .base import Stop, ago, now, rows, tx
 
 PORT = 4717
 KEY = secrets.token_urlsafe(24)
@@ -44,6 +44,88 @@ def projects():
     return [r for r in found if os.path.isfile(os.path.join(r, base.BOX, 'band.db'))]
 
 
+def mood(db, v):
+    """One word for the colour, a few for the person: what is this chat doing right now?"""
+    if v['paused']:
+        since = max(float(p) for p in (v['agent']['paused'], base.get(db, 'paused')) if p)
+        told = v['agent']['seen'] > since or v['quiet'] >= 120
+        return ('off', '已停下') if told else ('wait', '还没停，要等它做完这一步')
+    if v['held']:
+        return 'wait', '额度用完，预计 %s 回来' % base.clock(v['held'])
+    if v['waiting']:
+        return 'wait', '在等：' + view.short(v['waiting'], 40)
+    if v['stuck']:
+        return 'bad', '手上有事，但 %s没动过' % ago(v['quiet'])
+    if v['doing'] or v['quiet'] < 120:
+        return 'busy', '在干活'
+    return ('idle', '空闲，叫得醒') if v['reach'] else ('off', '空闲，收不到信')
+
+
+STEPS = """
+SELECT closed AS at, owner AS who, title, CASE state WHEN 'closed' THEN '做完了' ELSE '不做了' END
+  AS what, summary AS more FROM tasks WHERE closed IS NOT NULL
+UNION ALL SELECT c.created, c.author, t.title, '交付审查', c.note FROM candidates c
+  JOIN tasks t ON t.id = c.task WHERE t.risk != 'low'
+UNION ALL SELECT r.created, r.reviewer, t.title, CASE r.verdict WHEN 'ok' THEN '审查通过'
+  ELSE '要求修改' END, r.body FROM reviews r JOIN candidates c ON c.id = r.candidate
+  JOIN tasks t ON t.id = c.task ORDER BY at DESC LIMIT 12"""
+
+
+def snapshot(db, root):
+    """Everything the dashboard shows of one project, as plain data in plain words."""
+    team = [view.agent_view(db, a) for a in people.team(db)]
+    agents = []
+    for v in team:
+        a = v['agent']
+        colour, words = mood(db, v)
+        agents.append({
+            'name': a['name'], 'provider': a['provider'], 'roles': v['roles'], 'mood': colour,
+            'words': words, 'quiet': None if a['left_at'] else round(v['quiet']),
+            'reach': v['reach'], 'proven': bool(a['wake_ok']), 'unread': v['unread'],
+            'woken': a['wake_count'], 'about': seen(a), 'account': quota.account(a),
+            'quota': [dict(r) for r in v['quota']],
+            'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
+                      for t in v['doing']]})
+    tasks = []
+    for t in rows(db, view.TASKS):
+        left = work.missing(db, t) if t['state'] == 'delivered' else []
+        tasks.append({'title': t['title'], 'owner': t['owner'] and people.name_of(db, t['owner']),
+                      'state': t['state'], 'part': bool(t['parent']), 'waits': work.asked(db, t),
+                      'ready': t['state'] == 'delivered' and not left,
+                      'fix': any('修改' in x for x in left)})
+    disputes = [{'title': i['title'], 'says': [
+        {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
+            db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
+        for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
+    count = {k: n for k, n in rows(
+        db, "SELECT kind, count(*) FROM items WHERE state != 'closed' GROUP BY kind")}
+    return {'name': os.path.basename(root), 'path': root, 'paused': bool(base.get(db, 'paused')),
+            'needs': view.needs_user(db, team), 'agents': agents, 'tasks': tasks, 'sent': sent(db),
+            'disputes': disputes, 'open': {work.label(work.KIND, k): n for k, n in count.items()
+                                           if k != 'decision'},
+            'agreed': [i['title'] for i in rows(
+                db, "SELECT title FROM items WHERE state != 'closed' AND kind = 'decision'"
+                    ' ORDER BY id DESC LIMIT 5')],
+            'steps': [{'at': s['at'], 'who': people.name_of(db, s['who']), 'title': s['title'],
+                       'what': s['what'], 'more': view.short(s['more'], 200)}
+                      for s in rows(db, STEPS)]}
+
+
+def sent(db):
+    """What the user last wrote here, and how far it got with each recipient."""
+    out = []
+    for m in rows(db, "SELECT * FROM messages WHERE kind = 'user' ORDER BY id DESC LIMIT 3"):
+        to = []
+        for r in rows(db, 'SELECT a.*, l.state FROM letters l JOIN agents a ON a.id = l.recipient'
+                          ' WHERE l.message = ? ORDER BY a.id', m['id']):
+            wait = quota.until(db, r)
+            to.append({'name': r['name'], 'state': {
+                'read': '看到了', 'handled': '做完了', 'dropped': '不用了'}.get(
+                    r['state'], '等额度，预计 %s' % base.clock(wait) if wait else '还没看')})
+        out.append({'at': m['created'], 'body': m['body'], 'to': to})
+    return out
+
+
 def data():
     out = []
     for root in projects():
@@ -53,7 +135,7 @@ def data():
             out.append({'name': os.path.basename(root), 'path': root, 'broken': str(e)})
             continue
         try:
-            out.append(view.snapshot(db, root, seen))
+            out.append(snapshot(db, root))
         except Exception as e:      # one unreadable project must not hide the others
             out.append({'name': os.path.basename(root), 'path': root,
                         'broken': '读不出来：%s %s' % (type(e).__name__, e)})

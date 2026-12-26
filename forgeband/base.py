@@ -1,7 +1,10 @@
 """Clock, places and the database. Nothing here knows any AI vendor."""
 import contextlib
+import ctypes
 import os
+import shlex
 import sqlite3
+import struct
 import time
 import uuid
 
@@ -21,6 +24,19 @@ def now():
         with open(fake) as f:
             return float(f.read())
     return time.time()
+
+
+def woke():
+    """When this computer last woke from sleep, or 0 where that is unknown."""
+    if os.environ.get('BAND_CLOCK'):
+        return 0
+    try:
+        out, size = ctypes.create_string_buffer(16), ctypes.c_size_t(16)
+        failed = ctypes.CDLL(None).sysctlbyname(
+            b'kern.waketime', out, ctypes.byref(size), None, 0)
+        return 0 if failed else struct.unpack('ll', out.raw)[0]
+    except (AttributeError, OSError):
+        return 0
 
 
 def clock(t):
@@ -66,7 +82,8 @@ def parents(path):
 
 
 def git_root(start):
-    """Main checkout of the repository around `start`, also from a linked worktree."""
+    """Main checkout around `start`, also from a linked worktree or from inside a submodule."""
+    inner = None
     for d in parents(start):
         dot = os.path.join(d, '.git')
         if os.path.isdir(dot):
@@ -76,10 +93,9 @@ def git_root(start):
             common = read(os.path.join(link, 'commondir'))
             if common:
                 main = os.path.normpath(os.path.join(link, common))
-                if os.path.basename(main) == '.git':
-                    return os.path.dirname(main)
-            return d
-    return None
+                return os.path.dirname(main) if os.path.basename(main) == '.git' else main
+            inner = inner or d
+    return inner
 
 
 def find_root(start):
@@ -104,7 +120,7 @@ def check_new_place(root, is_git, here):
     below = [n for n in names if os.path.isfile(os.path.join(root, n, BOX, 'band.db'))]
     if below and not here:
         raise Stop('子文件夹里已经有团队：%s\n加入它：band -C %s join\n确实要另建一个：band join --here'
-                   % ('、'.join(below), os.path.join(root, below[0])))
+                   % ('、'.join(below), shlex.quote(os.path.join(root, below[0]))))
 
 
 # ---- the database
@@ -134,7 +150,7 @@ CREATE TABLE tasks (
 CREATE INDEX tasks_by_state ON tasks(state, id);
 CREATE INDEX tasks_by_parent ON tasks(parent);
 CREATE TABLE authors (
-  task INTEGER REFERENCES tasks(id), agent INTEGER REFERENCES agents(id),
+  task INTEGER REFERENCES tasks(id), agent INTEGER REFERENCES agents(id), at REAL NOT NULL,
   PRIMARY KEY (task, agent));
 CREATE TABLE candidates (
   id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER NOT NULL REFERENCES tasks(id),
@@ -156,8 +172,9 @@ CREATE TABLE items (
   bounced INTEGER NOT NULL DEFAULT 0, disputed INTEGER NOT NULL DEFAULT 0,
   created REAL NOT NULL, closed REAL, replaced_by INTEGER REFERENCES items(id));
 CREATE TABLE says (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL REFERENCES items(id),
-  agent INTEGER REFERENCES agents(id), body TEXT NOT NULL, created REAL NOT NULL);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER REFERENCES items(id),
+  task INTEGER REFERENCES tasks(id), agent INTEGER REFERENCES agents(id),
+  body TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, sender INTEGER REFERENCES agents(id),
   kind TEXT NOT NULL CHECK (kind IN ('ask', 'user', 'info', 'test')),
@@ -231,8 +248,12 @@ def note(db, agent, text):
 
 
 def broken(root, why):
-    return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。备份在 %s，请告诉用户，由用户决定恢复哪一份。'
-                % (why, os.path.join(root, BOX, 'band.db'), os.path.join(root, BOX, 'backup')))
+    folder = os.path.join(root, BOX, 'backup')
+    saved = os.path.isdir(folder) and os.listdir(folder)
+    return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。%s'
+                % (why, os.path.join(root, BOX, 'band.db'),
+                   '备份在 %s，请告诉用户，由用户决定恢复哪一份。' % folder if saved
+                   else '没有备份。请告诉用户，由用户决定怎么办。'))
 
 
 def raw(path):
@@ -249,6 +270,15 @@ def denied(e):
         or 'not permitted' in text or 'authorization denied' in text
 
 
+def private(folder):
+    """A folder of ours, kept out of Git by a file of its own."""
+    os.makedirs(folder, exist_ok=True)
+    ignore = os.path.join(folder, '.gitignore')
+    if not os.path.isfile(ignore):
+        with open(ignore, 'w') as f:
+            f.write('*\n')
+
+
 def open_box(root, create=False):
     """Open the project's database. Exactly one caller creates it; nobody replaces a lost one."""
     box = os.path.join(root, BOX)
@@ -260,11 +290,7 @@ def open_box(root, create=False):
         raise Stop('%s 里还没有团队，先运行 band join' % root)
     try:
         if create:
-            os.makedirs(box, exist_ok=True)
-            ignore = os.path.join(box, '.gitignore')
-            if not os.path.isfile(ignore):
-                with open(ignore, 'w') as f:
-                    f.write('*\n')
+            private(box)
         db = raw(path)
         found = one(db, 'PRAGMA user_version')[0]
         if not found and create:
@@ -308,11 +334,7 @@ def split(script):
 def machine():
     """Machine-wide database, or None where this process may not write it (a sandbox)."""
     try:
-        os.makedirs(local(), exist_ok=True)
-        ignore = os.path.join(local(), '.gitignore')
-        if not os.path.isfile(ignore):
-            with open(ignore, 'w') as f:
-                f.write('*\n')
+        private(local())
         db = raw(os.path.join(local(), 'machine.db'))
         with tx(db):
             for table in ('projects (root TEXT PRIMARY KEY, added REAL)',
@@ -321,7 +343,7 @@ def machine():
                           'probes (account TEXT PRIMARY KEY, who TEXT, at REAL)'):
                 db.execute('CREATE TABLE IF NOT EXISTS ' + table)
         return db
-    except (OSError, sqlite3.OperationalError):
+    except (OSError, sqlite3.Error):
         return None
 
 

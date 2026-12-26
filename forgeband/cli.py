@@ -14,16 +14,23 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 def rules_text(db, agent, as_name, root):
     text = base.read(os.path.join(HERE, 'rules.md'))
     notes = people.adapter(agent).NOTES.format(band=mail.command(root, as_name))
-    return '规则 %s（命令都写成 %s …）\n%s\n\n你这家的特点\n%s' % (
-        base.VERSION, mail.command(root, as_name), text, notes)
+    return with_tmp(root, '规则 %s（命令都写成 %s …）\n%s\n\n你这家的特点\n%s' % (
+        base.VERSION, mail.command(root, as_name), text, notes))
 
 
-def cards(db, agent):
-    return '\n\n'.join(people.role_cards()[r][1] for r in people.roles_of(db, agent['id'])
-                       if r in people.role_cards())
+def with_tmp(root, text):
+    """In a worktree a relative path would create a second, unprotected folder."""
+    return text.replace('.forgeband/tmp', os.path.join(root, base.BOX, 'tmp'))
+
+
+def cards(db, agent, root):
+    return with_tmp(root, '\n\n'.join(people.role_cards()[r][1] for r in people.roles_of(
+        db, agent['id']) if r in people.role_cards()))
 
 
 def status(db, agent, as_name):
+    if agent['left_at'] or agent['successor']:
+        return '你是 %s，已经交班，什么都不用做。' % agent['name']
     ok = mail.reachable(db, agent)
     tail = '规则 %s，看不到全文就运行 band rules' % base.VERSION
     if agent['rules'] != base.VERSION:
@@ -50,6 +57,8 @@ def told(db, root, ids):
         wait = quota.until(db, a)
         if wait:
             out.append('%s 额度用完了，预计 %s 再叫它，先做别的。' % (a['name'], base.clock(wait)))
+        elif a['wake_count'] >= mail.TRIES:
+            out.append('叫了 %s %d 次没反应，要用户点一下它。先做别的。' % (a['name'], a['wake_count']))
         elif a['wake_error']:
             out.append('没叫醒 %s：%s' % (a['name'], a['wake_error']))
         elif not mail.reachable(db, a) and mail.unread(db, i) and not a['wake_sent']:
@@ -65,6 +74,8 @@ def told(db, root, ids):
 def c_join(db, c):
     if c.a.role:
         c.a.role = [people.role_key(r) for r in c.a.role]
+    if c.a.takeover:
+        people.replaceable(db, c.a.takeover)      # refuse before anyone new is created
     i, c.as_name, first = people.join(db, new=c.a.new, as_name=c.as_name, cwd=os.getcwd())
     c.me = one(db, 'SELECT * FROM agents WHERE id = ?', i)
     print('你是 %s，%s 家的。' % (c.me['name'], c.me['provider']))
@@ -74,7 +85,8 @@ def c_join(db, c):
     elif not c.as_name:
         print('不对的话（比如你其实是别家的模型）：band join --new 你是哪家')
     if c.a.takeover:
-        print('已接替 %s，它的任务、角色和没处理的信都归你。' % people.take_over(db, c.me, c.a.takeover))
+        old, words = people.take_over(db, c.me, c.a.takeover)
+        print('已接替 %s，它的任务、角色和没处理的信都归你。%s' % (old, '\n它说：' + words if words else ''))
     with tx(db):
         for r in c.a.role or []:
             db.execute('INSERT OR IGNORE INTO roles VALUES (?, ?)', (i, r))
@@ -83,10 +95,13 @@ def c_join(db, c):
             mail.post(db, None, [i], 'test', None)
     if not base.get(db, 'registered') and base.register(c.root):
         base.put(db, 'registered', '1')
+    if not c.is_git:
+        print('这里不是 Git 项目：一般和高风险的任务要审查一个提交，先问用户要不要 git init。')
     if not people.roles_of(db, i):
         print('你还没有角色：band role %s（可以几个）'
               % '/'.join(t for t, _ in people.role_cards().values()))
-    for part in (rules_text(db, c.me, c.as_name, c.root), cards(db, c.me), view.page(db, c.root)):
+    for part in (rules_text(db, c.me, c.as_name, c.root), cards(db, c.me, c.root),
+                 view.page(db, c.root, c.me)):
         if part:
             print('\n' + part)
     print()
@@ -94,7 +109,12 @@ def c_join(db, c):
 
 def c_leave(db, c):
     with tx(db):
-        db.execute('UPDATE agents SET left_at = ? WHERE id = ?', (now(), c.me['id']))
+        for t in rows(db, "SELECT id, workdir FROM tasks WHERE owner = ? AND state IN"
+                          " ('doing', 'delivered')", c.me['id']):
+            work.tell(db, c.me, t['id'], '交班时说：%s（工作目录 %s）' % (c.a.why, t['workdir']))
+        mail.farewell(db, c.me, c.a.why)
+        db.execute('UPDATE agents SET left_at = ?, waiting = NULL, waiting_until = NULL'
+                   ' WHERE id = ?', (now(), c.me['id']))
         base.note(db, c.me['id'], '交班：%s' % c.a.why)
     print('已交班。你的任务别人可以直接接；新聊天接替你：band join --takeover %s' % c.me['name'])
 
@@ -106,7 +126,7 @@ def c_role(db, c):
                 'INSERT OR IGNORE INTO roles VALUES (?, ?)'
             db.execute(sql, (c.me['id'], r))
         base.note(db, c.me['id'], '%s角色：%s' % ('放下' if c.a.drop else '担任', '、'.join(c.a.roles)))
-    print(cards(db, c.me) or '你现在没有角色')
+    print(cards(db, c.me, c.root) or '你现在没有角色')
 
 
 def c_who(db, c):
@@ -116,18 +136,17 @@ def c_who(db, c):
 
 
 def c_state(db, c):
-    print(view.page(db, c.root))
+    print(view.page(db, c.root, c.me))
 
 
 def c_rules(db, c):
     db.execute('UPDATE agents SET rules = ? WHERE id = ?', (base.VERSION, c.me['id']))
     print(rules_text(db, c.me, c.as_name, c.root))
-    print('\n' + cards(db, c.me))
+    print('\n' + cards(db, c.me, c.root))
 
 
 def c_inbox(db, c):
     old, new = mail.inbox(db, c.me['id'])
-    db.execute('UPDATE agents SET waiting = NULL, waiting_until = NULL WHERE id = ?', (c.me['id'],))
     if old:
         print('你上次没做完的（先看看是不是其实已经做了，做了就 band done 编号）：')
         for m in old:
@@ -140,9 +159,13 @@ def c_inbox(db, c):
         print('没有信')
     mine = rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id'])
     if mine:
+        if people.expected(c.me):
+            print('你登记着在等「%s」，到 %s。等完了：band wait 完了 0' % (
+                c.me['waiting'], base.clock(c.me['waiting_until'])))
         print('你手上的：' + '；'.join('任务 %d %s' % (t['id'], view.short(t['title'])) for t in mine))
     if any(m['kind'] in ('ask', 'user') for m in list(old) + list(new)):
-        print('做完：band done 编号；要回话：band send --re 编号 "…"。审查和交付会自动算处理完。')
+        print('做完：band done 编号；对方等结果的，改用 band send --re 编号 "…" 回它。'
+              '审查和交付会自动算处理完。')
 
 
 def c_send(db, c):
@@ -159,7 +182,7 @@ def c_send(db, c):
             if not to and not m['sender']:
                 raise Stop('信 %s 是用户发的，回话写在你自己的聊天里，然后 band done %s'
                            % (c.a.re, c.a.re))
-            to = to or people.name_of(db, _heir(db, m['sender']))
+            to = to or people.name_of(db, people.heir(db, m['sender']))
         if not to:
             raise Stop('写明收件人：--to 名字、--to role:角色，或 --to all')
         ids = mail.recipients(db, c.me['id'], to)
@@ -171,14 +194,6 @@ def c_send(db, c):
     return [] if c.a.info else ids
 
 
-def _heir(db, i):
-    while True:
-        row = one(db, 'SELECT successor FROM agents WHERE id = ?', i)
-        if not row or not row[0]:
-            return i
-        i = row[0]
-
-
 def c_done(db, c):
     with tx(db):
         mail.handle(db, c.me['id'], c.a.ids)
@@ -188,15 +203,19 @@ def c_done(db, c):
 def c_wait(db, c):
     db.execute('UPDATE agents SET waiting = ?, waiting_until = ? WHERE id = ?',
                (c.a.what, now() + c.a.minutes * 60, c.me['id']))
-    print('记下了：在等「%s」，%d 分钟内不算你卡住。' % (c.a.what, c.a.minutes))
+    print('记下了：在等「%s」，%d 分钟内不算你卡住。' % (c.a.what, c.a.minutes) if c.a.minutes
+          else '好，不等了')
 
 
 def c_watch(db, c):
     if people.adapter(c.me).PUSH and c.me['session']:
         raise Stop('你不用开监听：处理完就结束这一轮，有信会叫醒你。')
     host = people.adapter(c.me).ask('client_pid', os.environ)
-    mail.watch(c.root, c.me['id'], host, tick=c.a.tick)
-    print('先运行 %s inbox，再重新在后台运行 band watch，然后干活。' % mail.command(c.root, c.as_name))
+    if mail.watch(c.root, c.me['id'], host, tick=c.a.tick):
+        print('先运行 %s inbox，再重新在后台运行 band watch，然后干活。'
+              % mail.command(c.root, c.as_name))
+    else:
+        c.me = None      # no status line: nothing on it asks for anything either
 
 
 def c_usage(db, c):
@@ -233,9 +252,15 @@ def c_task(db, c):
         print('\n'.join(view.task_line(db, t) for t in rows(db, sql)) or '没有任务')
     elif do == 'show':
         print(view.task_text(db, c.me, work.task(db, a.id)))
+    elif do == 'note':
+        with tx(db):
+            work.task(db, a.id)
+            work.tell(db, c.me, a.id, text_of(a.text))
+        print('记在任务 %d 上了' % a.id)
     elif do == 'add':
         i = work.add(db, c.me, a.title, text_of(a.body), a.risk, a.files, a.parent, a.role)
-        print('任务 %d 建好了。自己做：band task claim %d' % (i, i))
+        print('任务 %d 建好了，%s风险。自己做：band task claim %d' % (
+            i, work.label(work.RISK, work.task(db, i)['risk']), i))
     elif do in ('claim', 'next'):
         if quota.until(db, c.me):
             raise Stop('现在不接新任务。' + quota.advice(db, c.me))
@@ -259,10 +284,10 @@ def c_deliver(db, c):
         print('注意：工作目录里还有没提交的改动，不在这个版本里。')
     t = work.task(db, c.a.id)
     need = work.NEEDED[t['risk']]
-    if not need:
-        print('低风险，你自查过就可以收尾：band task close %d "小结"' % c.a.id)
-    elif asked:
+    if asked:
         print('请了 %s 审。先做别的，有结果会叫你。' % '、'.join(x['name'] for x in asked))
+    elif not need:
+        print('低风险，你自查过就可以收尾：band task close %d "小结"' % c.a.id)
     if need and len(asked) < need and work.missing(db, t):
         print('审查的人不够，记成欠审查了。先做别的，来了新人再请：band deliver %d --commit 同一个提交'
               ' --to 名字' % c.a.id)
@@ -277,6 +302,8 @@ def c_review(db, c):
                        a.close or (), a.angle)
     print('记下了。' + ('还差：%s' % '；'.join(left) if left else '任务 %d 可以收尾了。' % a.id))
     owner = work.task(db, a.id)['owner']
+    if not left and one(db, 'SELECT left_at FROM agents WHERE id = ?', owner)[0]:
+        print('负责人已经交班：你可以 band task claim %d，再收尾。' % a.id)
     if work.task(db, a.id)['risk'] == 'high':
         print(view.task_text(db, c.me, work.task(db, a.id)))
     return [owner]
@@ -286,10 +313,12 @@ def c_item(db, c):
     a, do = c.a, c.a.do
     if do == 'list':
         sql = 'SELECT * FROM items ORDER BY id' if a.all else view.ITEMS
-        print('\n'.join(view.item_line(i) for i in rows(db, sql)) or '没有条目')
+        print('\n'.join(view.items(db, c.me, sql)) or '没有条目')
         return
     if do == 'show':
         i = one(db, 'SELECT * FROM items WHERE id = ?', a.id)
+        if i and view.secret(db, c.me, i):
+            raise Stop(view.SECRET)
         print(view.item_line(i) + '\n' + i['title'] + '\n' + (i['body'] or '') if i else '没有这条')
         for s in rows(db, 'SELECT * FROM says WHERE item = ? ORDER BY id', a.id):
             print('%s：%s' % (people.name_of(db, s['agent']), s['body']))
@@ -305,10 +334,13 @@ def c_item(db, c):
             print('第二次退回了。双方都没有新证据的话，各写一句：band item dispute %d "…"' % a.id)
     elif do == 'dispute':
         work.dispute(db, c.me, a.id, a.text)
-        print('#%d 标成有分歧。能撤回的由任务负责人定，不能撤回的交给用户。' % a.id)
+        print('#%d 标成有分歧。双方都写过以后，能撤回的由任务负责人定：band item decide %d "理由"；'
+              '高风险的由用户定。' % (a.id, a.id))
+    elif do == 'decide':
+        work.decide(db, c.me, a.id, a.text)
+        print('#%d 定了，也告诉提出的人了' % a.id)
     elif do == 'close':
-        with tx(db):
-            work.close_item(db, c.me, a.id, a.text, a.user)
+        work.close_item(db, c.me, a.id, a.text, a.user)
         print('#%d 关闭了' % a.id)
     elif do == 'replace':
         print('#%d 由 #%d 替代' % (a.id, work.replace_item(db, c.me, a.id, a.text)))
@@ -360,6 +392,7 @@ def parser():
     cmd('show', '看一个', ('id', num), under=t)
     cmd('add', '新建', ('title', {}), ('--body', text), ('--risk', {'default': '一般'}),
         ('--files', {'nargs': '+'}), ('--parent', num), ('--role', {}), under=t)
+    cmd('note', '写进任务：计划、做到哪、东西在哪', ('id', num), ('text', text), under=t)
     cmd('claim', '认领', ('id', num), ('--dir', {}), under=t)
     cmd('next', '认领下一个', ('--dir', {}), under=t)
     cmd('release', '交出去', ('id', num), ('why', {}), ('--wrote-nothing', flag), under=t)
@@ -372,6 +405,7 @@ def parser():
     cmd('add', '记一条', ('kind', {}), ('title', {}), ('--body', text), ('--task', num),
         ('--user', dict(flag, help='用户亲口定的')), under=i)
     for name, about in (('fixed', '修好了'), ('bounce', '没修好'), ('dispute', '谈不拢，写一句'),
+                        ('decide', '双方写过以后，负责人定'),
                         ('replace', '换个写法')):
         cmd(name, about, ('id', num), ('text', {}), under=i)
     cmd('close', '关闭', ('id', num), ('text', {}), ('--user', flag), under=i)
@@ -403,11 +437,12 @@ def main(argv):
         from . import panel
         panel.serve()
         return 0
+    c.is_git = True
     verb = (c.a.cmd, c.a.do) if hasattr(c.a, 'do') else c.a.cmd
     try:
-        c.root, exists, is_git = base.find_root(folder or os.getcwd())
+        c.root, exists, c.is_git = base.find_root(folder or os.getcwd())
         if not exists and c.a.cmd == 'join':
-            base.check_new_place(c.root, is_git, c.a.here)
+            base.check_new_place(c.root, c.is_git, c.a.here)
         db = base.open_box(c.root, create=c.a.cmd == 'join')
         if verb in READING:
             try:
@@ -420,6 +455,7 @@ def main(argv):
             db.execute('UPDATE agents SET seen = ? WHERE id = ?', (now(), c.me['id']))
             quota.refresh(db)
         wrote = globals()['c_' + c.a.cmd](db, c) or []
+        sys.stdout.flush()      # waking others may hang; what was done must be on the screen
         if c.me:
             mail.pump(db, c.root, c.me['id'])
             for line in told(db, c.root, wrote):
@@ -430,7 +466,7 @@ def main(argv):
     except sqlite3.IntegrityError as e:
         print('没有写进去：%s' % e)
         code = 2
-    except (sqlite3.OperationalError, OSError) as e:
+    except (sqlite3.DatabaseError, OSError) as e:
         print('写不了：%s\n（这个聊天可能没有 %s 的写权限）' % (e, c.root) if base.denied(e)
               else '出错了：%s' % e)
         code = 2

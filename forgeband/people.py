@@ -8,7 +8,7 @@ import re
 
 from . import base
 from .adapters import generic
-from .base import Stop, now, one, rows, tx
+from .base import Stop, note, now, one, rows, tx
 
 IDLE = 600       # nothing moved for this long: the turn has probably died
 GONE = 3600      # nothing for this long: work around this agent
@@ -114,6 +114,8 @@ def must(db, as_name=None, env=os.environ, writing=True):
     if row['successor'] and writing:
         raise Stop('你（%s）已经由 %s 接替，这里不再收你的改动。没交接完的话告诉它，然后停下。'
                    % (row['name'], name_of(db, row['successor'])))
+    if row['left_at'] and writing:      # not silently back: its last listener ends in one more turn
+        raise Stop('你（%s）已经交班，什么都不用做。用户要你接着干，就先运行 band join 回来。' % row['name'])
     db.execute('UPDATE agents SET seen = ? WHERE id = ?', (now(), row['id']))
     return row
 
@@ -140,17 +142,20 @@ def find(db, text, left=False):
         return near[0]
     old = one(db, 'SELECT * FROM agents WHERE name = ?', text)
     if old and old['successor']:
-        raise Stop('%s 已经由 %s 接替' % (text, name_of(db, old['successor'])))
+        raise Stop('%s 已经由 %s 接替' % (text, name_of(db, heir(db, old['id']))))
+    if old:
+        raise Stop('%s 已经交班，收不到信。' % text)
     names = '、'.join(a['name'] for a in near or team(db))
     raise Stop(('「%s」不止一个：%s' if near else '没有叫「%s」的。现在有：%s') % (text, names))
 
 
-def stands_for(db, me_id, other):
-    """True if `other` is me, or a chat I took over from."""
-    while other and other != me_id:
-        row = one(db, 'SELECT successor FROM agents WHERE id = ?', other)
-        other = row[0] if row else None
-    return other == me_id
+def heir(db, i):
+    """Who speaks for this agent now: itself, or the last one in the chain that replaced it."""
+    while True:
+        row = one(db, 'SELECT successor FROM agents WHERE id = ?', i)
+        if not row or not row[0]:
+            return i
+        i = row[0]
 
 
 # ---- joining
@@ -158,6 +163,9 @@ def stands_for(db, me_id, other):
 def join(db, env=os.environ, new=None, as_name=None, cwd=None):
     """Returns (agent id, the --as name if one was handed out, first time here)."""
     if as_name:
+        row = must(db, as_name, writing=False)
+        db.execute('UPDATE agents SET left_at = NULL WHERE id = ? AND successor IS NULL',
+                   (row['id'],))
         return must(db, as_name)['id'], as_name, False
     kind, session = (None, None) if new else detect(env)
     if new:
@@ -170,7 +178,7 @@ def join(db, env=os.environ, new=None, as_name=None, cwd=None):
         seed = '%s%s' % (now(), random.SystemRandom().random())
         with tx(db):
             i = add_agent(db, new, 'generic', None, seed, secret, None, cwd)
-            base.note(db, i, '加入')
+            note(db, i, '加入')
         return i, '%s-%s' % (name_of(db, i), secret), True
     if not kind:
         raise Stop('认不出你是哪个 AI。运行 band join --new 你是哪家（小写英文）')
@@ -186,7 +194,7 @@ def join(db, env=os.environ, new=None, as_name=None, cwd=None):
             return row['id'], None, False
         i = add_agent(db, kind.PROVIDER, kind.name, key, session, None,
                       kind.ask('address', env), cwd)
-        base.note(db, i, '加入')
+        note(db, i, '加入')
     return i, None, True
 
 
@@ -194,27 +202,41 @@ def _ambiguous(env):
     return sum(1 for a in adapters().values() if a.ask('session', env)) > 1
 
 
-def take_over(db, mine, text):
+def replaceable(db, text):
+    """The agent called `text`, if it handed over or has gone silent without a reason."""
     old = find(db, text, left=True)
-    if old['id'] == mine['id']:
-        raise Stop('不能接替自己')
+    if old['left_at']:
+        return old
     quiet = idle(db, old)
-    if quiet < IDLE:
-        raise Stop('%s %s前还在动，先不接。请它运行 band leave 交班，或等它停下 10 分钟。'
-                   % (old['name'], base.ago(quiet)))
+    if quiet < IDLE or expected(old):
+        raise Stop('%s %s，先不接。请它运行 band leave 交班，或等它停下 10 分钟。' % (
+            old['name'], '在等「%s」，到 %s' % (old['waiting'], base.clock(old['waiting_until']))
+            if expected(old) else '%s前还在动' % base.ago(quiet)))
     still_working(db, rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'",
                            old['id']))
+    return old
+
+
+def take_over(db, mine, text):
+    """Returns the old name and what it left behind in words."""
+    old = replaceable(db, text)
+    if old['id'] == mine['id']:
+        raise Stop('不能接替自己')
     with tx(db):
         fresh = one(db, 'SELECT * FROM agents WHERE id = ?', old['id'])
         if fresh['seen'] != old['seen'] or fresh['successor']:
             raise Stop('%s 刚刚又动了，先不接。' % old['name'])
         _hand_over(db, old['id'], mine['id'])
-        base.note(db, mine['id'], '接替 %s' % old['name'])
-    return old['name']
+        note(db, mine['id'], '接替 %s' % old['name'])
+    last = one(db, "SELECT body FROM events WHERE agent = ? AND body LIKE '交班：%'"
+                   ' ORDER BY id DESC', old['id'])
+    return old['name'], last[0] if last and old['left_at'] else ''
 
 
 def _hand_over(db, old, new):
     db.execute('UPDATE agents SET successor = ? WHERE id = ?', (new, old))
+    db.execute("INSERT OR IGNORE INTO authors SELECT id, ?, ? FROM tasks WHERE owner = ?"
+               " AND state IN ('doing', 'delivered')", (new, now(), old))
     db.execute("UPDATE tasks SET owner = ? WHERE owner = ? AND state IN ('doing', 'delivered')",
                (new, old))
     db.execute('INSERT OR IGNORE INTO roles SELECT ?, role FROM roles WHERE agent = ?', (new, old))
@@ -241,7 +263,8 @@ def idle(db, agent):
     """Seconds since anything moved. Time the computer slept does not count."""
     if agent['left_at']:
         return float('inf')
-    return max(0, now() - max(moved(agent), float(base.get(db, 'awake') or 0)))
+    signs = [moved(agent), base.woke(), float(base.get(db, 'awake') or 0)]
+    return max(0, now() - max(t for t in signs + [0] if t <= now() + 60))
 
 
 def expected(agent):
@@ -249,12 +272,10 @@ def expected(agent):
     return bool(agent['waiting_until'] and agent['waiting_until'] > now())
 
 
-def gone(db, agent):
-    return idle(db, agent) >= GONE and not expected(agent)
-
-
 def still_working(db, tasks, budget=200000):
-    """Refuse while files in the owner's folder keep changing: a job may run without the chat."""
+    """Refuse while files in the owner's folder keep changing: a job may run without the chat.
+
+    In the shared project folder only the task's own files can tell anything about its owner."""
     root = db.execute('PRAGMA database_list').fetchone()[2]
     root = os.path.dirname(os.path.dirname(root))
     for t in tasks:
@@ -262,8 +283,8 @@ def still_working(db, tasks, budget=200000):
         if not os.path.isdir(base_dir):
             continue
         places = [base_dir]
-        if os.path.realpath(base_dir) == root and t['files']:    # others work there too
-            places = [os.path.join(base_dir, f) for f in t['files'].split('\n')]
+        if os.path.realpath(base_dir) == root:
+            places = [os.path.join(base_dir, f) for f in (t['files'] or '').split('\n') if f]
         path = _changed(places, now() - IDLE, budget)
         if path:
             raise Stop('任务 %d 的文件最近 10 分钟还在变：%s\n先不接，过一会儿再看。'
@@ -282,12 +303,13 @@ def _changed(places, since, budget):
             with os.scandir(path) as entries:
                 for e in entries:
                     budget -= 1
-                    if budget < 0:
-                        return '%s（文件太多，没查完，先当它还在动）' % places[0]
+                    if budget < 0:      # too many to look at: the silence has to be enough
+                        return None
                     if e.name in ('.git', base.BOX):
                         continue
                     if e.is_dir(follow_symlinks=False):
-                        todo.append(e.path)
+                        if not os.path.exists(os.path.join(e.path, '.git')):
+                            todo.append(e.path)      # else somebody's own checkout
                     elif e.stat(follow_symlinks=False).st_mtime > since:
                         return e.path
         except OSError:
