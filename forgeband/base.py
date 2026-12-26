@@ -118,7 +118,7 @@ CREATE TABLE agents (
   successor INTEGER REFERENCES agents(id), paused REAL,
   waiting TEXT, waiting_until REAL, rules TEXT,
   wake_claim REAL, wake_by INTEGER, wake_sent REAL, wake_count INTEGER NOT NULL DEFAULT 0,
-  wake_error TEXT, wake_ok REAL, held_until REAL);
+  wake_error TEXT, wake_ok REAL);
 CREATE TABLE roles (agent INTEGER REFERENCES agents(id), role TEXT, PRIMARY KEY (agent, role));
 CREATE TABLE listeners (
   agent INTEGER PRIMARY KEY, pid INTEGER, beat REAL NOT NULL,      -- 0: the dashboard
@@ -170,6 +170,9 @@ CREATE TABLE letters (
   notified REAL, read REAL, handled REAL, nudges INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (message, recipient));
 CREATE INDEX letters_by_recipient ON letters(recipient, state);
+CREATE TABLE readings (
+  account TEXT, minutes INTEGER, used REAL, resets REAL, at REAL NOT NULL,
+  PRIMARY KEY (account, minutes));
 CREATE TABLE events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL,
   agent INTEGER REFERENCES agents(id), body TEXT NOT NULL);
@@ -312,7 +315,11 @@ def machine():
                 f.write('*\n')
         db = raw(os.path.join(local(), 'machine.db'))
         with tx(db):
-            db.execute('CREATE TABLE IF NOT EXISTS projects (root TEXT PRIMARY KEY, added REAL)')
+            for table in ('projects (root TEXT PRIMARY KEY, added REAL)',
+                          'readings (account TEXT, minutes INTEGER, used REAL, resets REAL,'
+                          ' at REAL NOT NULL, PRIMARY KEY (account, minutes))',
+                          'probes (account TEXT PRIMARY KEY, who TEXT, at REAL)'):
+                db.execute('CREATE TABLE IF NOT EXISTS ' + table)
         return db
     except (OSError, sqlite3.OperationalError):
         return None

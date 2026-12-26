@@ -2,7 +2,7 @@
 import os
 import subprocess
 
-from . import base, mail, people
+from . import base, mail, people, quota
 from .base import Stop, now, one, rows, tx
 
 RISK = {'低': 'low', '一般': 'normal', '高': 'high'}
@@ -207,9 +207,7 @@ def pick_reviewers(db, me, t):
     for a in people.team(db):
         if a['id'] == me['id'] or not may_review(db, a['id'], t['id']):
             continue
-        reading = people.adapter(a).ask('quota', a['session'].split(':', 1)[1]) \
-            if a['session'] else None
-        away = bool(mail.blocked_until(reading)) or people.gone(db, a)
+        away = bool(quota.until(db, a)) or mail.paused(db, a) or people.gone(db, a)
         scored.append((away, a['provider'] == me['provider'],
                        'review' not in people.roles_of(db, a['id']), a['id'], a))
     return [s[-1] for s in sorted(scored, key=lambda s: s[:4])]

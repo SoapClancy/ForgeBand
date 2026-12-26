@@ -229,15 +229,19 @@ def _hand_over(db, old, new):
 
 # ---- signs of life
 
+def moved(agent):
+    """When the chat last did anything we can see."""
+    life = 0
+    if agent['session']:
+        life = adapter(agent).ask('life', agent['session'].split(':', 1)[1]) or 0
+    return max(agent['seen'], life)
+
+
 def idle(db, agent):
     """Seconds since anything moved. Time the computer slept does not count."""
     if agent['left_at']:
         return float('inf')
-    life = 0
-    if agent['session']:
-        life = adapter(agent).ask('life', agent['session'].split(':', 1)[1]) or 0
-    awake = float(base.get(db, 'awake') or 0)
-    return max(0, now() - max(agent['seen'], life, awake))
+    return max(0, now() - max(moved(agent), float(base.get(db, 'awake') or 0)))
 
 
 def expected(agent):

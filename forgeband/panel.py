@@ -1,4 +1,4 @@
-"""The dashboard: one page on this computer for all projects. It shows; the databases decide."""
+"""The dashboard: one page on this computer for all projects. The databases decide, not this."""
 import fcntl
 import http.server
 import json
@@ -8,8 +8,8 @@ import sqlite3
 import threading
 import time
 
-from . import base, mail, people, view
-from .base import Stop, now, rows
+from . import base, mail, people, quota, view
+from .base import Stop, now, rows, tx
 
 PORT = 4717
 KEY = secrets.token_urlsafe(24)
@@ -26,10 +26,8 @@ class Seen:
         with self.lock:
             at, value = self.kept.get(key, (0, None))
             if value is None or time.monotonic() - at > 20:
-                kind = people.adapter(agent)
                 session = (agent['session'] or ':').split(':', 1)[1]
-                value = {'about': session and kind.ask('about', session) or {},
-                         'quota': session and kind.ask('quota', session) or None}
+                value = session and people.adapter(agent).ask('about', session) or {}
                 self.kept[key] = (time.monotonic(), value)
         return value
 
@@ -61,7 +59,39 @@ def data():
                         'broken': '读不出来：%s %s' % (type(e).__name__, e)})
         finally:
             db.close()
-    return {'now': now(), 'version': base.VERSION, 'projects': out}
+    return {'now': now(), 'version': base.VERSION, 'projects': out,
+            'roles': {k: title for k, (title, _) in people.role_cards().items()}}
+
+
+def act(do, to, body):
+    """Do what the user clicked in every project it is meant for. Returns one line per project."""
+    out = []
+    for root in projects():
+        if to.get('project') not in (None, root):
+            continue
+        db = base.open_box(root)
+        try:
+            team = [a for a in people.team(db) if to.get('agent') in (None, a['name'])
+                    and (not to.get('role') or to['role'] in people.roles_of(db, a['id']))]
+            ids = [a['id'] for a in team]
+            if not ids and do != 'continue':
+                continue
+            some = ids if to.get('agent') or to.get('role') else None
+            with tx(db):
+                if do == 'send':
+                    mail.post(db, None, ids, 'user', body)
+                elif do == 'stop':
+                    mail.pause(db, some)
+                elif do == 'continue':
+                    mail.resume(db, some)
+            if do == 'back':
+                quota.recovered(db, to['account'])
+            quota.refresh(db)
+            mail.pump(db, root, None)
+            out.append('%s：%s' % (os.path.basename(root), '、'.join(a['name'] for a in team)))
+        finally:
+            db.close()
+    return out
 
 
 class Page(http.server.BaseHTTPRequestHandler):
@@ -100,6 +130,27 @@ class Page(http.server.BaseHTTPRequestHandler):
             return self.reply(200, data())
         return self.reply(404, {'error': '没有这一页'})
 
+    def do_POST(self):
+        if not self.allowed() or not secrets.compare_digest(
+                self.headers.get('X-Band') or '', KEY):
+            return self.reply(403, {'error': '只能从面板自己的页面操作，刷新一下再试'})
+        size = int(self.headers.get('Content-Length') or 0)
+        if self.path != '/do' or not 0 < size < 200000:
+            return self.reply(400, {'error': '太长了，或者没有内容'})
+        try:
+            ask = json.loads(self.rfile.read(size))
+            body = (ask.get('body') or '').strip()
+            if ask['do'] not in ('send', 'stop', 'continue', 'back'):
+                raise ValueError(ask['do'])
+            if ask['do'] == 'send' and not body:
+                return self.reply(400, {'error': '还没写内容'})
+            done = act(ask['do'], ask.get('to') or {}, body)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            return self.reply(400, {'error': '看不懂这个请求：%s' % e})
+        except (Stop, sqlite3.Error) as e:
+            return self.reply(500, {'error': str(e)})
+        return self.reply(200, {'done': done} if done else {'error': '没有这样的收件人'})
+
 
 def carry():
     """While the page is up it also delivers wake-ups, like any listener outside a sandbox."""
@@ -113,6 +164,7 @@ def carry():
                     base.put(db, 'awake', str(now()))
                 db.execute('INSERT OR REPLACE INTO listeners VALUES (0, ?, ?, ?, ?)',
                            (os.getpid(), now(), ' '.join(people.hands()), base.VERSION))
+                quota.refresh(db)
                 mail.pump(db, root, None)
                 db.close()
             except (Stop, sqlite3.Error, OSError):

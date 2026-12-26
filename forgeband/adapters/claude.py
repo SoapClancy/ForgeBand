@@ -1,13 +1,18 @@
 """Claude Code and the Claude desktop app."""
+import calendar
 import glob
 import json
 import os
+import time
 
 PROVIDER = 'claude'
+ACCOUNT = 'claude'
 SKILLS = '~/.claude/skills'
 SIZE = ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
 
 NOTES = """收信：用 Bash 工具的 run_in_background 运行 `band watch`。有信它就结束，应用会接着跑这个聊天。
+额度：认领任务前和交付后，各用 get_usage 工具读一次并登记：`band usage 5h:已用:恢复时间 7d:已用:恢复时间`。
+你用的模型在每周里另有一条的，登记两条里已用更多的那条。
 别的 Claude 聊天收不到信时：用 SendMessage 发一句「运行 {band} inbox」，收件人编号在 `band who`。"""
 
 
@@ -91,7 +96,16 @@ def about(session):
     return {}
 
 
-def limited(session):
+def quota(session):
+    """The app writes down when a turn died at a limit, and when that limit ends."""
+    works = None
     for d in spoken(session):
-        return d.get('error') == 'rate_limit'
-    return False
+        at = calendar.timegm(time.strptime(d['timestamp'][:19], '%Y-%m-%dT%H:%M:%S'))
+        limit = d.get('quotaLimits') or {}
+        if d.get('error') != 'rate_limit' or not limit.get('resetsAt'):
+            works = at      # ends up as the first answer after the limit
+            continue
+        minutes = 300 if limit.get('rateLimitType') == 'five_hour' else 10080
+        return {'at': works or at, 'windows': [
+            {'minutes': minutes, 'used': None if works else 100, 'resets': limit['resetsAt']}]}
+    return None

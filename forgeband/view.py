@@ -2,7 +2,7 @@
 import os
 import re
 
-from . import base, mail, people, work
+from . import base, mail, people, quota, work
 from .base import ago, now, one, rows
 
 LIMIT = 1900      # estimated tokens for the page an agent reads
@@ -30,17 +30,19 @@ def agent_view(db, a):
                       if r in people.role_cards()],
             'unread': mail.unread(db, a['id']), 'reach': mail.reachable(db, a),
             'waiting': a['waiting'] if people.expected(a) else None,
-            'paused': mail.paused(db, a),
+            'paused': mail.paused(db, a), 'held': quota.until(db, a),
+            'tight': bool(quota.advice(db, a)),
             'stuck': bool((doing or owes) and quiet >= people.IDLE and not people.expected(a))}
 
 
-def mood(v):
+def mood(db, v):
     """One word for the colour, a few for the person: what is this chat doing right now?"""
-    a = v['agent']
     if v['paused']:
-        return 'off', '已叫停'
-    if a['held_until'] and a['held_until'] > now():
-        return 'wait', '额度用完，预计 %s 回来' % base.clock(a['held_until'])
+        since = max(float(p) for p in (v['agent']['paused'], base.get(db, 'paused')) if p)
+        told = v['agent']['seen'] > since or v['quiet'] >= 120
+        return ('off', '已停下') if told else ('wait', '还没停，要等它做完这一步')
+    if v['held']:
+        return 'wait', '额度用完，预计 %s 回来' % base.clock(v['held'])
     if v['waiting']:
         return 'wait', '在等：' + short(v['waiting'], 40)
     if v['stuck']:
@@ -74,13 +76,14 @@ def snapshot(db, root, about):
     team = [agent_view(db, a) for a in people.team(db)]
     agents = []
     for v in team:
-        a, extra = v['agent'], about(v['agent'])
-        colour, words = mood(v)
+        a = v['agent']
+        colour, words = mood(db, v)
         agents.append({
             'name': a['name'], 'provider': a['provider'], 'roles': v['roles'], 'mood': colour,
             'words': words, 'quiet': None if a['left_at'] else round(v['quiet']),
             'reach': v['reach'], 'proven': bool(a['wake_ok']), 'unread': v['unread'],
-            'woken': a['wake_count'], 'about': extra['about'], 'quota': extra['quota'],
+            'woken': a['wake_count'], 'about': about(a), 'account': quota.account(a),
+            'quota': [dict(r) for r in quota.known(db, a)],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']]})
     tasks = []
@@ -97,7 +100,7 @@ def snapshot(db, root, about):
     count = {k: n for k, n in rows(
         db, "SELECT kind, count(*) FROM items WHERE state != 'closed' GROUP BY kind")}
     return {'name': os.path.basename(root), 'path': root, 'paused': bool(base.get(db, 'paused')),
-            'needs': needs_user(db, team), 'agents': agents, 'tasks': tasks,
+            'needs': needs_user(db, team), 'agents': agents, 'tasks': tasks, 'sent': sent(db),
             'disputes': disputes, 'open': {work.label(work.KIND, k): n for k, n in count.items()
                                            if k != 'decision'},
             'agreed': [i['title'] for i in rows(
@@ -107,12 +110,27 @@ def snapshot(db, root, about):
                        'what': s['what'], 'more': short(s['more'], 200)} for s in rows(db, STEPS)]}
 
 
+def sent(db):
+    """What the user last wrote here, and how far it got with each recipient."""
+    out = []
+    for m in rows(db, "SELECT * FROM messages WHERE kind = 'user' ORDER BY id DESC LIMIT 3"):
+        to = []
+        for r in rows(db, 'SELECT a.*, l.state FROM letters l JOIN agents a ON a.id = l.recipient'
+                          ' WHERE l.message = ? ORDER BY a.id', m['id']):
+            wait = quota.until(db, r)
+            to.append({'name': r['name'], 'state': {
+                'read': '看到了', 'handled': '做完了', 'dropped': '不用了'}.get(
+                    r['state'], '等额度，预计 %s' % base.clock(wait) if wait else '还没看')})
+        out.append({'at': m['created'], 'body': m['body'], 'to': to})
+    return out
+
+
 def needs_user(db, team):
     """Only what the user alone can do or decide."""
     out = []
     for v in team:
         a, name = v['agent'], v['agent']['name']
-        if a['held_until'] and a['held_until'] > now():
+        if v['held'] or v['paused']:
             continue
         if v['unread'] and a['wake_count'] >= mail.TRIES:
             out.append('点一下 %s：叫了 %d 次没反应%s' % (
@@ -135,8 +153,12 @@ def team_line(v):
         parts.append('在做 ' + '、'.join('任务 %d' % t['id'] for t in v['doing'][:3]))
     if v['waiting']:
         parts.append('在等：' + short(v['waiting'], 30))
-    if a['held_until'] and a['held_until'] > now():
-        parts.append('额度用完，预计 %s 回来' % base.clock(a['held_until']))
+    if v['paused']:
+        parts.append('用户叫停中')
+    if v['held']:
+        parts.append('额度用完，预计 %s 回来' % base.clock(v['held']))
+    elif v['tight']:
+        parts.append('额度快用完，别给它大任务')
     parts.append('%s前动过' % ago(v['quiet']))
     parts.append('收信' + ('通' if v['reach'] else '不通'))
     return '｜'.join(parts)

@@ -17,6 +17,7 @@ START = 1800000000.0
 ACME = '''
 import json, os
 PROVIDER = 'acme'
+ACCOUNT = 'acme'
 PUSH = True
 FILES = os.environ.get('ACME_FILES', '')
 def session(env): return env.get('ACME_CHAT')

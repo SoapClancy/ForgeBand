@@ -28,7 +28,7 @@ class Mail(Case):
 
     def quota(self, *windows):
         with open(os.path.join(self.files, 'quota'), 'w') as f:
-            json.dump({'account': 'acme', 'at': self.t, 'windows': [
+            json.dump({'at': self.t, 'windows': [
                 {'minutes': m, 'used': u, 'resets': r} for m, u, r in windows]}, f)
 
     def state(self, n):
@@ -270,7 +270,7 @@ class Listening(Mail):
         with self.assertRaises(subprocess.TimeoutExpired):
             p.wait(0.6)
         self.a.run('resume')
-        self.assertIn('继续', ends(p))
+        self.assertIn('1 封新信', ends(p))
 
     def test_ends_with_its_chat(self):
         host = subprocess.Popen(['/bin/sleep', '100'])

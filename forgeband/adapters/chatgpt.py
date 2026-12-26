@@ -8,6 +8,7 @@ import tempfile
 import time
 
 PROVIDER = 'chatgpt'
+ACCOUNT = 'chatgpt'
 PUSH = True
 HOME = os.path.expanduser('~/.codex')
 BINARY = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'
@@ -99,7 +100,7 @@ def quota(session):
                 continue
             if best is None or stamp(d) > best['at']:
                 windows = [limits[k] for k in ('primary', 'secondary') if limits.get(k)]
-                best = {'account': PROVIDER, 'at': stamp(d), 'windows': [
+                best = {'at': stamp(d), 'windows': [
                     {'minutes': w['window_minutes'], 'used': w['used_percent'],
                      'resets': w['resets_at']} for w in windows]}
             break
@@ -121,7 +122,3 @@ def about(session):
                 out['tokens'] = info['total_token_usage']['total_tokens']
                 break
     return out
-
-
-def limited(session):
-    return False

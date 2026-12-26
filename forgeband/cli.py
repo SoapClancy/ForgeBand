@@ -5,7 +5,7 @@ import shlex
 import sqlite3
 import sys
 
-from . import base, mail, people, view, work
+from . import base, mail, people, quota, view, work
 from .base import Stop, now, one, rows, tx
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -30,8 +30,10 @@ def status(db, agent, as_name):
         tail = '规则有新版 %s，运行 band rules' % base.VERSION
     hint = '' if ok else '（没人能替你收信）' if people.adapter(agent).PUSH else \
         '（在后台运行 band watch）'
-    return '你是 %s｜未读 %d｜收信：%s%s｜%s' % (
-        agent['name'], mail.unread(db, agent['id'], "('ask', 'user', 'test', 'info')"),
+    todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
+        ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
+    return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (
+        todo, agent['name'], mail.unread(db, agent['id'], "('ask', 'user', 'test', 'info')"),
         '通' if ok else '不通', hint, tail)
 
 
@@ -45,9 +47,9 @@ def told(db, root, ids):
     for i in ids:
         a = one(db, 'SELECT * FROM agents WHERE id = ?', i)
         kind = people.adapter(a)
-        if a['held_until'] and a['held_until'] > now():
-            out.append('%s 额度用完了，预计 %s 再叫它，先做别的。'
-                       % (a['name'], base.clock(a['held_until'])))
+        wait = quota.until(db, a)
+        if wait:
+            out.append('%s 额度用完了，预计 %s 再叫它，先做别的。' % (a['name'], base.clock(wait)))
         elif a['wake_error']:
             out.append('没叫醒 %s：%s' % (a['name'], a['wake_error']))
         elif not mail.reachable(db, a) and mail.unread(db, i) and not a['wake_sent']:
@@ -136,6 +138,9 @@ def c_inbox(db, c):
             print(view.message(db, m))
     if not old and not new:
         print('没有信')
+    mine = rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id'])
+    if mine:
+        print('你手上的：' + '；'.join('任务 %d %s' % (t['id'], view.short(t['title'])) for t in mine))
     if any(m['kind'] in ('ask', 'user') for m in list(old) + list(new)):
         print('做完：band done 编号；要回话：band send --re 编号 "…"。审查和交付会自动算处理完。')
 
@@ -194,23 +199,30 @@ def c_watch(db, c):
     print('先运行 %s inbox，再重新在后台运行 band watch，然后干活。' % mail.command(c.root, c.as_name))
 
 
+def c_usage(db, c):
+    found = [(quota.account(c.me),) + quota.parse(w) + (now(),) for w in c.a.windows]
+    quota.refresh(db, found)
+    if c.a.stop:
+        when = quota.until(db, c.me)
+        if not when:
+            raise Stop('登记的额度还没到停下线，不用停。到线了就先登记读数和恢复时间，再 --stop。')
+        with tx(db):
+            mail.post(db, c.me['id'], [c.me['id']], 'ask', '额度恢复了，接着做：' + c.a.stop)
+        print('记下了。结束这一轮，预计 %s 恢复后会叫你。' % base.clock(when))
+    else:
+        print('；'.join('%s 已用 %d%%' % (quota.span(r['minutes']), r['used'])
+                       for r in quota.known(db, c.me)) or '没有额度读数')
+
+
 def c_pause(db, c):
     with tx(db):
-        if c.a.all:
-            base.put(db, 'paused', str(now()))
-        else:
-            db.execute('UPDATE agents SET paused = ? WHERE id = ?', (now(), c.me['id']))
-        base.note(db, None, '叫停%s' % ('全部' if c.a.all else ' ' + c.me['name']))
+        mail.pause(db, None if c.a.all else [c.me['id']])
     print('已叫停。用户说继续时：band resume' + (' --all' if c.a.all else ''))
 
 
 def c_resume(db, c):
     with tx(db):
-        if c.a.all:
-            db.execute("DELETE FROM meta WHERE key = 'paused'")
-        else:
-            db.execute('UPDATE agents SET paused = NULL WHERE id = ?', (c.me['id'],))
-        base.note(db, None, '继续%s' % ('全部' if c.a.all else ' ' + c.me['name']))
+        mail.resume(db, None if c.a.all else [c.me['id']], c.me['id'])
     print('继续')
 
 
@@ -225,6 +237,8 @@ def c_task(db, c):
         i = work.add(db, c.me, a.title, text_of(a.body), a.risk, a.files, a.parent, a.role)
         print('任务 %d 建好了。自己做：band task claim %d' % (i, i))
     elif do in ('claim', 'next'):
+        if quota.until(db, c.me):
+            raise Stop('现在不接新任务。' + quota.advice(db, c.me))
         folder = os.path.realpath(a.dir or os.getcwd())
         t = work.claim(db, c.me, a.id, folder) if do == 'claim' else \
             work.claim_next(db, c.me, folder)
@@ -332,6 +346,8 @@ def parser():
     cmd('wait', '在等一件要很久的事', ('what', {}), ('minutes', num))
     cmd('watch', '在后台听信', ('--tick', {'type': float, 'default': 5, 'help': '测试用'}))
     cmd('panel', '给用户看的面板，一个管所有项目')
+    cmd('usage', '登记额度，或到线了存进度停下', ('windows', {'nargs': '*', 'metavar':
+        '多长:已用百分比:恢复时间'}), ('--stop', {'help': '在做什么、下一步、没提交的在哪'}))
     cmd('pause', '用户叫停', ('--all', flag))
     cmd('resume', '用户说继续', ('--all', flag))
     cmd('deliver', '交付一个版本', ('id', num), ('--commit', {}), ('--note', text), ('--to', {}),
@@ -400,6 +416,9 @@ def main(argv):
                 pass
         elif c.a.cmd != 'join':
             c.me = people.must(db, c.as_name)
+        if c.me:
+            db.execute('UPDATE agents SET seen = ? WHERE id = ?', (now(), c.me['id']))
+            quota.refresh(db)
         wrote = globals()['c_' + c.a.cmd](db, c) or []
         if c.me:
             mail.pump(db, c.root, c.me['id'])

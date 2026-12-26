@@ -25,10 +25,25 @@ body {
   font: 14px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
   font-variant-numeric: tabular-nums;
 }
-main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 60px; }
+main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 190px; }
+button, select, textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); padding: 6px 12px; }
+button { cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--faint); }
+button:disabled { opacity: .5; cursor: default; }
+button.main { background: var(--ink); color: var(--card); border-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--fill); outline-offset: 1px; }
+.account button { padding: 1px 9px; font-size: 13px; }
+#write { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); }
+#write form { max-width: 1120px; margin: 0 auto; padding: 12px 24px; display: grid; gap: 8px 10px;
+  grid-template-columns: minmax(0, 1fr) auto; }
+#write textarea { resize: none; height: 58px; width: 100%; }
+#write .row { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#write select { max-width: 320px; }
+#said { color: var(--soft); font-size: 13px; }
+#write .stops { margin-left: auto; display: flex; gap: 8px; }
 header { display: flex; align-items: baseline; gap: 12px; color: var(--soft); font-size: 13px; }
 header b { color: var(--ink); font-weight: 600; }
-header .push { margin-left: auto; }
 h1 { font-size: 30px; line-height: 1.25; font-weight: 600; margin: 14px 0 0; letter-spacing: -.01em; }
 h2 { font-size: 19px; font-weight: 600; margin: 0; }
 h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--soft); }
@@ -68,7 +83,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 details summary { cursor: pointer; color: var(--soft); font-size: 13px; padding: 3px 0; }
 [hidden] { display: none !important; }
 @media (max-width: 820px) {
-  main { padding: 18px 14px 40px; }
+  main { padding: 18px 14px 220px; }
   h1 { font-size: 24px; }
   .who { grid-template-columns: minmax(0, 1fr); padding: 12px 16px; }
   .right { text-align: left; }
@@ -83,12 +98,20 @@ details summary { cursor: pointer; color: var(--soft); font-size: 13px; padding:
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><b>ForgeBand</b><span id="when"></span><span class="push" id="tools"></span></header>
+  <header><b>ForgeBand</b><span id="when"></span></header>
   <h1 id="answer">正在读取…</h1>
   <ul class="needs" id="needs" hidden></ul>
   <div class="accounts" id="accounts"></div>
   <div id="projects"></div>
 </main>
+<div id="write" hidden><form>
+  <textarea id="body" aria-label="给它们的话" placeholder="写一次，发给选中的。可以安排普通工作；合并、推送、删除、花钱，要在它自己的聊天里说。"></textarea>
+  <button class="main" id="send" type="submit">发送</button>
+  <div class="row">
+    <label>对象 <select id="to"></select></label><span id="said" role="status"></span>
+    <span class="stops"><button type="button" id="stop">全部停下</button><button type="button" id="continue">继续</button></span>
+  </div>
+</form></div>
 <script nonce="{{KEY}}">
 "use strict";
 const $ = id => document.getElementById(id);
@@ -140,15 +163,26 @@ const windowName = m => m < 1440 ? Math.round(m / 60) + " 小时" : m === 10080 
 function accounts(projects, now) {
   const found = new Map();
   for (const p of projects) for (const a of p.agents || []) {
-    const key = a.quota ? a.quota.account : a.provider, old = found.get(key);
-    if (!old || (a.quota && (!old.quota || a.quota.at > old.quota.at))) found.set(key, a);
+    const windows = found.get(a.account) || [];
+    for (const w of a.quota) {
+      const i = windows.findIndex(x => x.minutes === w.minutes);
+      if (i < 0) windows.push(w); else if (w.at > windows[i].at) windows[i] = w;
+    }
+    found.set(a.account, windows);
   }
-  return [...found].map(([key, a]) => h("div", "account", h("b", "", a.provider),
-    !a.quota ? h("span", "small", "额度未知") : a.quota.windows.map(w => {
-      const over = w.resets <= now, short = w.minutes < 1440;
-      return over ? h("span", "window", windowName(w.minutes) + "：已过恢复时间")
+  return [...found].map(([key, windows]) => h("div", "account", h("b", "", key),
+    windows.length ? windows.map(w => {
+      const short = w.minutes < 1440;
+      return !w.resets || w.resets <= now ? h("span", "window", windowName(w.minutes) + "：" + (w.resets ? "已过恢复时间" : Math.round(w.used) + "%，恢复时间未知"))
         : meter(windowName(w.minutes), w.used, "预计 " + clock(w.resets) + " 恢复", short ? 80 : 90, short ? 90 : 97);
-    })));
+    }) : h("span", "small", "额度未知"),
+    windows.some(w => w.resets > now && w.used >= (w.minutes < 1440 ? 90 : 97)) ? button("已经恢复了", () => act("back", { account: key })) : null));
+}
+function button(text, click) {
+  const b = h("button", "", text);
+  b.type = "button";
+  b.addEventListener("click", click);
+  return b;
 }
 function person(a) {
   const model = [a.about.model, a.about.effort].filter(Boolean).join(" · ");
@@ -170,6 +204,11 @@ function taskRow(t) {
     : t.state === "doing" ? "在做" : t.waits.length ? "等 " + t.waits.join("、") + " 审" : "欠审查，没人能审";
   return h("li", "", t.title, h("span", "small", [t.owner, state].filter(Boolean).join("，")));
 }
+function sentBox(p, now) {
+  const box = column("你发过的", p.sent.map(m => h("li", "", m.body, h("span", "small", ago(now - m.at) + "。" + m.to.map(t => t.name + " " + t.state).join("；")))), "");
+  box.className = "split";
+  return box;
+}
 const opened = new Set();
 function project(p, now) {
   if (p.broken) return h("section", "project", h("div", "title", h("h2", "", p.name)), h("div", "who", p.broken));
@@ -185,12 +224,13 @@ function project(p, now) {
   const agreed = column("定下来的", p.agreed.map(t => h("li", "", t)), "还没有");
   agreed.className = "split";
   views.append(agreed);
+  if (p.sent.length) progress.append(sentBox(p, now));
   const path = h("span", "path", "\u200e" + p.path);
   path.title = p.path;
   return h("section", "project",
     h("div", "title", h("h2", "", p.name), p.paused ? h("span", "tag", "全部叫停中") : null, path),
     p.agents.length ? p.agents.map(person) : h("div", "who none", "没有人在"),
-    h("div", "below", column("任务", p.tasks.map(taskRow).concat(left ? h("li", "small", "另外记着：" + left) : []), "没有没关闭的任务"), views, progress));
+    h("div", "below", column("任务", p.tasks.map(taskRow).concat(left ? h("li", "small", "另外记着：" + left) : []), "没有在做的"), views, progress));
 }
 function draw(d) {
   const needs = d.projects.flatMap(p => (p.needs || []).map(n => [n, p.name]));
@@ -202,8 +242,59 @@ function draw(d) {
   $("accounts").replaceChildren(...accounts(d.projects, d.now));
   const busy = p => (p.agents || []).some(a => a.mood === "busy" || a.mood === "bad") ? 0 : 1;
   $("projects").replaceChildren(...d.projects.slice().sort((a, b) => busy(a) - busy(b)).map(p => project(p, d.now)));
+  choices(d);
   $("when").textContent = clock(d.now) + " 的情况";
 }
+let targets = "";
+function choices(d) {          // rebuilt only when the teams changed, so a choice stays chosen
+  const list = [["全部项目的所有 AI", {}]];
+  for (const p of d.projects) {
+    if (!p.agents || !p.agents.length) continue;
+    list.push([p.name + "：所有 AI", { project: p.path }]);
+    for (const [key, title] of Object.entries(d.roles))
+      if (p.agents.some(a => a.roles.includes(title))) list.push([p.name + "：" + title, { project: p.path, role: key }]);
+    for (const a of p.agents) list.push([p.name + "：" + a.name, { project: p.path, agent: a.name }]);
+  }
+  const text = JSON.stringify(list), box = $("to"), old = box.value;
+  $("write").hidden = list.length < 2;
+  if (text === targets) return;
+  targets = text;
+  box.replaceChildren(...list.map(([label, to]) => {
+    const o = h("option", "", label);
+    o.value = JSON.stringify(to);
+    return o;
+  }));
+  if (list.some(([, to]) => JSON.stringify(to) === old)) box.value = old;
+  name();
+}
+function name() {
+  const all = $("to").value === "{}", who = all ? "全部" : "让它";
+  $("stop").textContent = who + "停下";
+  $("continue").textContent = who + "继续";
+}
+async function act(what, to, body) {
+  const buttons = document.querySelectorAll("button");
+  buttons.forEach(b => b.disabled = true);
+  try {
+    const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
+    const d = await r.json();
+    $("said").textContent = d.error || { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。" }[what];
+    return !d.error;
+  } catch (e) {
+    $("said").textContent = "没成功：面板断开了。";
+    return false;
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+    load();
+  }
+}
+document.querySelector("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (await act("send", JSON.parse($("to").value), $("body").value)) $("body").value = "";
+});
+$("stop").addEventListener("click", () => act("stop", JSON.parse($("to").value)));
+$("continue").addEventListener("click", () => act("continue", JSON.parse($("to").value)));
+$("to").addEventListener("change", name);
 let last = null;
 async function load() {
   if (document.hidden) return;

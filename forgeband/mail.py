@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import base, people
+from . import base, people, quota
 from .base import Stop, now, one, rows, tx
 
 WAKES = "('ask', 'user', 'test')"
@@ -15,8 +15,6 @@ OPEN = "('stored', 'notified')"
 CLAIM = 60        # a dispatcher that claimed a wake-up has this long to do it
 AGAIN = 600       # still unread after this long: wake again
 TRIES = 3         # then leave it to the user
-AFTER_RESET = 300
-STOP_SHORT, STOP_LONG = 90, 97      # percent used, windows under and over a day
 
 
 # ---- writing
@@ -93,7 +91,7 @@ def inbox(db, me_id):
             if m['kind'] == 'test' and m['state'] == 'notified':
                 db.execute('UPDATE agents SET wake_ok = ? WHERE id = ?', (now(), me_id))
         db.execute('UPDATE agents SET wake_claim = NULL, wake_sent = NULL, wake_count = 0,'
-                   ' wake_error = NULL, held_until = NULL WHERE id = ?', (me_id,))
+                   ' wake_error = NULL WHERE id = ?', (me_id,))
     return unfinished, fresh
 
 
@@ -112,19 +110,41 @@ def stalled(db, agent):
     return left
 
 
+def cut_off(db, agent):
+    """Its quota ran out in the middle of a task and is back, but the chat is not."""
+    back = quota.back(db, agent)
+    return bool(back and people.moved(agent) < back and one(
+        db, "SELECT 1 FROM tasks WHERE owner = ? AND state = 'doing'", agent['id']))
+
+
 # ---- waking others
 
 def paused(db, agent):
     return bool(agent['paused'] or base.get(db, 'paused'))
 
 
-def blocked_until(reading):
-    """When an account at its stop line may be used again, or None if it may be used now."""
-    if not reading:
-        return None
-    full = [w['resets'] + AFTER_RESET for w in reading['windows'] if w['resets']
-            and w['used'] >= (STOP_SHORT if w['minutes'] < 1440 else STOP_LONG)]
-    return max(full) if full and max(full) > now() else None
+def pause(db, ids=None):
+    """The user stops everyone, or only some. Nothing starts again by itself."""
+    if ids is None:
+        base.put(db, 'paused', str(now()))
+    for i in ids or ():
+        db.execute('UPDATE agents SET paused = ? WHERE id = ?', (now(), i))
+    base.note(db, None, '叫停' + ('全部' if ids is None else '、'.join(
+        people.name_of(db, i) for i in ids)))
+
+
+def resume(db, ids=None, by=None):
+    """Go on. Whoever was in the middle of something is told, the others need no wake-up."""
+    if ids is None:
+        db.execute("DELETE FROM meta WHERE key = 'paused'")
+        ids = [a['id'] for a in people.team(db)]
+    for i in ids:
+        db.execute('UPDATE agents SET paused = NULL WHERE id = ?', (i,))
+        busy = one(db, "SELECT 1 FROM tasks WHERE owner = ? AND state = 'doing' UNION SELECT 1"
+                       " FROM letters WHERE recipient = ? AND state = 'read'", i, i)
+        if busy and i != by and not base.get(db, 'paused'):
+            post(db, None, [i], 'ask', '用户点了「继续」：接着做手上的事。')
+    base.note(db, None, '继续')
 
 
 def wake_text(root):
@@ -142,7 +162,7 @@ def due(db, agent):
     """Is there a reason to wake this agent now, and is it time?"""
     if agent['wake_count'] >= TRIES or paused(db, agent):
         return False
-    if agent['wake_claim'] and now() - agent['wake_claim'] < CLAIM:
+    if agent['wake_claim'] and now() - agent['wake_claim'] < CLAIM or quota.until(db, agent):
         return False
     if unread(db, agent['id']):
         if not agent['wake_sent']:
@@ -151,7 +171,7 @@ def due(db, agent):
         return waited >= AGAIN and people.idle(db, agent) >= people.IDLE
     if agent['wake_sent'] and now() - agent['wake_sent'] < AGAIN:
         return False
-    return bool(stalled(db, agent))
+    return bool(stalled(db, agent)) or cut_off(db, agent)
 
 
 def pump(db, root, by):
@@ -161,13 +181,9 @@ def pump(db, root, by):
         kind = people.adapter(agent)
         if not kind.PUSH or not agent['session'] or agent['id'] == by or not due(db, agent):
             continue
-        if not kind.ask('can_wake'):
+        if not kind.ask('can_wake') or not quota.first(db, agent):
             continue
         session = agent['session'].split(':', 1)[1]
-        until = blocked_until(kind.ask('quota', session))
-        if until:
-            db.execute('UPDATE agents SET held_until = ? WHERE id = ?', (until, agent['id']))
-            continue
         if _claim(db, agent, by):
             ok, detail = kind.ask('wake', session, wake_text(root))
             _woken(db, agent['id'], None if ok else (detail or '没有说明'))
@@ -189,12 +205,13 @@ def _claim(db, agent, by):
 
 def _woken(db, agent_id, error):
     with tx(db):
-        if not (unread(db, agent_id) or one(
+        agent = one(db, 'SELECT * FROM agents WHERE id = ?', agent_id)
+        if not (unread(db, agent_id) or cut_off(db, agent) or one(
                 db, "SELECT 1 FROM letters WHERE recipient = ? AND state = 'read'", agent_id)):
             db.execute('UPDATE agents SET wake_claim = NULL WHERE id = ?', (agent_id,))
             return      # it finished everything in the meantime
         db.execute('UPDATE agents SET wake_claim = NULL, wake_sent = ?, wake_error = ?,'
-                   ' wake_count = wake_count + 1, held_until = NULL WHERE id = ?',
+                   ' wake_count = wake_count + 1 WHERE id = ?',
                    (now(), error, agent_id))
         if error is None:
             mark_notified(db, agent_id)
@@ -255,18 +272,18 @@ def alive(pid):
     return True
 
 
-def reason_to_stop(db, agent, was_paused):
+def reason_to_stop(db, agent):
     """Why `watch` should end now, or None. Marks the letters as announced."""
     if agent['successor']:
         return '你已经由 %s 接替，不用再听了。' % people.name_of(db, agent['successor'])
     if agent['left_at']:
         return '你已经交班，监听结束。'
-    if paused(db, agent):
+    if paused(db, agent) or not (
+            unread(db, agent['id']) or stalled(db, agent) or cut_off(db, agent)):
         return None
-    if was_paused:
-        with tx(db):
-            mark_notified(db, agent['id'])
-        return '用户点了「继续」。'
+    quota.refresh(db)      # a turn started without quota would only die, and the listener with it
+    if quota.until(db, agent) or not quota.first(db, agent):
+        return None
     with tx(db):
         new = unread(db, agent['id'])
         if new:
@@ -276,7 +293,7 @@ def reason_to_stop(db, agent, was_paused):
         if old:
             mark_notified(db, agent['id'])
             return '有 %d 件读过没做完的事，聊天已经 10 分钟没动。' % len(old)
-    return None
+    return '额度恢复了，手上的任务还没做完。'
 
 
 def watch(root, agent_id, pid_hint=None, tick=5, say=print):
@@ -291,7 +308,6 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
     chain = [pid_hint] if pid_hint else hosts(os.getpid())
     db, trouble = base.open_box(root), 0
     can, last, beat = ' '.join(people.hands()), now(), 0
-    was_paused = paused(db, one(db, 'SELECT * FROM agents WHERE id = ?', agent_id))
     try:
         while True:
             try:
@@ -308,12 +324,12 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
                     beat = t
                     if not base.get(db, 'registered') and base.register(root):
                         base.put(db, 'registered', '1')
+                    quota.refresh(db)
                     pump(db, root, agent_id)
-                why = reason_to_stop(db, agent, was_paused)
+                why = reason_to_stop(db, agent)
                 if why:
                     say(why)
                     return
-                was_paused = paused(db, agent)
                 trouble = 0
             except sqlite3.Error as e:
                 trouble += 1

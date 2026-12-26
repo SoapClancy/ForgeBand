@@ -300,12 +300,23 @@ class Vendors(Case):
         path = os.path.join(folder, 's1.jsonl')
         self.write(path, lines)
         self.assertEqual(self.ask('claude', 'about', 's1'),
-                         {'model': 'm-1', 'effort': 'high', 'context_tokens': 12})
-        self.assertFalse(self.ask('claude', 'limited', 's1'))
-        self.write(path, lines + [{'type': 'assistant', 'error': 'rate_limit',
-                                   'isApiErrorMessage': True, 'message': {'model': 'x'}}])
-        self.assertTrue(self.ask('claude', 'limited', 's1'))
+                         {'model': 'm-1', 'effort': 'high', 'context_tokens': 12, 'tokens': 12})
+        self.assertIsNone(self.ask('claude', 'quota', 's1'))
+        died = {'type': 'assistant', 'error': 'rate_limit', 'timestamp': '2026-12-26T10:00:00.0Z',
+                'quotaLimits': {'resetsAt': 1798300000, 'rateLimitType': 'five_hour'},
+                'isApiErrorMessage': True, 'message': {'model': 'x'}}
+        self.write(path, lines + [died])
         self.assertEqual(self.ask('claude', 'about', 's1')['model'], 'm-1')
+        window = {'minutes': 300, 'used': 100, 'resets': 1798300000}
+        self.assertEqual(self.ask('claude', 'quota', 's1'),
+                         {'at': 1798279200, 'windows': [window]})
+        again = [dict(lines[0], timestamp='2026-12-26T1%d:00:00.0Z' % h) for h in (1, 2)]
+        self.write(path, lines + [died] + again)      # it answered again: the window is open
+        self.assertEqual(self.ask('claude', 'quota', 's1'),
+                         {'at': 1798282800, 'windows': [dict(window, used=None)]})
+        self.write(path, lines + again + [dict(died, quotaLimits={
+            'resetsAt': 1798300000, 'rateLimitType': 'seven_day'})])
+        self.assertEqual(self.ask('claude', 'quota', 's1')['windows'][0]['minutes'], 10080)
 
     def write(self, path, records):
         with open(path, 'w') as f:

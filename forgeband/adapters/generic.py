@@ -5,6 +5,7 @@ Everything left out falls back to the honest "don't know" below. The core never 
 """
 
 PROVIDER = None    # name prefix, e.g. 'acme'. None: the agent says who it is with `join --new`
+ACCOUNT = None     # chats that share one quota share this name. None: every chat has its own
 PUSH = False       # True: an idle chat can be woken from outside with wake()
 SKILLS = '~/.agents/skills'
 
@@ -53,15 +54,11 @@ def life(session):
 
 
 def quota(session):
-    """{'account': str, 'at': time, 'windows': [{'minutes', 'used', 'resets'}]} or None."""
+    """{'at': time, 'windows': [{'minutes', 'used', 'resets'}]} or None. `used` is a percentage;
+    None means only that the window is open again."""
     return None
 
 
 def about(session):
     """Any of model, effort, context (percent), tokens. Leave out what is unknown."""
     return {}
-
-
-def limited(session):
-    """True if the chat's last record says it stopped at a usage limit."""
-    return False
