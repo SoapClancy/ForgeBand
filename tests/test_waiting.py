@@ -1,6 +1,5 @@
 """Nothing free: the tool tries again for whoever waits, then asks those who have it."""
 import contextlib
-import json
 import os
 import re
 import sqlite3
@@ -12,6 +11,8 @@ import test_models
 from test_models import OLD, P1, P2, P3, PAD, PHONE
 from util import until
 
+GOT = '你排队等的设备：领到了'
+
 
 class Waiting(test_models.Models):
     """b is in another project than a and c."""
@@ -22,6 +23,7 @@ class Waiting(test_models.Models):
         for chat in (self.a, self.c):
             chat.run('inbox')
         self.b.run('inbox', cwd=self.other)
+        self.b.name = re.search('你是 ([\\w-]+)', self.b.run('state', cwd=self.other)).group(1)
 
     def news(self, chat):
         return chat.run('inbox', cwd=self.other if chat is self.b else self.project)
@@ -36,8 +38,8 @@ class Waiting(test_models.Models):
                        cwd=self.tool, env=dict(self.env, PYTHONPATH=self.tool), check=True)
 
     def all_taken(self):
-        self.claim(self.a, P1, P2, more=['--minutes', '200'])
-        self.claim(self.c, P3, OLD, more=['--minutes', '200'])
+        self.claim(self.a, P1, P2, more=['--minutes', '240'])
+        self.claim(self.c, P3, OLD, more=['--minutes', '240'])
 
     def test_it_is_told_how_to_wait(self):
         self.all_taken()
@@ -49,20 +51,20 @@ class Waiting(test_models.Models):
         self.all_taken()
         self.assertIn('替你排上队了', self.queue())
         self.a.run('device', 'release', P1, '--leave-on')      # an older tool would do no more:
-        self.assertIn('领到了', self.news(self.b))      # it has it at once
+        self.assertIn(GOT, self.news(self.b))      # it has it at once
         self.assertIn('other', self.a.run('device', 'list'))
 
     def test_who_lets_its_time_pass(self):
         self.claim(self.a, P1, P2)
-        self.claim(self.c, P3, OLD, more=['--minutes', '200'])
+        self.claim(self.c, P3, OLD, more=['--minutes', '240'])
         self.queue()
         for minutes in range(5, 30, 5):
             self.beat(300)
-            self.assertNotIn('领到了', self.news(self.b), minutes)
+            self.assertNotIn(GOT, self.news(self.b), minutes)
         self.beat(400)
-        self.assertRegex(self.news(self.b), '你排队等的设备：领到了')
+        self.assertIn(GOT, self.news(self.b))
         self.beat(400)
-        self.assertNotIn('领到了', self.news(self.b))      # once is enough
+        self.assertNotIn(GOT, self.news(self.b))      # once is enough
 
     def test_after_fifteen_minutes_the_others_are_asked(self):
         self.all_taken()
@@ -74,7 +76,7 @@ class Waiting(test_models.Models):
         for chat, some in ((self.a, 'ForgeBand 01'), (self.c, 'ForgeBand 03')):
             said = self.news(chat)
             self.assertIn('有人等你占着的设备：%s（other）要 %s' % (self.b.name, PHONE), said)
-            self.assertIn(some, said.split('你占着')[1])
+            self.assertIn(some, said.split('。你占着')[1])
         said = self.news(self.b)
         self.assertIn('已经请 %s（project）、%s（project） 让出来' % (self.a.name, self.c.name), said)
         self.beat(301)
@@ -98,7 +100,7 @@ class Waiting(test_models.Models):
         self.assertIn('有人等你', self.news(self.a))      # the time it named has come
         self.a.run('device', 'release', P2, '--leave-on')
         self.assertNotIn('有人等你', self.a.run('inbox'))      # and that is an answer as well
-        self.assertIn('领到了', self.news(self.b))
+        self.assertIn(GOT, self.news(self.b))
 
     def test_nobody_waits_for_it(self):
         self.all_taken()
@@ -114,17 +116,17 @@ class Waiting(test_models.Models):
         self.later(1)
         self.queue(self.b)
         self.a.run('device', 'release', P1, '--leave-on')
-        self.assertIn('领到了', self.news(d))
-        self.assertNotIn('领到了', self.news(self.b))
+        self.assertIn(GOT, self.news(d))
+        self.assertNotIn(GOT, self.news(self.b))
         self.a.run('device', 'release', P2, '--leave-on')
-        self.assertIn('领到了', self.news(self.b))
+        self.assertIn(GOT, self.news(self.b))
 
     def test_it_waits_no_longer(self):
         self.all_taken()
         self.queue()
         self.assertIn('不再替你排队', self.b.run('device', 'release', cwd=self.other))
         self.a.run('device', 'release', '--leave-on')
-        self.assertNotIn('领到了', self.news(self.b))
+        self.assertNotIn(GOT, self.news(self.b))
         self.queue(self.a, OLD)
         self.later(1)
         self.c.run('device', 'release', '--leave-on')
@@ -144,11 +146,12 @@ class Waiting(test_models.Models):
     def test_whoever_took_over_waits_on(self):
         self.all_taken()
         self.queue()
+        self.later(700)
         d = self.chat('claude-9')
         d.run('join', '--takeover', self.b.name, cwd=self.other)
         d.run('inbox', cwd=self.other)
         self.a.run('device', 'release', P1, '--leave-on')
-        self.assertIn('领到了', d.run('inbox', cwd=self.other))
+        self.assertIn(GOT, d.run('inbox', cwd=self.other))
 
     def test_open_and_nobody_claimed_them(self):
         """No AI can be asked for these: maybe the user has them."""
@@ -164,10 +167,8 @@ class Waiting(test_models.Models):
         self.all_taken()
         self.queue()
         self.beat(4 * 3600 + 1)
-        self.claim(self.a, P1, P2, more=['--minutes', '200'])
-        self.claim(self.c, P3, OLD, more=['--minutes', '200'])
-        self.assertIn('领到了' if '领到了' in self.b.run('state', cwd=self.other) else '不再替你排',
-                      self.news(self.b))
+        self.assertIn('不再替你排', self.news(self.b))
+        self.assertNotIn('在等', self.a.run('device', 'list'))
 
     def test_everybody_can_see_who_waits(self):
         self.all_taken()
@@ -186,21 +187,18 @@ class Waiting(test_models.Models):
 
     def test_from_a_sandbox(self):
         """It may not write what is shared: somebody outside does all of it."""
-        self.all_taken()
+        self.claim(self.b, P1, P2)
+        self.claim(self.a, P3, OLD)
+        x = self.chat('acme-1').join()
+        x.run('inbox')
         self.sandboxed()
-        self.assertIn('代办', self.claim(self.b, PHONE, more=['--wait']))
-        os.rename(os.path.join(self.tmp, 'sims-2'), os.path.join(self.tmp, 'sims'))
-        self.outside(self.c)
-        with contextlib.closing(sqlite3.connect(os.path.join(self.other, '.forgeband', 'band.db'))) as db:
-            asked = [json.loads(r[0]) for r in db.execute("SELECT value FROM meta WHERE key LIKE 'device-%'")]
-        self.assertEqual(asked, [['claim', [[PHONE], '跑界面测试', None, False, True]]])
-        d = self.chat('claude-8')
-        d.run('join', cwd=self.other)
-        d.run('inbox', cwd=self.other)
-        d.watch(cwd=self.other)      # somebody outside of the sandbox, in that project
-        until(lambda: '替你排上队了' in self.b.run('inbox', cwd=self.other))
-        self.a.run('device', 'release', P1, '--leave-on')
-        self.assertIn('领到了', self.news(self.b))
+        self.assertIn('代办', self.claim(x, PHONE, more=['--wait']))
+        self.sims()
+        self.outside(self.a)
+        until(lambda: not self.waiting())
+        self.assertIn('替你排上队了', x.run('inbox'))
+        self.b.run('device', 'release', P1, '--leave-on', cwd=self.other)
+        self.assertIn(GOT, x.run('inbox'))
 
 
 for name in [n for n in dir(test_models.Models) if n.startswith('test_')]:

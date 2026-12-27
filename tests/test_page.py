@@ -441,7 +441,7 @@ class Clicks(Panel):
 
 SIMS = """
 const sim_ = (name, more) => ({ name, mood: "busy", state: "在用", words: ["甲（一）登记着：量内存"], on: true, cpu: 6.6, bytes: 3.5 * 2 ** 30, crash: [], facts: [["编号", [name]], ["系统", ["iOS 27.3"]], ["开着的应用", []]], ...more });
-const seen = (devices, more) => ({ ok: true, good: NOW, at: NOW, devices, needs: [], off: [], taken: [], all: { cpu: 91, memory: 44, bytes: 64 * 2 ** 30, busy: true, sims: [22.6, 14 * 2 ** 30] }, ...more });
+const seen = (devices, more) => ({ ok: true, good: NOW, at: NOW, devices, needs: [], off: [], taken: [], waits: [], all: { cpu: 91, memory: 44, bytes: 64 * 2 ** 30, busy: true, sims: [22.6, 14 * 2 ** 30] }, ...more });
 const looked = s => { globalThis.sims = s; T.look(); settle(); };
 start(data([q])); go("#sims");
 const says = (where, ...parts) => parts.forEach(x => { if (!id(where).textContent.includes(x)) throw new Error("没有「" + x + "」：" + id(where).textContent); });
@@ -482,6 +482,11 @@ class Sims(unittest.TestCase):
             same([id("answer").textContent, document.title], ["有 1 件事要你管", "(1) ForgeBand"]);
             go("#/q"); same([id("needs").hidden, document.title], [true, "(1) ForgeBand"]);
             looked(seen([sim_("手机")])); same(document.title, "ForgeBand");""")
+
+    def test_who_waits_for_one(self):
+        self.js(SIMS + """
+            looked(seen([], { waits: ["甲（p）在等 iPhone，16 分钟了，已经请 乙 让出来"] })); says("sims", "在排队的"); says("sims", "已经请 乙 让出来");
+            looked(seen([])); same(id("sims").textContent.includes("在排队的"), false);""")
 
     def test_who_took_what_stays_until_it_is_read(self):
         """It is known by when it was, not by the words: those get a date after midnight."""
