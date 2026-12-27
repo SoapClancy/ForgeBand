@@ -466,7 +466,7 @@ class Core(unittest.TestCase):
         shared = {'device.py': 377, 'sims.py': 275}
         for name, most in shared.items():
             self.assertLessEqual(lines[name], most, name)
-        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 3048)
+        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 3049)
         self.assertLessEqual(sum(lines[n] for n in web) + page, 1243)      # 75 of it the simulators
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 150, name)

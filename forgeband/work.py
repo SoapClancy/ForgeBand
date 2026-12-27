@@ -314,7 +314,8 @@ def since_review(db, me_id, candidate):
     """For who is asked: the version it saw last, what changed since, what it has to confirm."""
     i, version = candidate['task'], candidate['version']
     pending = ['#%d' % r['id'] for r in rows(db, "SELECT * FROM items WHERE task = ? AND"
-               " state = 'fixed' AND kind = 'issue'", i) if confirmer(db, r) in (me_id, None)]
+               " state = 'fixed' AND kind = 'issue'", i) if confirmer(db, r) == me_id or (
+                   confirmer(db, r) is None and may_review(db, me_id, i))]
     pending = ['等你确认：' + '、'.join(pending)] if pending else []
     old = one(db, 'SELECT version FROM candidates c JOIN reviews r ON c.id = r.candidate'
                   ' WHERE c.task = ? AND r.reviewer = ? AND c.id < ? ORDER BY r.id DESC LIMIT 1',
