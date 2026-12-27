@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 from util import Case, until
 
@@ -214,6 +215,15 @@ class Backup(Case):
         self.assertEqual(sorted(os.listdir(self.folder)), self.saved())
         for name in self.saved():
             self.assertEqual(self.look(name, 'PRAGMA integrity_check'), 'ok')
+
+    def test_a_write_is_on_the_disk_before_it_counts(self):
+        """Not only in the drive's cache, which a power cut empties. It is a setting of each
+        connection, so look at the ones the tool opens."""
+        with mock.patch.dict(os.environ, BAND_LOCAL=os.path.join(self.tmp, 'local')):
+            for db in (self.base.open_box(self.project), self.base.machine()):
+                self.assertEqual([db.execute('PRAGMA ' + rule).fetchone()[0] for rule in
+                                  ('synchronous', 'fullfsync', 'foreign_keys')], [2, 1, 1])
+                db.close()
 
 
 if __name__ == '__main__':

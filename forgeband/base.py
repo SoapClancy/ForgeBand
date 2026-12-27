@@ -334,8 +334,8 @@ def broken(root, why):
 def raw(path, wait=30):
     db = sqlite3.connect(path, timeout=wait, isolation_level=None)
     db.row_factory = sqlite3.Row
-    db.execute('PRAGMA foreign_keys = ON')
-    db.execute('PRAGMA synchronous = FULL')
+    for rule in ('foreign_keys = ON', 'synchronous = FULL', 'fullfsync = ON'):      # a Mac's plain
+        db.execute('PRAGMA ' + rule)      # fsync may leave the last writes in the drive's cache
     return db
 
 
