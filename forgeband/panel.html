@@ -667,8 +667,8 @@ $("choose").addEventListener("click", () => { $("choose").setAttribute("aria-exp
 const it = () => ({ project: shown.project, agents: [shown.agent] });
 $("reply").addEventListener("submit", async e => {
   e.preventDefault();
-  const to = whom();
-  if (await single(it(), $("told"))) drafts.delete(to);
+  const to = whom(), sent = $("line").value;
+  if (await single(it(), $("told")) && drafts.get(to) === sent) drafts.delete(to);      // or the next one was begun
 });
 $("hold").addEventListener("click", () => act("stop", it(), "", $("told")));
 $("resume").addEventListener("click", () => act("continue", it(), "", $("told")));

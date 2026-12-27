@@ -77,7 +77,7 @@ def remove(path, busy, version):
     if os.path.islink(path) or not os.path.isdir(path):
         return os.remove(path)
     if any((w + os.sep).startswith(base.real(path) + os.sep) for w in busy):
-        return '别的任务在用，或有人还没审完，别动'
+        return '别的任务在用，或有人还没审完、在等回话，别动'
     found = checkouts(path)
     for d, why in ((d, w) for d in found for w in [only_here(d, version)] if w):
         return '%s %s' % (os.path.relpath(d, os.path.dirname(path)), why)
@@ -101,11 +101,11 @@ def files(db, root, i, here):
     busy = [base.real(w) for t in active for w in (
         t[1] or tmp + '/none', os.path.join(tmp, str(t[1]).split('/.forgeband/tmp/')[-1]))]
     busy += [base.real(top) for _ in rows(db, '''SELECT max(id), state FROM letters JOIN messages
-        ON id = message WHERE task = ?1 AND (job = 'review' AND (read OR handled) OR (state = 'read'
-        OR kind = 'ask' AND reply_to AND state != 'handled') AND recipient IS NOT (SELECT owner
-        FROM tasks WHERE id = ?1)) AND recipient IN (SELECT id FROM agents WHERE left_at IS NULL)
-        GROUP BY recipient, job HAVING state != 'handled'
-        ''', i)]      # somebody else was asked, began (or waits for an answer), and is not done
+        ON id = message WHERE task = ?1 AND (job = 'review' AND (read OR handled) OR state = 'read'
+        AND recipient IS NOT (SELECT owner FROM tasks WHERE id = ?1) OR kind = 'ask' AND reply_to
+        AND state != 'handled' AND sender IN (SELECT id FROM agents WHERE left_at IS NULL)) AND
+        recipient IN (SELECT id FROM agents WHERE left_at IS NULL) GROUP BY recipient, job HAVING
+        state != 'handled' ''', i)]      # somebody began, or waits for an answer, and is not done
     if os.path.isdir(top) and base.real(top) != top:
         kept.append('- %s：它或它上面有链接，通到别处，没动' % top)
     elif os.path.isdir(top):

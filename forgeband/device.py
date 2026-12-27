@@ -101,10 +101,11 @@ def runs(use, running, phones=None):
     if kind == '真机':
         if not phones and re.search('devicectl .*-(-device|d)[ =][0-9A-Fa-f]{8}-', running):
             return True
-        names = [x + name for x in ('NAME', 'DEVICE') if name[1:]] + [
+        end = '' if len(name.encode()) > 1 else ','      # one letter: only if that is all
+        names = [x + name + end for x in ('NAME', 'DEVICE')] + [
             x + '00008' for x in ('ID', 'DEVICE', '-D', '-U', '-I') if not phones]
-        running = ' '.join(p for p in re.split(r'\n|\s(?=--?[A-Za-z])', running)
-                           if 'Simulator' not in p)      # one command may test on both
+        running = ','.join(p for p in re.split(r'\n|\s(?=--?[A-Za-z])', running)
+                           if 'Simulator' not in p) + ','      # one command may test on both
     return any(n in key(running) for n in names)
 
 
