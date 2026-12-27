@@ -139,8 +139,7 @@ def data():
                 out.append(dict(snapshot(db, root), name=name))
         except Exception as e:      # one unreadable project must not hide the others
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
-                '这个项目的记录打不开，要你决定怎么办'], 'broken': str(e) if isinstance(e, Stop)
-                        else '读不出来：%s %s' % (type(e).__name__, e)})
+                '这个项目的记录打不开，要你决定怎么办'], 'broken': str(base.failed(root, e))})
     try:
         uses = device.listed()
     except (OSError, sqlite3.Error):

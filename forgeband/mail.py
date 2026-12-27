@@ -401,7 +401,7 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
             except (sqlite3.Error, Stop) as e:
                 trouble += 1
                 if trouble >= 5:
-                    say('监听读不了数据库：%s。请告诉用户。' % e)
+                    say('监听停了。请告诉用户：%s' % base.failed(root, e))
                     return False
             sys.stdout.flush()
             time.sleep(tick)

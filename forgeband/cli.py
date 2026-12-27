@@ -102,8 +102,7 @@ def c_join(db, c):
     if not c.is_git:
         print('这里不是 Git 项目：一般和高风险的任务要审查一个提交，先问用户要不要 git init。')
     if not people.roles_of(db, i):
-        print('你还没有角色：band role %s（可以几个）'
-              % '/'.join(t for t, _ in people.role_cards().values()))
+        print('你还没有角色：band role %s（可以几个）' % '/'.join(t for t, _ in people.role_cards().values()))
     for part in (rules_text(db, c.me, c.as_name, c.root), cards(db, c.me, c.root),
                  view.page(db, c.root, c.me)):
         if part:
@@ -442,8 +441,8 @@ def parser():
 
 
 class Call:
-    me = None
-    as_name = None
+    me = as_name = None
+    root = ''
 
 
 def pull(argv, name):
@@ -505,7 +504,7 @@ def main(argv):
         print('没有写进去：%s' % e)
         code = 2
     except (sqlite3.DatabaseError, OSError) as e:
-        print('写不了：%s\n（这个聊天可能没有 %s 的写权限）' % (e, c.root) if base.denied(e) else '出错了：%s' % e)
+        print(base.failed(c.root, e))
         code = 2
     if db is not None and c.me is not None:
         with contextlib.suppress(sqlite3.Error):

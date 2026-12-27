@@ -68,10 +68,8 @@ def local():
     """Machine-wide state: inside the tool's own repository, never elsewhere."""
     if os.environ.get('BAND_LOCAL'):
         return os.environ['BAND_LOCAL']
-    versions = os.path.dirname(CODE)
-    if os.path.basename(versions) == 'versions':
-        return os.path.dirname(versions)
-    return os.path.join(CODE, '.local')
+    above, name = os.path.split(os.path.dirname(CODE))
+    return above if name == 'versions' else os.path.join(CODE, '.local')
 
 
 # ---- where the project is
@@ -301,7 +299,7 @@ def backup(db, root, keep=10):
     Returns what went wrong, if anything."""
     folder, t = os.path.join(root, BOX, 'backup'), time.time()
     name = 'band-%s-%03d.db' % (time.strftime('%Y%m%d-%H%M%S', time.localtime(t)), t % 1 * 1000)
-    part = os.path.join(folder, 'part-%d' % os.getpid())
+    part = os.path.join(folder, 'part-%d-%s' % (os.getpid(), uuid.uuid4().hex))      # nobody has it
     if os.path.islink(folder):      # another project may use it too, and lose its copies here
         return '%s 是通到别处的链接，别的项目可能也在用。换成真的文件夹才备份' % folder
     try:
@@ -320,9 +318,9 @@ def backup(db, root, keep=10):
     finally:
         with contextlib.suppress(OSError):
             for left in os.scandir(folder):      # ours, or of somebody killed long ago
-                made = re.fullmatch(r'part-(\d+)(-journal|-wal|-shm)?', left.name)
-                with contextlib.suppress(OSError):
-                    if made and (made[1] == str(os.getpid()) or t - os.lstat(left).st_mtime > 3600):
+                made = re.fullmatch(r'part-\d+(-[\da-f]{32})?(-journal|-wal|-shm)?', left.name)
+                with contextlib.suppress(OSError):      # its owner was faster
+                    if left.path.startswith(part) or made and t - os.lstat(left).st_mtime > 3600:
                         os.remove(left.path)
 
 
@@ -344,10 +342,25 @@ def raw(path, wait=30):
     return db
 
 
-def denied(e):
-    text = str(e)
-    return isinstance(e, PermissionError) or 'readonly' in text or 'unable to open' in text \
-        or 'not permitted' in text or 'authorization denied' in text
+def failed(root, e):
+    """What to say when the records could not be read or written. Only damage asks for a copy: what
+    was written since is not in it, and would be lost for a full disk or a busy moment."""
+    text, box = str(e), os.path.join(root, BOX)
+    if isinstance(e, Stop):
+        return e
+    if re.search('malformed|not a database', text):
+        with contextlib.suppress(sqlite3.Error), \
+                contextlib.closing(raw(os.path.join(box, 'band.db'), 3)) as db:
+            if one(db, 'PRAGMA quick_check')[0] == 'ok':      # then it is the other one
+                return Stop('团队数据库是好的，坏的是几个项目共用的 %s（%s）。请用户把它挪走，会自己重建；'
+                            '占着设备的要重新登记。' % (os.path.join(local(), 'machine.db'), e))
+        return broken(root, e)
+    if isinstance(e, PermissionError) or re.search(
+            'readonly|unable to open|not permitted|authorization denied', text):
+        return Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
+    why = '正被别的程序占着，过一会儿再试。' if 'locked' in text else '硬盘可能满了或断开了：先腾出地方、接好，再试。' \
+        if re.search('full|disk I/O|No space', text) else ''
+    return Stop('出错了：%s（%s）。%s' % (e, type(e).__name__, why and why + '记录没有坏，不用恢复备份。'))
 
 
 def private(folder):
@@ -413,9 +426,7 @@ def open_box(root, create=False, wait=30):
         one_place(db, real(root))
         return db
     except (OSError, sqlite3.DatabaseError) as e:
-        if denied(e):
-            raise Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
-        raise broken(root, e)
+        raise failed(root, e)
     finally:
         if hold is not None:
             os.close(hold)

@@ -101,9 +101,7 @@ def me(db, as_name=None, env=os.environ):
             raise Stop('--as 要写加入时发给你的完整名字，包括末尾 4 位数字。')
         return row
     kind, session = detect(env)
-    if not kind:
-        return None
-    return one(db, 'SELECT * FROM agents WHERE session = ?', '%s:%s' % (kind.name, session))
+    return kind and one(db, 'SELECT * FROM agents WHERE session = ?', kind.name + ':' + session)
 
 
 def must(db, as_name=None, env=os.environ, writing=True):

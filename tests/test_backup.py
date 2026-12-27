@@ -204,6 +204,17 @@ class Backup(Case):
         self.assertIn('没备份成：%s 是通到别处的链接' % self.folder, self.close())
         self.assertEqual(os.listdir(elsewhere), [])
 
+    def test_the_other_database_is_the_damaged_one(self):
+        """The one all projects share: nobody may put back a copy of the team's for that."""
+        self.close()
+        self.a.run('device', 'claim', '应用:Foo', '--for', '试')
+        shared = os.path.join(self.tmp, 'local', 'machine.db')
+        with open(shared, 'r+b') as f:
+            f.write(b'rubbish' * 200)
+        out = self.a.run('device', 'claim', '应用:Bar', '--for', '试', code=2)
+        self.assertIn('坏的是几个项目共用的 ' + shared, out)
+        self.assertNotIn('恢复哪一份', out)
+
     def test_sixteen_at_once(self):
         script = ('import sys; sys.path.insert(0, sys.argv[1])\nfrom forgeband import base\n'
                   'db = base.open_box(sys.argv[2])\n'
