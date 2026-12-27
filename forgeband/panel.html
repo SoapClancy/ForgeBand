@@ -795,12 +795,18 @@ function writing(box, form, place) {      // Enter is a new line; with ⌘ it se
   box.addEventListener("keydown", e => {
     if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
+    if (e.repeat) return;      // held down, it would go on trying
     if (!form.querySelector(".go").disabled) form.requestSubmit();
     else if (box === $("body") && !mine().length) $("said").textContent = "还没选发给谁。";
   });
+  let going = false;      // until the box is empty again, or the same letter would go out twice
   return async (to, where, what = "send", bare = false) => {
     const text = box.value, from = place();
-    if (!text.trim() && !bare || !await act(what, to, text, where)) return;
+    if (going || !text.trim() && !bare) return;
+    going = true;
+    const sent = await act(what, to, text, where);
+    going = false;
+    if (!sent) return;
     if (drafts.get(from) === text) drafts.delete(from);
     if (place() === from && box.value === text) { box.value = ""; grow(); }      // or it is about somebody else by now
   };

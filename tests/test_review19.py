@@ -12,7 +12,7 @@ class Slow(test_page.Script):
         self.js("""
             let finish;
             answer = () => new Promise(resolve => {finish=resolve});
-            open("/p",1); id("line").value="第一句"; press(id("line"),"Enter");
+            open("/p",1); id("line").value="第一句"; send(id("line"));
             id("line").value="下一句"; press(id("line"),"Escape"); same(id("side").hidden,true);
             finish({done:["p"],bad:[]}); settle();
             open("/p",1); same(id("line").value,"下一句");""")

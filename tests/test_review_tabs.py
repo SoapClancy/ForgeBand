@@ -10,12 +10,12 @@ class Turned(test_page.Script):
     def test_it_never_goes_to_another_project(self):
         """Same number, same words, a project that vanishes, and turning in the middle of it all."""
         self.js("""
-            pick("/p", 1); go("#/q"); pick("/q", 1); id("body").value = "给 q"; press(id("body"), "Enter");
+            pick("/p", 1); go("#/q"); pick("/q", 1); id("body").value = "给 q"; send(id("body"));
             same(posts.map(x => x.to), [[{ project: "/q", agents: [1] }]]);
             go("#/p"); id("body").value = "给 p";
             refresh(data([q])); same([id("body").value], [""]);      // /p cannot be read for a moment
             refresh(data([p(), q])); same([id("body").value], ["给 p"]);
-            press(id("body"), "Enter"); same(posts[1].to, [{ project: "/p", agents: [1] }]);
+            send(id("body")); same(posts[1].to, [{ project: "/p", agents: [1] }]);
             open("/p", 2); id("line").value = "只给 b"; go("#/q"); same(id("side").hidden, true);
             open("/q", 1); same(id("line").value, ""); go("#/p"); open("/p", 2); same(id("line").value, "只给 b");""")
 
@@ -23,7 +23,7 @@ class Turned(test_page.Script):
         """Turned while it is sent: what waits in the other project is another letter."""
         self.js("""
             go("#/q"); id("body").value = "继续"; go("#/p"); pick("/p", 1); id("body").value = "继续";
-            id("body").fire("keydown", { key: "Enter" });
+            id("body").fire("keydown", { key: "Enter", metaKey: true });
             location.hash = "#/q"; T.draw(world, true); settle();
             same([posts.length, id("body").value], [1, "继续"]);""")
 

@@ -268,6 +268,7 @@ class Script(unittest.TestCase):
                 same([posts, id(box).value, kept], [[], "第一行", 0]);      // the browser itself begins a new line
                 press(id(box), "Enter", 0, { [box === "body" ? "metaKey" : "ctrlKey"]: true }); same([posts.length, id(box).value], [1, ""]); posts.length = 0;
             }
+            open("/p", 1); id("line").value = "按住了"; press(id("line"), "Enter", 0, { metaKey: true, repeat: true }); same(posts, []);
             pick("/p", 1); id("body").value = "x"; send(id("body")); same([posts, id("said").textContent, id("body").value], [[], "还没选发给谁。", "x"]);""")
 
     def test_a_reply_that_did_not_get_out_stays(self):
