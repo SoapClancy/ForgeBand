@@ -6,139 +6,240 @@
 <title>ForgeBand</title>
 <style nonce="{{KEY}}">
 :root {
-  --page: #f3f4f4; --card: #ffffff; --ink: #16191b; --soft: #5b6367; --faint: #7d868a;
-  --line: #e1e4e5; --track: #dfe4e6; --fill: #5a6d78;
-  --good: #0aac23; --warn: #fbb315; --hot: #f18a59; --bad: #dc3c3d;
-  --call: #fff6e0; --call-line: #ecd08a;
+  --page: #ffffff; --ink: #1c1c1a; --soft: #6a6a65; --faint: #92928b; --line: #e8e7e3; --hover: #f6f6f3; --quiet: #f1f0ec;
+  --track: #e6e5e0; --fill: #7c8790; --pick: #eef4fb; --blue: #2f6db5; --good: #14994a; --warn: #c98a0b; --bad: #d43636;
+  --lift: 0 1px 2px rgb(0 0 0 / .05), 0 8px 28px rgb(0 0 0 / .09);
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #121415; --card: #191b1c; --ink: #eceeee; --soft: #a5adb0; --faint: #868f93;
-    --line: #2b2f31; --track: #30363a; --fill: #8ea3af;
-    --call: #2a2413; --call-line: #574818;
+    --page: #1a1a19; --ink: #ecece8; --soft: #a8a7a0; --faint: #807f78; --line: #333230; --hover: #242423; --quiet: #2b2b29;
+    --track: #3a3936; --fill: #9aa6ae; --pick: #1f2a36; --blue: #7db3ee; --good: #3fbf68; --warn: #e5ae35; --bad: #ff6b66;
+    --lift: 0 1px 2px rgb(0 0 0 / .3), 0 8px 28px rgb(0 0 0 / .45);
   }
 }
 * { box-sizing: border-box; }
-body {
-  margin: 0; background: var(--page); color: var(--ink);
-  font: 14px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
-  font-variant-numeric: tabular-nums;
-}
-main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 190px; }
-button, select, textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--card); padding: 6px 12px; }
-button { cursor: pointer; white-space: nowrap; }
-button:hover { border-color: var(--faint); }
-button:disabled { opacity: .5; cursor: default; }
-button.main { background: var(--ink); color: var(--card); border-color: var(--ink); }
-:focus-visible { outline: 2px solid var(--fill); outline-offset: 1px; }
-.account button { padding: 1px 9px; font-size: 13px; }
-#write { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); }
-#write form { max-width: 1120px; margin: 0 auto; padding: 12px 24px; display: grid; gap: 8px 10px;
-  grid-template-columns: minmax(0, 1fr) auto; }
-#write textarea { resize: none; height: 58px; width: 100%; }
-#write .row { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-#write select { max-width: 320px; }
-#said { color: var(--soft); font-size: 13px; }
-#write .stops { margin-left: auto; display: flex; gap: 8px; }
-header { display: flex; align-items: baseline; gap: 12px; color: var(--soft); font-size: 13px; }
-header b { color: var(--ink); font-weight: 600; }
-h1 { font-size: 30px; line-height: 1.25; font-weight: 600; margin: 14px 0 0; letter-spacing: -.01em; }
-h2 { font-size: 19px; font-weight: 600; margin: 0; }
-h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--soft); }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font-variant-numeric: tabular-nums;
+  font: 15px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 28px 28px 260px; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; background: none; padding: 5px 13px; }
+button:hover { background: var(--hover); }
+button:disabled { opacity: .4; cursor: default; }
+button.bare { border-color: transparent; color: var(--soft); padding: 4px 9px; font-size: 14px; }
+button.bare:hover { background: var(--quiet); color: var(--ink); }
+button.link { border: 0; padding: 0; border-radius: 4px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+button.link:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 ul { list-style: none; margin: 0; padding: 0; }
-.needs { margin: 14px 0 0; background: var(--call); border: 1px solid var(--call-line); border-radius: 10px; }
-.needs li { padding: 11px 16px; display: flex; gap: 10px; font-size: 15px; }
-.needs li + li { border-top: 1px solid var(--call-line); }
-.needs span { min-width: 0; overflow-wrap: anywhere; }
-.needs .where { margin-left: auto; color: var(--soft); font-size: 13px; white-space: nowrap; }
-.accounts { display: flex; flex-wrap: wrap; gap: 8px 36px; margin: 20px 0 0; }
-.account { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.window { display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 13px; }
-.meter { width: 72px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.small { color: var(--soft); font-size: 13px; }
+.none { color: var(--faint); }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mark { flex: none; width: 13px; height: 13px; }
+.lost { background: var(--bad); color: #fff; padding: 9px 16px; border-radius: 12px; margin-bottom: 14px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; color: var(--soft); font-size: 13px; }
+header > span:first-child { margin-right: auto; }
+#accounts { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.account { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 12px; }
+.window { display: inline-flex; align-items: center; gap: 6px; }
+.meter { width: 40px; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--fill); }
 .meter.warn i { background: var(--warn); }
 .meter.bad i { background: var(--bad); }
-.project { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 22px; }
-.title { display: flex; align-items: baseline; gap: 12px; padding: 16px 20px 12px; }
-.path { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; direction: rtl; margin-left: auto; min-width: 0; }
-summary.title { list-style: none; cursor: pointer; align-items: center; padding: 13px 20px; border-radius: 12px; }
+h1 { font-size: 26px; line-height: 1.3; font-weight: 600; margin: 34px 0 0; letter-spacing: -.01em; }
+h2 { font-size: 18px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+h3 { font-size: 13px; font-weight: 500; margin: 0; color: var(--faint); }
+.needs { margin: 12px 0 0; }
+.needs li { padding: 5px 0; display: flex; align-items: baseline; gap: 10px; }
+.needs span { min-width: 0; overflow-wrap: anywhere; }
+.needs .where { margin-left: auto; color: var(--faint); font-size: 13px; white-space: nowrap; }
+.pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pill[aria-pressed=true] { background: var(--pick); border-color: var(--blue); }
+.pill .mark { width: 9px; height: 9px; }
+#roles { margin: 26px 0 0; }
+#roles .pill { border-color: transparent; color: var(--soft); }
+#roles .pill[aria-pressed=true] { background: var(--quiet); color: var(--ink); }
+.role, .tag { display: inline-block; font-size: 13px; padding: 0 9px; border-radius: 999px; background: var(--quiet); color: var(--soft); margin-right: 4px; white-space: nowrap; }
+.tag.news { background: var(--blue); color: var(--page); }
+/* a project: who is there, who does what for whom, what happened last */
+.project { margin-top: 34px; }
+details.project { margin-top: 0; border-top: 1px solid var(--line); }
+details.project[open] { padding-bottom: 34px; }
+#roles + #projects > details.project:first-child { margin-top: 18px; }
+.title { display: flex; align-items: center; gap: 10px 14px; padding: 0 0 8px; }
+summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
-summary::before { content: ""; flex: none; width: 7px; height: 7px; margin-right: 2px; border: solid var(--faint);
-  border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-[open] > summary::before { transform: rotate(45deg); }
-summary h2 { flex: none; max-width: 40%; font-size: 16px; overflow-wrap: anywhere; }
-[open] > summary h2 { font-size: 19px; }
+summary.title { padding: 15px 0; }
+summary.title:hover h2 { text-decoration: underline; text-underline-offset: 4px; }
+.gist { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-left: auto; color: var(--soft); font-size: 13px; }
+.gist > * { display: inline-flex; align-items: center; gap: 6px; }
+.gist .mark { width: 10px; height: 10px; }
 [open] > summary .gist { display: none; }
-.gist { display: flex; gap: 4px 16px; min-width: 0; flex: 1; color: var(--soft); font-size: 13px; }
-.gist > * { white-space: nowrap; }
-.gist .mark { width: 11px; height: 11px; margin: 0 5px -1px 0; }
-.gist .doing { overflow: hidden; text-overflow: ellipsis; flex: 1; }
-.tag.call { background: var(--call); border-color: var(--call-line); color: var(--ink); }
-details.project + details.project { margin-top: 10px; }
-.bar { display: flex; align-items: center; gap: 16px; padding: 0 20px 12px; }
-.bar .path { margin: 0 auto 0 0; }
-.tag { font-size: 12px; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--line); color: var(--soft); white-space: nowrap; }
-.who { display: grid; grid-template-columns: 250px minmax(0, 1fr) 190px; gap: 4px 20px;
-  padding: 12px 20px; border-top: 1px solid var(--line); align-items: start; overflow-wrap: anywhere; }
-.name { font-weight: 600; }
-.small { color: var(--soft); font-size: 13px; }
+.chevron::after { content: ""; display: inline-block; flex: none; width: 6px; height: 6px; margin-left: 2px; border: solid var(--faint); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+[open] > .chevron::after { transform: translateY(-2px) rotate(45deg); }
+.project > section, .project > .more { margin-top: 26px; }
+.project h3 { margin-bottom: 8px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { text-align: left; font-size: 13px; font-weight: 500; color: var(--faint); padding: 4px 10px 6px; }
+td { padding: 9px 10px; vertical-align: middle; overflow-wrap: anywhere; }
+th:first-child, td:first-child { width: 36px; padding-left: 8px; padding-right: 0; border-radius: 10px 0 0 10px; }
+td:last-child { border-radius: 0 10px 10px 0; }
+.c-who { width: 29%; } .c-role { width: 15%; } .c-runs { width: 23%; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--hover); }
+tbody tr.picked { background: var(--pick); }
+tbody tr.shown { box-shadow: inset 3px 0 var(--blue); }
+input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.name { font-weight: 500; }
 .now { display: flex; gap: 9px; }
-.now div { min-width: 0; }
-.mark { flex: none; width: 14px; height: 14px; margin-top: 4px; }
-.right { text-align: right; }
-.right .window { justify-content: flex-end; }
-.below { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px;
-  padding: 16px 20px 20px; border-top: 1px solid var(--line); }
-.below li { padding: 3px 0; overflow-wrap: anywhere; }
-.below li .small { display: block; }
-.split { margin-top: 14px; }
-.none { color: var(--faint); }
-.lost { background: var(--bad); color: #fff; padding: 8px 16px; border-radius: 8px; margin-bottom: 14px; }
-[hidden] { display: none !important; }
+.now .mark { margin-top: 5px; }
+.now .tag { margin-left: 8px; }
+.now .small { white-space: nowrap; }
+/* the picture: left who does it, in the middle what, right for whom it waits */
+.map { position: relative; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) minmax(0, 200px); gap: 8px 76px; align-items: center; }
+.map svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.wires path { fill: none; stroke-width: 1.6; stroke-linecap: round; }
+.map > h3 { grid-row: 1; margin: 0; }
+.node, .job { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; text-align: left; background: var(--page); border-radius: 12px; padding: 9px 13px; }
+.node { font-size: 14px; }
+.node.nobody { border-style: dashed; color: var(--soft); cursor: default; }
+.job .short { flex: 1; min-width: 0; white-space: normal; }
+.job.part { margin-left: 26px; width: calc(100% - 26px); }
+.job.shown, .node.shown { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.job .who { display: none; }
+.waits { grid-column: 3; align-self: stretch; display: flex; flex-direction: column; justify-content: space-around; gap: 8px; }
+/* what happened: one quiet line each, the rest behind it */
+.step { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-radius: 10px; padding: 6px 8px; margin: 0 -8px; width: calc(100% + 16px); color: var(--soft); text-align: left; }
+.step:hover { color: var(--ink); }
+.step .what { flex: none; width: 5em; }
+.step .title-of { flex: 1; }
+.step .faint { flex: none; color: var(--faint); font-size: 13px; }
+.more > summary { color: var(--soft); font-size: 14px; }
+.more > summary:hover { color: var(--ink); }
+.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 32px; padding: 14px 0 0; font-size: 14px; }
+.lists li { padding: 3px 0; overflow-wrap: anywhere; }
+.lists li .small { display: block; }
+.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* where the user writes: one rounded card, as in the chats people know */
+.box { background: var(--page); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--lift); padding: 10px 10px 8px; }
+.box:focus-within { border-color: var(--faint); }
+.box textarea { display: block; width: 100%; border: 0; outline: 0; background: none; resize: none; padding: 6px 10px; min-height: 36px; max-height: 220px; line-height: 1.5; }
+.box textarea::placeholder { color: var(--faint); }
+.foot { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+.foot .small { min-width: 0; margin-right: auto; padding-left: 10px; }
+.go { flex: none; width: 34px; height: 34px; padding: 0; margin-left: 6px; border-radius: 50%; background: var(--ink); border-color: var(--ink); color: var(--page); display: grid; place-items: center; }
+.go:hover { background: var(--ink); opacity: .85; }
+.go:disabled { opacity: .25; }
+.go svg { width: 17px; height: 17px; }
+#write { position: fixed; left: 0; right: 0; bottom: 0; padding: 30px 28px 18px; pointer-events: none; background: linear-gradient(transparent, var(--page) 34px); }
+#write .box { max-width: 780px; margin: 0 auto; pointer-events: auto; }
+#whom { padding: 2px 4px 6px; max-height: 190px; overflow: auto; }
+#whom .group + .group { margin-top: 10px; }
+#whom .group h3 { margin: 0 0 4px 4px; }
+.bar { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
+/* one agent and the talk with it, or one task and its story */
+#side { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); background: var(--page); border-left: 1px solid var(--line); box-shadow: var(--lift); display: flex; flex-direction: column; z-index: 2; }
+#side .head { display: flex; align-items: flex-start; gap: 2px; padding: 18px 14px 0 24px; }
+#side .head h2 { margin-right: auto; padding: 2px 8px 0 0; }
+#side .head h2:focus { outline: none; }
+#naming { padding: 14px 24px 0; }
+#naming div { display: flex; gap: 6px; }
+#naming input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--page); padding: 6px 14px; }
+#naming p { margin: 6px 4px 0; }
+#facts { padding: 10px 24px 18px; font-size: 14px; }
+#facts.whole { flex: 1; overflow: auto; }
+#facts:not(.whole) { max-height: 46vh; overflow: auto; border-bottom: 1px solid var(--line); }
+#facts section { margin-top: 26px; }
+#facts h3 { margin-bottom: 6px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 18px; margin: 14px 0 0; }
+dt { color: var(--faint); }
+dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+#facts .more { margin-top: 12px; }
+.said { white-space: pre-wrap; overflow-wrap: anywhere; }
+.event { display: flex; gap: 11px; padding: 8px 0; }
+.event > .mark { margin-top: 4px; }
+.event > :last-child { flex: 1; min-width: 0; }
+.event .line { display: flex; align-items: baseline; gap: 10px; }
+.event .line .small { margin-left: auto; flex: none; }
+.peek { display: flex; align-items: center; gap: 6px; }
+[open] > summary .peek { display: none; }
+.event summary:hover .small { color: var(--ink); }
+.event .said { color: var(--soft); padding: 4px 0 0; }
+#talk { flex: 1; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-height: 120px; }
+#talk .none { margin: auto; text-align: center; max-width: 300px; }
+.said + .stamp { margin-top: 3px; font-size: 12px; color: var(--faint); }
+.user { align-self: flex-end; max-width: 85%; }
+.user .said { background: var(--quiet); border-radius: 20px; padding: 9px 16px; }
+.user .stamp { text-align: right; padding-right: 8px; }
+#side form.box { margin: 0 16px 16px; box-shadow: none; }
+@media (min-width: 1200px) { body.beside main { margin-right: 480px; margin-left: auto; } }
+@media (min-width: 1200px) and (max-width: 1500px) { body.beside .map { column-gap: 48px; } }
 @media (max-width: 820px) {
-  main { padding: 18px 14px 220px; }
-  h1 { font-size: 24px; }
-  .who { grid-template-columns: minmax(0, 1fr); padding: 12px 16px; }
-  .right { text-align: left; }
-  .right .window { justify-content: flex-start; }
-  .below { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 14px 16px 18px; }
-  .title { padding: 14px 16px 10px; flex-wrap: wrap; }
-  .title .path { margin-left: 0; width: 100%; direction: ltr; }
-  summary h2 { max-width: 80%; }
-  .gist { flex-basis: 100%; flex-wrap: wrap; }
-  .gist .doing { flex-basis: 100%; order: 1; }
-  .bar { padding: 0 16px 10px; }
-  .needs .where { display: none; }
+  main { padding: 18px 16px 300px; }
+  h1 { font-size: 23px; margin-top: 24px; }
+  .gist { margin: 0; flex-basis: 100%; }
+  .title { flex-wrap: wrap; }
+  thead, .needs .where, .map > h3, .map > .node, .waits, .wires, .step .who { display: none; }
+  table, tbody { display: block; }
+  tr { display: grid; grid-template-columns: 30px 1fr auto; gap: 0 6px; padding: 9px 6px; border-radius: 10px; }
+  td, td:first-child, td:last-child { display: block; width: auto; padding: 1px 0; }
+  td:first-child { grid-row: 1 / 3; padding-top: 4px; }
+  td:nth-child(4) { grid-column: 3; grid-row: 2; color: var(--soft); font-size: 13px; }
+  td:nth-child(5) { grid-column: 2; grid-row: 2; font-size: 14px; }
+  .map { display: block; }
+  .job { flex-wrap: wrap; margin-top: 8px; }
+  .job > .small { display: none; }
+  .job .who { display: block; flex-basis: 100%; padding-left: 22px; white-space: normal; }
+  #write { padding: 24px 10px 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button, tbody tr { transition: background .12s; }
+  #side { animation: come .16s ease-out; }
+  @keyframes come { from { transform: translateX(24px); opacity: 0; } }
 }
 </style>
 </head>
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><b>ForgeBand</b><span id="when"></span></header>
+  <header><span>ForgeBand　<span id="when"></span></span><span id="accounts"></span></header>
   <h1 id="answer">正在读取…</h1>
   <ul class="needs" id="needs" hidden></ul>
-  <div class="accounts" id="accounts"></div>
+  <div class="pills" id="roles" role="group" aria-label="按角色筛选" hidden></div>
   <div id="projects"></div>
 </main>
-<div id="write" hidden><form>
-  <textarea id="body" aria-label="给它们的话" placeholder="写一次，发给选中的。可以安排普通工作；合并、推送、删除、花钱，要在它自己的聊天里说。"></textarea>
-  <button class="main" id="send" type="submit">发送</button>
-  <div class="row">
-    <label>对象 <select id="to"></select></label><span id="said" role="status"></span>
-    <span class="stops"><button type="button" id="stop">全部停下</button><button type="button" id="continue">继续</button></span>
+<div id="write" hidden><form class="box">
+  <div id="whom" role="group" aria-label="发给谁，可以多选"></div>
+  <textarea id="body" rows="1" aria-label="给它们的话"></textarea>
+  <div class="foot">
+    <button type="button" class="bare" id="choose" aria-expanded="false" aria-controls="whom">选人</button>
+    <span class="small" id="said" role="status"></span>
+    <button type="button" class="bare" id="stop">全部停下</button><button type="button" class="bare" id="continue">全部继续</button>
+    <button class="go" id="send" type="submit" aria-label="发送"></button>
   </div>
 </form></div>
+<aside id="side" aria-labelledby="whose" hidden>
+  <div class="head"><h2 id="whose" tabindex="-1"></h2><button type="button" class="bare" id="back">返回</button><button type="button" class="bare" id="rename">改名</button><button type="button" class="bare" id="leave" aria-label="关闭">✕</button></div>
+  <form id="naming" hidden><div><input id="called" aria-label="新名字" maxlength="24" autocomplete="off" spellcheck="false"><button type="submit">改好了</button><button type="button" class="bare" id="keep">取消</button></div>
+    <p class="small" id="refused" role="status"></p></form>
+  <div id="facts"></div>
+  <div id="talk" role="log" aria-label="和它的对话"></div>
+  <form class="box" id="reply">
+    <textarea id="line" rows="1" aria-label="写给它"></textarea>
+    <div class="foot"><span class="small" id="told" role="status"></span>
+      <button type="button" class="bare" id="hold">让它停下</button><button type="button" class="bare" id="resume">继续</button>
+      <button class="go" type="submit" aria-label="发送"></button></div>
+  </form>
+</aside>
 <script nonce="{{KEY}}">
 "use strict";
 const $ = id => document.getElementById(id);
 function h(tag, cls, ...kids) {          // text always goes in as text, never as markup
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== "") e.append(k);
+  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== "" && k !== false) e.append(k);
   return e;
 }
 const span = s => {
@@ -162,6 +263,12 @@ const SHAPES = {        // shape and words carry the meaning, colour only helps
   wait: ["--warn", "M3 1.5h8L7 7l4 5.5H3L7 7Z", true],
   bad: ["--bad", "M7 1l6.2 11.5H.8Z", true],
   off: ["--faint", "M2 7h10", false],
+  open: ["--faint", "M7 2.2a4.8 4.8 0 1 1 0 9.6a4.8 4.8 0 0 1 0-9.6Z", false],
+  fix: ["--warn", "M5 3L2 6l3 3M2.5 6h6a3 3 0 0 1 0 6H6", false],
+  ok: ["--good", "M2.2 7.6l3.2 3.2l6.4-7.4", false],
+  note: ["--faint", "M7 4.6a2.4 2.4 0 1 1 0 4.8a2.4 2.4 0 0 1 0-4.8Z", true],
+  up: ["--soft", "M7 12.2V2M2.7 6.3L7 2l4.3 4.3", false],
+  send: ["--page", "M7 12.5V2M2.5 6.5L7 2l4.5 4.5", false],
 };
 function mark(mood) {
   const [colour, path, full] = SHAPES[mood] || SHAPES.off, ns = "http://www.w3.org/2000/svg";
@@ -169,14 +276,27 @@ function mark(mood) {
   s.setAttribute("viewBox", "0 0 14 14"); s.setAttribute("class", "mark"); s.setAttribute("aria-hidden", "true");
   p.setAttribute("d", path);
   p.style.fill = full ? `var(${colour})` : "none";
-  p.style.stroke = `var(${colour})`; p.style.strokeWidth = full ? 0 : 2;
+  p.style.stroke = `var(${colour})`; p.style.strokeWidth = full ? 0 : 1.8; p.style.strokeLinecap = p.style.strokeLinejoin = "round";
   s.append(p);
   return s;
 }
+document.querySelectorAll(".go").forEach(b => { const s = mark("send"); s.removeAttribute("class"); b.append(s); });
 function meter(label, used, tail, warn, bad) {
   const fill = h("i"), bar = h("span", "meter" + (used >= bad ? " bad" : used >= warn ? " warn" : ""), fill);
   fill.style.width = Math.min(100, Math.max(used, 2)) + "%";
-  return h("span", "window", label, bar, Math.round(used) + "%" + (tail && "，" + tail));
+  return h("span", "window", label, bar, Math.round(used) + "%" + (tail ? "，" + tail : ""));
+}
+function button(text, click, cls, key) {      // key: which one had the focus, when all is drawn anew
+  const b = h("button", cls || "", text);
+  b.type = "button";
+  if (key) b.dataset.key = key;
+  b.addEventListener("click", click);
+  return b;
+}
+function pill(text, on, click, key) {
+  const b = button(text, click, "pill", key);
+  b.setAttribute("aria-pressed", on);
+  return b;
 }
 const windowName = m => m < 60 ? m + " 分钟" : m < 1440 ? Math.round(m / 60) + " 小时" : m === 10080 ? "每周" : Math.round(m / 1440) + " 天";
 
@@ -190,84 +310,278 @@ function accounts(projects, now) {
       found.set(w.account, windows);
     }
   }
-  return [...found].map(([key, windows]) => h("div", "account", h("b", "", key),
-    windows.length ? windows.map(w => {
-      const short = w.minutes < 1440;
-      return !w.resets || w.resets <= now ? h("span", "window", windowName(w.minutes) + "：" + (w.resets ? "已过恢复时间" : Math.round(w.used) + "%，恢复时间未知"))
-        : meter(windowName(w.minutes), w.used, "预计 " + clock(w.resets) + " 恢复", short ? 80 : 90, short ? 90 : 97);
-    }) : h("span", "small", "额度未知"),
-    windows.some(w => w.resets > now && w.used >= (w.minutes < 1440 ? 90 : 97)) ? button("已经恢复了", () => act("back", { account: key })) : null));
+  return [...found].map(([key, windows]) => h("span", "account", key,
+    windows.length ? windows.map(w => {      // when it comes back matters only once it gets tight
+      const short = w.minutes < 1440, tight = w.used >= (short ? 80 : 90), back = "预计 " + clock(w.resets) + " 恢复";
+      if (!w.resets || w.resets <= now) return h("span", "window", windowName(w.minutes) + (w.resets ? " 已过恢复时间" : " " + Math.round(w.used) + "%，恢复时间未知"));
+      const m = meter(windowName(w.minutes), w.used, tight && back, short ? 80 : 90, short ? 90 : 97);
+      m.title = back;
+      return m;
+    }) : "额度未知",
+    windows.some(w => w.resets > now && w.used >= (w.minutes < 1440 ? 90 : 97)) ? button("已经恢复了", () => act("back", { account: key }, "", $("said"))) : null));
 }
-function button(text, click) {
-  const b = h("button", "", text);
-  b.type = "button";
-  b.addEventListener("click", click);
-  return b;
+
+// ---- who is chosen: always single agents, never "whoever is there by then"
+const picked = new Set(), only = new Set(), NOBODY = "没定角色";
+const keyOf = (p, a) => JSON.stringify([p.path, a.id]);
+const rolesOf = a => a.roles.length ? a.roles : [NOBODY];
+const seen = a => !only.size || rolesOf(a).some(r => only.has(r));
+function toggle(keys) {
+  const all = keys.every(k => picked.has(k));
+  keys.forEach(k => all ? picked.delete(k) : picked.add(k));
+  draw(last, true);
 }
-function person(a) {
-  const model = [a.about.model, a.about.effort].filter(Boolean).join(" · ");
-  const size = a.about.context !== undefined ? meter("上下文", a.about.context, "", 60, 85)
-    : a.about.context_tokens ? h("span", "window", "上下文 " + big(a.about.context_tokens)) : h("span", "window", "上下文未知");
-  return h("div", "who",
-    h("div", "", h("div", "name", a.name), h("div", "small", a.roles.join("、") || "没定角色"), h("div", "small", model || "模型未知")),
-    h("div", "now", mark(a.mood), h("div", "", h("div", "", a.words),
-      a.doing.map(t => h("div", "small", t.title + "，做了 " + span(t.since))),
-      a.unread ? h("div", "small", a.unread + " 封信没读" + (a.woken ? "，叫过 " + a.woken + " 次" : "")) : null)),
-    h("div", "right", size, a.about.tokens ? h("div", "small", "一共用了 " + big(a.about.tokens) + " token") : null, h("div", "small", a.quiet === null ? "" : "最后一次动：" + ago(a.quiet)),
-      h("div", "small", (a.reach ? "收信通" : "收信不通") + (a.proven ? "" : "，还没试过"))));
+function targets() {      // one per project
+  const by = new Map();
+  for (const [path, id] of [...picked].map(k => JSON.parse(k))) by.set(path, [...by.get(path) || [], id]);
+  return [...by].map(([project, agents]) => ({ project, agents }));
 }
-function column(title, rows, empty) {
-  return h("section", "", h("h3", "", title), rows.length ? h("ul", "", rows) : h("div", "none", empty));
+function choices(d) {
+  const there = d.projects.filter(p => p.agents.length), all = there.flatMap(p => p.agents.map(a => keyOf(p, a)));
+  for (const k of picked) if (!all.includes(k)) picked.delete(k);      // it left: never somebody else instead
+  $("write").hidden = !all.length || !$("side").hidden;
+  const few = there.length === 1 && all.length < 9, open = few || $("choose").getAttribute("aria-expanded") === "true";
+  $("choose").hidden = few;
+  $("choose").textContent = open ? "收起" : picked.size ? "选了 " + picked.size + " 个" : "选人";
+  $("whom").hidden = !open && !picked.size;
+  $("whom").replaceChildren(...there.map(p => {
+    const keys = p.agents.map(a => keyOf(p, a)), on = ks => ks.every(k => picked.has(k));
+    const one = a => pill([mark(a.mood), a.name], picked.has(keyOf(p, a)), () => toggle([keyOf(p, a)]), "to" + keyOf(p, a));
+    if (!open) return h("div", "pills", p.agents.filter(a => picked.has(keyOf(p, a))).map(one));
+    const roles = [...new Set(p.agents.flatMap(a => a.roles))].map(r => [r, p.agents.filter(a => a.roles.includes(r)).map(a => keyOf(p, a))]);
+    return h("div", "group", few ? null : h("h3", "", p.name), h("div", "pills",
+      keys.length > 1 ? [pill("所有 AI", on(keys), () => toggle(keys), "all" + p.path),
+        roles.map(([r, ks]) => pill(r, on(ks), () => toggle(ks), "role" + r + p.path)), h("span", "bar")] : null, p.agents.map(one)));
+  }));
+  const who = picked.size ? "让选中的" : "全部", some = there.flatMap(p => p.agents.filter(a => !picked.size || picked.has(keyOf(p, a))));
+  $("stop").hidden = some.every(a => a.paused);      // only what would change something
+  $("continue").hidden = !some.some(a => a.paused);
+  $("stop").textContent = who + "停下";
+  $("continue").textContent = who + "继续";
+  $("send").disabled = !picked.size;
+  $("body").placeholder = picked.size ? "写给选中的 " + picked.size + " 个 AI…" : "先点选发给谁，可以选几个";
 }
-const taskRow = t => h("li", "", t.title, h("span", "small", [t.owner, t.stand].filter(Boolean).join("，")));
-function sentBox(p, now) {
-  const box = column("你发过的", p.sent.map(m => h("li", "", m.body, h("span", "small", ago(now - m.at) + "。" + m.to.map(t => t.name + " " + t.state).join("；")))), "");
-  box.className = "split";
+
+// ---- the projects
+const POWER = { low: "低", medium: "中", high: "高", xhigh: "超高", max: "最高" };
+const runs = a => [(a.about.model || "").replace(a.provider + "-", ""), POWER[a.about.effort] || a.about.effort].filter(Boolean).join(" · ") || "模型未知";
+const stored = (name, none) => { try { return JSON.parse(localStorage.getItem(name)) || none; } catch (e) { return none; } };
+const keep = (name, what) => { try { localStorage.setItem(name, JSON.stringify(what)); } catch (e) { /* only this visit then */ } };
+const read = stored("read", {}), opened = stored("opened", {});      // the last answer the user saw; what was folded
+function fold(key, cls, top, inside, open) {
+  const box = h("details", cls, top, inside);
+  box.open = key in opened ? opened[key] : open;
+  top.dataset.key = "fold" + key;
+  top.addEventListener("click", () => { opened[key] = !box.open; if (cls.startsWith("project")) keep("opened", opened); });
   return box;
 }
-const MOODS = { bad: "卡住了", busy: "在干活", wait: "在等", idle: "空闲", off: "停着" };
-function gist(p) {      // one line that says what goes on in there
-  const n = m => p.agents.filter(a => a.mood === m).length;
-  return h("span", "gist",
-    p.agents.length ? Object.keys(MOODS).filter(n).map(m => h("span", "", mark(m), n(m) + " 个" + MOODS[m])) : "没有人在",
-    h("span", "doing", p.agents.flatMap(a => a.doing.map(t => t.title)).join("、")),
-    p.agents.length ? h("span", "", ago(Math.min(...p.agents.map(a => a.quiet)))) : null);
+function row(p, a) {
+  const key = keyOf(p, a), box = h("input"), full = a.about.context >= 85;
+  box.type = "checkbox"; box.checked = picked.has(key); box.dataset.key = "row" + key;
+  box.setAttribute("aria-label", "选 " + a.name);
+  box.addEventListener("change", () => toggle([key]));
+  const first = h("td", "", box), open = () => show({ project: p.path, agent: a.id });
+  first.addEventListener("click", e => { e.stopPropagation(); if (e.target === first) toggle([key]); });
+  const tr = h("tr", (box.checked ? "picked " : "") + (isShown(p, "agent", a.id) ? "shown" : ""), first,
+    h("td", "", button(a.name, e => { e.stopPropagation(); open(); }, "link name", "agent" + key)),
+    h("td", "", rolesOf(a).map(r => h("span", "role", r))), h("td", "small", runs(a)),
+    h("td", "", h("div", "now", mark(a.mood), h("span", "", a.words, a.unread && !a.reach ? h("span", "small", "　" + a.unread + " 封信没读") : null,
+      full ? h("span", "tag", "上下文 " + a.about.context + "%") : null, a.said > (read[key] || 0) ? h("span", "tag news", "回你话了") : null))));
+  tr.addEventListener("click", () => { if (getSelection().isCollapsed) open(); });
+  return tr;
 }
-let opened = {};      // what the user folded or unfolded, by folder
-try { opened = JSON.parse(localStorage.getItem("opened")) || {}; } catch (e) { /* only this visit then */ }
-function fold(p, few, title, rest) {
-  const box = h("details", "project", title, rest);
-  box.open = p.path in opened ? opened[p.path] : few;
-  title.dataset.path = p.path;
-  title.addEventListener("click", () => {
-    opened[p.path] = !box.open;
-    try { localStorage.setItem("opened", JSON.stringify(opened)); } catch (e) { /* as above */ }
+function people(p, team) {
+  const keys = team.map(a => keyOf(p, a)), all = h("input");
+  all.type = "checkbox"; all.checked = keys.every(k => picked.has(k)); all.indeterminate = !all.checked && keys.some(k => picked.has(k));
+  all.dataset.key = "every" + p.path;
+  all.setAttribute("aria-label", "全选");
+  all.addEventListener("change", () => toggle(keys));
+  const head = ["AI", "角色", "模型", "现在"].map((t, i) => { const c = h("th", ["c-who", "c-role", "c-runs", ""][i], t); c.scope = "col"; return c; });
+  return h("table", "", h("thead", "", h("tr", "", h("th", "", all), head)), h("tbody", "", team.map(a => row(p, a))));
+}
+
+// ---- the picture. The lines are drawn once the browser has given everything its place.
+const edges = new WeakMap();
+const wires = new ResizeObserver(seen => seen.forEach(({ target }) => {
+  const at = target.getBoundingClientRect(), ns = "http://www.w3.org/2000/svg", all = [];
+  for (const [from, to, colour, waiting] of edges.get(target)) {
+    const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    if (!a.width || !b.width) continue;
+    const x1 = a.right - at.left, y1 = a.top + a.height / 2 - at.top, x2 = b.left - at.left - 3, y2 = b.top + b.height / 2 - at.top, x = (x1 + x2) / 2;
+    for (const [d, dash] of [[`M${x1} ${y1}C${x} ${y1} ${x} ${y2} ${x2} ${y2}`, waiting], [`M${x2 - 6} ${y2 - 4}L${x2} ${y2}L${x2 - 6} ${y2 + 4}`, false]]) {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", d);
+      p.style.stroke = `var(${colour})`; p.style.strokeDasharray = dash ? "4 5" : "none";
+      all.push(p);
+    }
+  }
+  target.firstChild.replaceChildren(...all);
+}));
+function map(p, team) {
+  const names = new Set(team.map(a => a.name)), by = new Map(p.agents.map((a, i) => [a.name, i]));
+  const place = t => t.owner === null ? 1e6 : by.has(t.owner) ? by.get(t.owner) : 1e5;
+  const wanted = p.tasks.filter(t => !only.size || names.has(t.owner) || t.waits.some(w => names.has(w))).sort((a, b) => place(a) - place(b));
+  const key = "tasks" + p.path, few = opened[key] || wanted.length < 8 ? wanted : wanted.slice(0, 6);
+  if (!few.length) return h("section", "none", "没有在做的任务");
+  const box = h("div", "map", document.createElementNS("http://www.w3.org/2000/svg", "svg")), lines = [], right = new Map();
+  box.firstChild.setAttribute("class", "wires"); box.firstChild.setAttribute("aria-hidden", "true");
+  const node = name => {
+    const a = p.agents[by.get(name)];
+    if (!a) return h("div", "node nobody", name);
+    const b = button([mark(a.mood), h("span", "cut", name)], () => show({ project: p.path, agent: a.id }), "node" + (isShown(p, "agent", a.id) ? " shown" : ""));
+    b.title = name + "：" + a.words;
+    return b;
+  };
+  const put = (e, column, from, n) => { e.style.gridColumn = column; e.style.gridRow = `${from} / span ${n}`; box.append(e); return e; };
+  let owner = null, whose = "";
+  few.forEach((t, i) => {
+    if (t.owner && t.owner !== whose) owner = put(node(t.owner), 1, i + 2, few.filter(o => o.owner === t.owner).length);
+    whose = t.owner;
+    const near = i && t.parent && [few[i - 1].id, few[i - 1].parent].includes(t.parent);
+    const job = put(button([mark(t.mood), h("span", "short", t.title), h("span", "small", t.waits.length ? "等审查" : t.stand), h("span", "small who", [t.owner, t.stand].filter(Boolean).join("，"))],
+      () => show({ project: p.path, task: t.id }), "job" + (near ? " part" : "") + (isShown(p, "task", t.id) ? " shown" : ""), "task" + p.path + t.id), 2, i + 2, 1);
+    if (t.owner) lines.push([owner, job, { busy: "--good", fix: "--warn" }[t.mood] || "--faint", false]);
+    for (const w of t.waits.length ? t.waits : t.mood === "wait" && t.stand === "还没人审" ? ["还没人审"] : []) {
+      if (!right.has(w)) right.set(w, node(w));
+      lines.push([job, right.get(w), "--warn", true]);
+    }
   });
-  return box;
+  ["谁在做", "任务", right.size ? "在等谁" : ""].forEach((t, i) => { const e = h("h3", "", t); e.style.gridColumn = i + 1; box.append(e); });
+  if (right.size) put(h("div", "waits", ...right.values()), 3, 2, few.length);
+  edges.set(box, lines);
+  wires.observe(box);
+  return h("section", "", box, wanted.length > few.length ? button("还有 " + (wanted.length - few.length) + " 个任务", () => { opened[key] = true; draw(last, true); }, "bare") : null);
 }
+const SIGNS = { "做完了": "ok", "审查通过": "ok", "要求修改": "fix", "交付审查": "up", "接了这个任务": "busy" };
+function step(p, e, now) {
+  return button([mark(SIGNS[e.what] || "note"), h("span", "what", e.what), h("span", "cut title-of", e.title), h("span", "faint who", e.who), h("span", "faint chevron", ago(now - e.at) + " ")],
+    () => show({ project: p.path, task: e.id }), "step");
+}
+const list = (title, rows) => h("section", "", h("h3", "", title), h("ul", "", rows.map(r => {
+  const [text, ...more] = [r].flat(), e = h("div", "short", text);
+  e.title = text;
+  return h("li", "", e, more);
+})));
+function kept(p, now) {
+  const lists = Object.entries(p.kept).map(([k, titles]) => [k === "决定" ? "定下来的" : k, titles]);
+  if (p.disputes.length) lists.unshift(["有分歧", p.disputes.map(d => [d.title, d.says.map(s => h("span", "small", s.who + "：" + s.body))])]);
+  if (p.sent.length) lists.push(["你发过的", p.sent.map(m => [m.body, h("span", "small", ago(now - m.at) + "，" + m.to.map(t => t.name + " " + t.state).join("、"))])]);
+  return lists.length ? fold("kept" + p.path, "more", h("summary", "chevron", "记着的：" + lists.map(([k, r]) => k + " " + r.length).join("，") + " "), h("div", "lists", lists.map(([k, r]) => list(k, r))), false) : null;
+}
+const MOODS = { bad: "卡住", busy: "在干活", wait: "在等", idle: "空闲", off: "停着" };
 function project(p, now, count) {
-  if (p.broken) return h("section", "project", h("div", "title", h("h2", "", p.name)), h("div", "who", p.broken));
-  const left = Object.entries(p.open).map(([k, n]) => k + " " + n).join("，");
-  const events = p.steps.map(e => h("li", "", e.title, h("span", "small", `${e.what}，${ago(now - e.at)}，${e.who}`),
-    e.more ? h("span", "small", e.more) : null));
-  const progress = column("进展", events, "还没有");
-  const views = column("有分歧", p.disputes.map(d => h("li", "", d.title, d.says.map(s => h("span", "small", s.who + "：" + s.body)))), "没有");
-  const agreed = column("定下来的", p.agreed.map(t => h("li", "", t)), "还没有");
-  agreed.className = "split";
-  views.append(agreed);
-  if (p.sent.length) progress.append(sentBox(p, now));
-  const path = h("span", "path", "\u200e" + p.path);
-  path.title = p.path;
-  const name = [h("h2", "", p.name), p.paused ? h("span", "tag", "全部叫停中") : null];
-  const rest = [p.agents.length ? p.agents.map(person) : h("div", "who none", "没有人在"),
-    h("div", "below", column("任务", p.tasks.map(taskRow).concat(left ? h("li", "small", "另外记着：" + left) : []), "没有在做的"), views, progress)].flat();
-  if (count === 1) return h("section", "project", h("div", "title", name, path), rest);
-  const write = p.agents.length ? button("给这个项目写信", () => { $("to").value = JSON.stringify({ project: p.path }); label(); $("body").focus(); }) : null;
-  return fold(p, count < 3, h("summary", "title", name, p.needs.length ? h("span", "tag call", "要你管 " + p.needs.length) : null, gist(p)),
-    [h("div", "bar", path, write), ...rest]);
+  const name = h("h2", "", p.name), paused = p.paused ? h("span", "tag", "全部叫停中") : null;
+  name.title = p.path;
+  if (p.broken) return h("section", "project", h("div", "title", name), h("div", "said", p.broken));
+  const team = p.agents.filter(seen), rest = [p.agents.length ? people(p, team) : h("section", "none", "没有人在"), map(p, team),
+    p.steps.length ? h("section", "", h("h3", "", "最近"), p.steps.map(e => step(p, e, now))) : null, kept(p, now)];
+  if (count === 1) return h("section", "project", h("div", "title", name, paused), rest);
+  const n = m => p.agents.filter(a => a.mood === m).length;      // one line that says what goes on in there
+  const gist = h("span", "gist", p.agents.length ? Object.keys(MOODS).filter(n).map(m => h("span", "", mark(m), n(m) + " 个" + MOODS[m])) : "没有人在");
+  return fold(p.path, "project", h("summary", "title chevron", name, paused, gist), rest, count < 3 || only.size > 0 || p.needs.length > 0);
 }
-function draw(d) {
-  const needs = d.projects.flatMap(p => p.needs.map(n => [n, p.name]));
+function filter(d) {
+  const count = new Map();
+  for (const a of d.projects.flatMap(p => p.agents)) for (const r of rolesOf(a)) count.set(r, (count.get(r) || 0) + 1);
+  for (const r of only) if (!count.has(r)) only.delete(r);
+  $("roles").hidden = count.size < 2;
+  const flip = r => () => { r === null ? only.clear() : only.delete(r) || only.add(r); draw(last, true); };
+  $("roles").replaceChildren(pill("全部角色", !only.size, flip(null), "f"), ...[...count].map(([r, n]) => pill(r + " " + n, only.has(r), flip(r), "f" + r)));
+}
+
+// ---- one agent or one task, in full. Only what is open is asked for.
+let shown = null, full = null, drawn = "", trail = [];
+const isShown = (p, kind, id) => !!shown && shown.project === p.path && shown[kind] === id;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function show(what, back) {
+  if (same(what, shown)) return;
+  if (!back) trail = shown ? [...trail, shown] : [];
+  shown = what; full = null; drawn = "";
+  $("side").hidden = false; $("naming").hidden = true; $("told").textContent = ""; $("line").value = "";
+  draw(last, true);
+  $("whose").focus({ preventScroll: true });
+  peek();
+}
+function hide() {
+  const key = shown.agent ? "agent" + JSON.stringify([shown.project, shown.agent]) : "task" + shown.project + shown.task;
+  shown = null; trail = []; $("side").hidden = true;
+  draw(last, true);
+  document.querySelectorAll("[data-key]").forEach(e => { if (e.dataset.key === key) e.focus({ preventScroll: true }); });
+}
+async function peek() {
+  const what = shown;
+  if (!what) return;
+  try {
+    const r = await fetch("/look?" + new URLSearchParams(what), { signal: AbortSignal.timeout(20000) }), d = await r.json();
+    if (what !== shown) return;
+    full = d;
+    side();
+  } catch (e) { /* the page already says that it lost the dashboard */ }
+}
+function side() {
+  document.body.classList.toggle("beside", !!shown);
+  if (!shown) return;
+  const p = last.projects.find(p => p.path === shown.project), a = p && shown.agent && p.agents.find(a => a.id === shown.agent);
+  if (!p || shown.agent && !a) { shown = null; $("side").hidden = true; document.body.classList.remove("beside"); return; }      // it left
+  for (const id of ["rename", "talk", "reply"]) $(id).hidden = !a;
+  $("hold").hidden = a && a.paused; $("resume").hidden = !a || !a.paused;
+  $("back").hidden = !trail.length;
+  const text = JSON.stringify([a && { ...a, quiet: 0 }, p.tasks, full, shown], steady);
+  if (text === drawn) return;      // somebody may be reading or copying
+  const fresh = !drawn, top = $("facts").scrollTop, talk = $("talk"), low = fresh || talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60;
+  drawn = text;
+  $("facts").classList.toggle("whole", !a);
+  $("facts").replaceChildren(...(a ? agent(p, a) : full ? full.error ? [h("p", "none", full.error)] : task(p, full) : [h("p", "none", "正在读取…")]).filter(Boolean));
+  $("facts").scrollTop = fresh ? 0 : top;
+  if (!a || !full || !full.talk) { talk.replaceChildren(); return; }
+  talk.replaceChildren(...full.talk.length ? full.talk.map(m => h("div", m.mine ? "" : "user", h("div", "said", m.body), h("div", "stamp", [clock(m.at), m.state].filter(Boolean).join("，"))))
+    : [h("div", "none", a.reach ? "写给它会叫醒它，它回的话也出现在这里。" : "它现在收不到信，写了会先存着。")]);
+  if (low) talk.scrollTop = talk.scrollHeight;
+  const key = keyOf(p, a);
+  if (a.said > (read[key] || 0)) { read[key] = a.said; keep("read", read); }
+}
+const facts = rows => h("dl", "", rows.filter(r => r[1] && r[1].length !== 0).map(([k, v]) => [h("dt", "", k), h("dd", "", v)]));
+const link = (p, t, since) => h("div", "", button(t.title, () => show({ project: p.path, task: t.id }), "link"), h("span", "small", "　" + t.stand + (since ? "，" + span(since) : "")));
+function agent(p, a) {
+  $("whose").textContent = a.name;
+  $("line").placeholder = "写给 " + a.name + "…";
+  return [h("div", "now", mark(a.mood), a.words),
+    facts([["角色", rolesOf(a).join("、")], ["模型", runs(a)], ["上下文", a.about.context !== undefined ? meter("", a.about.context, "", 60, 85) : a.about.context_tokens ? big(a.about.context_tokens) + " token" : ""],
+      ["在做的", p.tasks.filter(t => t.owner === a.name).map(t => link(p, t, (a.doing.find(d => d.title === t.title) || {}).since))], ["等它审的", p.tasks.filter(t => t.waits.includes(a.name)).map(t => link(p, t))]]),
+    fold("more", "more", h("summary", "chevron", "更多 "), facts([["项目", p.name], ["加入", clock(a.joined)], ["收信", (a.reach ? "通" : "不通") + (a.proven ? "" : "，还没试过")],
+      ["一共用了", a.about.tokens ? big(a.about.tokens) + " token" : ""], ["变过的", full && full.changes ? full.changes.length ? full.changes.map(c => h("div", "", clock(c.at) + "　" + c.body)) : "角色和模型都没变过" : ""]]), false)];
+}
+function event(key, sign, what, who, when, text) {      // one line; the whole text one click away
+  const lines = (text || "").trim(), first = lines.split("\n")[0], top = [h("span", "", what), h("span", "small", [who, when].filter(Boolean).join("　"))];
+  if (first === lines && lines.length < 30) return h("div", "event", mark(sign), h("div", "", h("div", "line", top), lines && h("div", "small", lines)));
+  return h("div", "event", mark(sign), fold(key, "", h("summary", "", h("div", "line", top), h("div", "small peek chevron", h("span", "cut", first))), h("div", "said", lines), false));
+}
+function task(p, t) {
+  $("whose").textContent = t.title;
+  const who = name => { const a = p.agents.find(a => a.name === name); return a ? button(name, () => show({ project: p.path, agent: a.id }), "link") : name; };
+  const left = t.issues.filter(i => i.state !== "解决了"), gone = t.issues.filter(i => i.state === "解决了"), at = "of" + p.path + t.id + "/";
+  const issue = i => event(at + "i" + i.title, i.state ? "ok" : "bad", i.kind, [i.who, i.state].filter(Boolean).join("，"), "", [i.title, i.body].filter(Boolean).join("\n"));
+  const story = t.story.map((e, i) => event(at + i, SIGNS[e.what] || "note", e.what, e.who, clock(e.at), e.body)).reverse();
+  return [h("div", "now", mark(t.mood), t.stand),
+    facts([[t.stand === "已关闭" ? "谁做的" : "谁在做", t.owner && who(t.owner)], ["在等谁", t.waits.map(w => h("div", "", who(w)))], ["风险", t.risk === "一般" ? "" : t.risk],
+      ["属于", t.near.filter(n => n.whole).map(n => link(p, n))], ["分成了", t.near.filter(n => !n.whole).map(n => link(p, n))]]),
+    t.body ? h("section", "", h("h3", "", "要求"), t.body.length < 160 ? h("div", "said", t.body)
+      : fold(at + "body", "", h("summary", "", h("div", "peek chevron", h("span", "cut", t.body.split("\n")[0]))), h("div", "said", t.body), false)) : null,
+    left.length ? h("section", "", h("h3", "", "没解决的"), left.map(issue)) : null,
+    story.length ? h("section", "", h("h3", "", "经过"), story.slice(0, 6), story.length > 6 ? fold(at + "old", "more", h("summary", "chevron", "更早的 " + (story.length - 6) + " 条 "), h("div", "", story.slice(6)), false) : null) : null,
+    gone.length ? fold(at + "gone", "more", h("summary", "chevron", "解决了的 " + gone.length + " 条 "), h("div", "", gone.map(issue)), false) : null];
+}
+
+// ---- all of it, every few seconds, but only where something changed
+let before = "", last = null;
+const steady = (k, v) => ["now", "quiet", "since"].includes(k) ? Math.floor(v / 60) : v;      // times: only by the minute
+function draw(d, now) {
+  last = d;
+  $("when").textContent = clock(d.now) + " 的情况" + (d.projects.length > 1 ? "，" + d.projects.length + " 个项目" : "");
+  const text = JSON.stringify(d, steady);
+  if (!now && (text === before || !getSelection().isCollapsed)) return;      // somebody may be copying a line
+  before = text;
+  const needs = d.projects.flatMap(p => p.needs.map(n => [n, p.name])), at = document.activeElement.dataset.key;
   if (d.wrong) needs.unshift([d.wrong, "这台电脑"]);
   $("answer").textContent = !d.projects.length && !d.wrong ? "还没有项目。让一个 AI 在项目里运行 band join。"
     : needs.length ? `有 ${needs.length} 件事要你管` : "现在不用你管";
@@ -276,88 +590,87 @@ function draw(d) {
   $("needs").replaceChildren(...needs.map(([text, where]) => h("li", "", mark("bad"), h("span", "", text), h("span", "where", where))));
   $("accounts").replaceChildren(...accounts(d.projects, d.now));
   const where = path => (d.projects.find(p => p.path === path) || { name: path }).name;
-  if ((d.uses || []).length) $("accounts").append(h("div", "account", h("b", "", "共用的设备"), d.uses.map(u =>
-    h("span", "window", `${u.name}：${u.agent}（${where(u.path)}）在${u.why}，${u.left}`))));
+  for (const u of d.uses || []) $("accounts").append(h("span", "account", `${u.name}：${u.agent}（${where(u.path)}）在${u.why}，${u.left}`));
+  side();
+  filter(d);
+  wires.disconnect();
   const still = p => p.needs.length || p.agents.some(a => a.quiet < 86400) ? 0 : 1;      // or else they would jump about
-  const at = document.activeElement.dataset.path, count = d.projects.length;
-  $("projects").replaceChildren(...d.projects.slice().sort((a, b) => still(a) - still(b)).map(p => project(p, d.now, count)));
-  if (at) [...document.querySelectorAll("summary")].filter(s => s.dataset.path === at).forEach(s => s.focus({ preventScroll: true }));
+  $("projects").replaceChildren(...d.projects.filter(p => !only.size || p.agents.some(seen)).sort((a, b) => still(a) - still(b)).map(p => project(p, d.now, d.projects.length)));
   choices(d);
-  $("when").textContent = clock(d.now) + " 的情况" + (count > 1 ? "，" + count + " 个项目" : "");
+  if (at) document.querySelectorAll("[data-key]").forEach(e => { if (e.dataset.key === at) e.focus({ preventScroll: true }); });
 }
-let targets = "", many = false;
-function choices(d) {          // rebuilt only when the teams changed, so a choice stays chosen
-  many = d.projects.length > 1;      // then nobody is chosen at first: a letter must not reach every project by mistake
-  const list = many ? [["先选发给谁", null], ["全部项目的所有 AI", {}]] : [];
-  for (const p of d.projects) {
-    if (!p.agents.length) continue;
-    list.push([p.name + "：所有 AI", { project: p.path }]);
-    for (const [key, title] of Object.entries(d.roles))
-      if (p.agents.some(a => a.roles.includes(title))) list.push([p.name + "：" + title, { project: p.path, role: key }]);
-    for (const a of p.agents) list.push([p.name + "：" + a.name, { project: p.path, agent: a.name }]);
-  }
-  const text = JSON.stringify(list), box = $("to"), old = box.value;
-  const before = old && box.selectedOptions[0].textContent.replace("（现在不在）", "");
-  $("write").hidden = !d.projects.some(p => p.agents.length);
-  if (text === targets) return;
-  targets = text;
-  box.replaceChildren(...list.map(([text, to]) => {
-    const o = h("option", "", text);
-    o.value = JSON.stringify(to);
-    return o;
-  }));
-  if (old && !list.some(([, to]) => JSON.stringify(to) === old)) {      // never fall back to everybody
-    box.prepend(h("option", "", "（现在不在）" + before));
-    box.firstChild.value = old;
-  }
-  if (old) box.value = old;
-  label();
-}
-const chosen = () => JSON.parse($("to").value || "null");
-function label() {
-  const to = chosen(), who = !to || !to.project ? "全部" + (many ? "项目" : "") : to.agent ? "让它" : to.role ? "让这些" : many ? "这个项目" : "全部";
-  $("stop").textContent = who + "停下";
-  $("continue").textContent = who + "继续";
-  $("send").disabled = !to;
-}
-async function act(what, to, body) {
-  const buttons = document.querySelectorAll("button");
+async function act(what, to, body, where) {
+  const buttons = [...document.querySelectorAll("button")].filter(b => !b.disabled);
   buttons.forEach(b => b.disabled = true);
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
-    const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。" }[what];
-    $("said").textContent = d.error || (d.done.length ? good : "") + (d.bad.length ? "没成功的：" + d.bad.join("、") : "");
+    const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。", name: "改好了。" }[what];
+    where.textContent = d.error || (d.done.length ? good : "") + (d.bad.length ? (what === "name" ? "" : "没成功的：") + d.bad.join("、") : "");
     return !d.error && d.done.length > 0;
   } catch (e) {
-    $("said").textContent = "没成功：面板断开了。";
+    where.textContent = "没成功：面板断开了。";
     return false;
   } finally {
     buttons.forEach(b => b.disabled = false);
-    label();
-    load();
+    await load(true);
   }
 }
-document.querySelector("form").addEventListener("submit", async e => {
+function writing(box, form) {      // Enter sends, but not the one that ends a word in Chinese or Japanese
+  const grow = () => { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; };
+  box.addEventListener("input", grow);
+  box.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if (!form.querySelector(".go").disabled) form.requestSubmit();
+  });
+  return async (to, where) => {
+    const text = box.value;
+    if (!text.trim() || !await act("send", to, text, where)) return false;
+    if (box.value === text) { box.value = ""; grow(); }
+    return true;
+  };
+}
+const all = writing($("body"), $("write").querySelector("form")), single = writing($("line"), $("reply"));
+$("write").querySelector("form").addEventListener("submit", async e => {
   e.preventDefault();
-  const text = $("body").value;
-  if (!chosen() || !await act("send", chosen(), text)) return;
-  if ($("body").value === text) $("body").value = "";
-  if (many && !chosen().project) $("to").value = "null";      // everybody only once, not from now on
-  label();
+  const to = targets();
+  if (to.length && await all(to, $("said")) && to.length > 1) { picked.clear(); draw(last, true); }      // several projects only once
 });
-$("stop").addEventListener("click", () => act("stop", chosen() || {}));
-$("continue").addEventListener("click", () => act("continue", chosen() || {}));
-$("to").addEventListener("change", () => { $("said").textContent = ""; label(); });
-let last = null, asking = false, at = 0;
-async function load() {      // a hidden page still counts in its title what needs the user, only less often
-  if (asking || document.hidden && Date.now() - at < 60000) return;
+const whole = () => targets().length ? targets() : {};      // nobody chosen: the button says that it means everybody
+$("stop").addEventListener("click", () => act("stop", whole(), "", $("said")));
+$("continue").addEventListener("click", () => act("continue", whole(), "", $("said")));
+$("choose").addEventListener("click", () => { $("choose").setAttribute("aria-expanded", $("choose").getAttribute("aria-expanded") !== "true"); draw(last, true); });
+const it = () => ({ project: shown.project, agents: [shown.agent] });
+$("reply").addEventListener("submit", e => { e.preventDefault(); single(it(), $("told")); });
+$("hold").addEventListener("click", () => act("stop", it(), "", $("told")));
+$("resume").addEventListener("click", () => act("continue", it(), "", $("told")));
+$("rename").addEventListener("click", () => {
+  $("naming").hidden = false;
+  $("called").value = $("whose").textContent;
+  $("refused").textContent = "不能和别的 AI 重名。旧名字以后也还认得。";
+  $("called").select();
+});
+$("keep").addEventListener("click", () => { $("naming").hidden = true; });
+$("naming").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (await act("name", it(), $("called").value, $("refused"))) $("naming").hidden = true;
+});
+$("leave").addEventListener("click", hide);
+$("back").addEventListener("click", () => { const to = trail.pop(); show(to, true); });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !shown || e.isComposing) return;
+  if ($("naming").hidden) hide(); else $("naming").hidden = true;
+});
+let asking = false, at = 0;
+async function load(now) {      // a hidden page still counts in its title what needs the user, only less often
+  if (asking || !now && document.hidden && Date.now() - at < 60000) return;
   asking = true;
   try {
     const r = await fetch("/data", { signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error(r.status);
-    last = await r.json();
-    draw(last);
+    draw(await r.json(), now === true);
+    peek();
     $("lost").hidden = true;
   } catch (e) {
     $("lost").hidden = false;
@@ -366,7 +679,7 @@ async function load() {      // a hidden page still counts in its title what nee
   asking = false;
   at = Date.now();
 }
-document.addEventListener("visibilitychange", load);
+document.addEventListener("visibilitychange", () => load());
 setInterval(load, 4000);
 load();
 </script>

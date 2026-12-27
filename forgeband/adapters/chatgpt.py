@@ -133,7 +133,7 @@ def newest(found):
     return best
 
 
-def about(session):
+def about(session, brief=False):
     found = records('rollout-*%s.jsonl' % glob.escape(session))
     out = {}
     if found:

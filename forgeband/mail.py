@@ -21,10 +21,10 @@ TRIES = 3         # then leave it to the user
 # ---- writing
 
 def post(db, sender, to, kind, body, task=None, candidate=None, job=None, reply_to=None):
-    """Store one message for some recipients. Call inside a transaction."""
-    to = sorted(set(to))
-    if not to:
+    """Store one message for some recipients, or for the user: `to` is None. In a transaction."""
+    if to is not None and not to:
         raise Stop('没有收件人')
+    to = sorted(set(to or ()))
     for r in to if kind != 'info' else ():      # the tries that failed were for older letters
         db.execute('UPDATE agents SET wake_count = 0, wake_sent = NULL, wake_error = NULL WHERE'
                    ' id = ? AND (wake_sent <= ? OR NOT EXISTS (SELECT 1 FROM mailbox WHERE'

@@ -172,6 +172,8 @@ def message(db, m):
         return '信 %d｜试信：看到就行，不用回。' % m['id']
     if m['kind'] == 'info':
         head += '｜只是知会，不用回'
+    if m['kind'] == 'user':
+        head += '｜用户在面板上等回话：band send --re %d "…"' % m['id']
     if m['job']:
         c = one(db, 'SELECT version FROM candidates WHERE id = ?', m['candidate'])
         head += '｜' + {'review': '请审任务 %d，版本 %s', 'fix': '任务 %d 要修改（%s）',

@@ -290,8 +290,9 @@ class Many(Panel, Several):
         """Or a letter meant for one project would reach them all."""
         with open(os.path.join(REPO, 'forgeband', 'panel.html'), encoding='utf-8') as f:
             page = f.read()
-        self.assertTrue(re.search(r'many \? \[\["先选发给谁", null\]', page))
-        self.assertIn('$("send").disabled = !to;', page)
+        for line in ('const picked = new Set()', '$("send").disabled = !picked.size;',
+                     'for (const k of picked) if (!all.includes(k)) picked.delete(k);'):
+            self.assertIn(line, page)      # and who left is not replaced by anybody else
 
     def do(self, do, **to):
         return json.loads(self.ask('/do', 'POST', json.dumps(

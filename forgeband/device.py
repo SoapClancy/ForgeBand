@@ -65,7 +65,7 @@ def seen(text, *args):
 
 
 def me_as(db, agent):
-    return agent['session'] or '%s %s' % (base.get(db, 'root'), agent['name'])
+    return agent['session'] or '%s %d' % (base.get(db, 'root'), agent['id'])
 
 
 def key(word):
@@ -141,9 +141,10 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
         said = '%s 过了时间，已经归 %s（%s）用了：别再用它，也别关它，要用重新领（现在占着哪些只看状态行）' % (
             u['name'], agent['name'], os.path.basename(root))
         with suppress(OSError, sqlite3.Error, Stop), closing(base.open_box(u['root'], wait=3)) as d:
-            for old in rows(d, 'SELECT id FROM agents WHERE name = ?', u['agent']):
+            old = people.taken(d, u['agent'])
+            if old:
                 with tx(d):
-                    mail.post(d, None, [people.heir(d, old[0])], 'info', said)
+                    mail.post(d, None, [people.heir(d, old)], 'info', said)
     rule = base.read(os.path.join(base.local(), 'device-rules')).strip()
     names = '、'.join(n if t == n else n + ' ' + t for t, n in want.items())
     return '领到了，用到 %s：%s\n状态行里还写着占着它才算。用完先关掉你开的，再 band device release；不够就再领一次。%s' % (

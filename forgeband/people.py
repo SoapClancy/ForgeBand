@@ -69,9 +69,18 @@ def name_for(provider, seed, attempt):
     return None if first == second else '%s-%s-%s' % (provider, first, second)
 
 
+def taken(db, name):
+    """Whose name this is, or was before the user changed it: others still remember that one.
+    Upper and lower case make no difference."""
+    for i, one_of_them in rows(db, "SELECT id, name FROM agents UNION ALL SELECT value,"
+                                   " substr(key, 5) FROM meta WHERE key LIKE 'was-%'"):
+        if one_of_them.casefold() == name.casefold():
+            return int(i)
+
+
 def add_agent(db, provider, kind, session, seed, secret, address, cwd):
     name = next(n for n in (name_for(provider, seed, k) for k in itertools.count())
-                if n and not one(db, 'SELECT 1 FROM agents WHERE name = ?', n))
+                if n and not taken(db, n))
     cur = db.execute(
         'INSERT INTO agents (name, provider, adapter, session, secret, address, cwd, joined, seen)'
         ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -96,7 +105,8 @@ def me(db, as_name=None, env=os.environ):
     """The agent behind this command, or None if it has not joined."""
     if as_name:
         m = re.match(r'(.+)-(\d{4})$', as_name)
-        row = m and one(db, 'SELECT * FROM agents WHERE name = ? AND secret = ?', *m.groups())
+        i = m and taken(db, m[1])
+        row = i and one(db, 'SELECT * FROM agents WHERE id = ? AND secret = ?', i, m[2])
         if not row:
             raise Stop('--as 要写加入时发给你的完整名字，包括末尾 4 位数字。')
         return row
@@ -128,7 +138,8 @@ def team(db):
 
 def find(db, text, left=False):
     """An agent by full name, or by any part that fits only one member of the team."""
-    all_of_them = team(db)
+    all_of_them, i = team(db), taken(db, text)
+    text = name_of(db, i) if i else text
     if left:
         all_of_them += rows(db, 'SELECT * FROM agents WHERE successor IS NULL'
                                 ' AND left_at IS NOT NULL')
@@ -266,6 +277,18 @@ def idle(db, agent):
         return float('inf')
     life = moved(agent)
     return max(0, now() - max(life if life <= now() + 60 else 0, awake(db)))
+
+
+def changed(db, me):
+    """The user can give a chat another model or strength at any time. Keep when that was."""
+    d = me['session'] and adapter(me).ask('about', me['session'].split(':', 1)[1], True) or {}
+    runs, key = ' · '.join(d[k] for k in ('model', 'effort') if d.get(k)), 'runs-%d' % me['id']
+    before = base.get(db, key)
+    if runs and runs != before:
+        with tx(db):
+            base.put(db, key, runs)
+            if before:
+                base.note(db, me['id'], '换成 %s（原来 %s）' % (runs, before))
 
 
 def expected(agent):

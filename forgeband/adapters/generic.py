@@ -64,6 +64,7 @@ def cut(session):
     return False
 
 
-def about(session):
-    """Any of model, effort, context (percent), tokens. Leave out what is unknown."""
+def about(session, brief=False):
+    """Any of model, effort, context (percent), tokens. Leave out what is unknown. Brief: only
+    the model and its strength, and quickly."""
     return {}

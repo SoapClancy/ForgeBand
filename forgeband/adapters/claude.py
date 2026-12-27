@@ -86,14 +86,14 @@ def tokens(path):
     return total
 
 
-def about(session):
+def about(session, brief=False):
     for d in spoken(session):
         if d.get('isApiErrorMessage'):
             continue
         use = d['message'].get('usage') or {}
         return {'model': d['message'].get('model'), 'effort': d.get('effort'),
                 'context_tokens': sum(use.get(k) or 0 for k in SIZE),
-                'tokens': tokens(record(session))}
+                'tokens': None if brief else tokens(record(session))}
     return {}
 
 

@@ -184,8 +184,11 @@ def c_send(db, c):
             if not m:
                 raise Stop('没有信 %s' % c.a.re)
             mail.handle(db, c.me['id'], [c.a.re])
+            if not to and m['kind'] == 'user':      # nobody's letter: the dashboard shows it
+                mail.post(db, c.me['id'], None, 'info', body, reply_to=c.a.re)
+                return print('回好了，用户在面板上看得到')
             if not to and not m['sender']:
-                raise Stop('信 %s 是用户发的，回话写在你自己的聊天里，然后 band done %s' % (c.a.re, c.a.re))
+                raise Stop('信 %s 是工具发的，不用回：band done %s' % (c.a.re, c.a.re))
             to = to or people.name_of(db, people.heir(db, m['sender']))
         if not to:
             raise Stop('写明收件人：--to 名字、--to role:角色，或 --to all')
@@ -491,6 +494,7 @@ def main(argv):
         if c.me:
             db.execute('UPDATE agents SET seen = ? WHERE id = ?', (now(), c.me['id']))
             quota.refresh(db)
+            people.changed(db, c.me)
         wrote = globals()['c_' + c.a.cmd](db, c) or []
         sys.stdout.flush()      # waking others may hang; what was done must be on the screen
         if c.me:

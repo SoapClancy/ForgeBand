@@ -5,12 +5,15 @@ import functools
 import http.server
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
+import unicodedata
+import urllib.parse
 
 from . import base, device, mail, people, quota, view, work
-from .base import Stop, ago, now, rows, tx
+from .base import Stop, ago, now, one, rows, tx
 
 PORT = 4717
 KEY = secrets.token_urlsafe(24)
@@ -57,60 +60,125 @@ def mood(db, v, still):
 
 
 STEPS = """
-SELECT closed AS at, coalesce(owner, creator) AS who, title, CASE state WHEN 'closed' THEN
-  '做完了' ELSE '不做了' END AS what, summary AS more FROM tasks WHERE closed IS NOT NULL
-UNION ALL SELECT c.created, c.author, t.title, '交付审查', c.note FROM candidates c
+SELECT closed AS at, coalesce(owner, creator) AS who, id, title, CASE state WHEN 'closed' THEN
+  '做完了' ELSE '不做了' END AS what, summary AS body FROM tasks WHERE closed IS NOT NULL
+UNION ALL SELECT c.created, c.author, t.id, t.title, '交付审查', c.note FROM candidates c
   JOIN tasks t ON t.id = c.task WHERE t.risk != 'low'
-UNION ALL SELECT r.created, r.reviewer, t.title, CASE r.verdict WHEN 'ok' THEN '审查通过'
+UNION ALL SELECT r.created, r.reviewer, t.id, t.title, CASE r.verdict WHEN 'ok' THEN '审查通过'
   ELSE '要求修改' END, r.body FROM reviews r JOIN candidates c ON c.id = r.candidate
-  JOIN tasks t ON t.id = c.task ORDER BY at DESC LIMIT 6"""
+  JOIN tasks t ON t.id = c.task"""
 
 
 def stand(db, t):
-    """Where a task stands, for the user: no numbers, no commands."""
+    """Where a task stands: a word for the mark, a few for the user, and whom it waits for."""
     if t['state'] != 'delivered':
-        return work.STATE[t['state']]
-    left, who = '；'.join(work.missing(db, t)), work.asked(db, t)
-    for sign, words in (('要求修改', '要修改'), ('挡路', '有问题没解决'), ('子任务', '等子任务')):
+        return {'open': 'open', 'doing': 'busy'}.get(t['state'], 'ok'), work.STATE[t['state']], []
+    left, stuck = '；'.join(work.missing(db, t)), work.blockers(db, t['id'])
+    who = work.asked(db, t) or [people.name_of(db, w) for w in sorted(
+        {work.confirmer(db, b) for b in stuck if b['state'] == 'fixed'} - {None})]
+    for sign, mark, words in (('要求修改', 'fix', '要修改'), ('子任务', 'wait', '等子任务')):
         if sign in left:
-            return words
-    return '通过了，等收尾' if not left else '等 %s 审' % '、'.join(who) if who else '还没人审'
+            return mark, words, []
+    if any(b['state'] == 'open' for b in stuck):
+        return 'fix', '有问题没解决', []
+    return ('ok', '通过了，等收尾', []) if not left else (
+        'wait', '等 %s 审' % '、'.join(who) if who else '还没人审', who)
+
+
+def job(db, t):
+    mark, words, waits = stand(db, t)
+    return {'id': t['id'], 'title': t['title'], 'parent': t['parent'], 'mood': mark,
+            'owner': t['owner'] and people.name_of(db, t['owner']), 'stand': words, 'waits': waits}
+
+
+def steps(db, more='', *args):
+    return [dict(s, who=people.name_of(db, s['who'])) for s in rows(
+        db, 'SELECT * FROM (%s) %s' % (STEPS, more), *args)]
 
 
 def snapshot(db, root):
-    """Everything the dashboard shows of one project, as plain data in plain words."""
+    """What the first page shows of one project: only what fits in a glance."""
     team = [view.agent_view(db, a) for a in people.team(db)]
     agents = []
     for v in team:
         a, still = v['agent'], now() - people.moved(v['agent'])
         colour, words = mood(db, v, still)
         agents.append({
-            'name': a['name'], 'provider': a['provider'], 'roles': v['roles'], 'mood': colour,
-            'words': words, 'quiet': round(still),
+            'id': a['id'], 'name': a['name'], 'provider': a['provider'], 'roles': v['roles'],
+            'mood': colour, 'words': words, 'quiet': round(still), 'paused': bool(v['paused']),
             'reach': v['reach'], 'proven': bool(a['wake_ok']), 'unread': v['unread'],
-            'woken': a['wake_count'], 'account': quota.account(a),
+            'woken': a['wake_count'], 'account': quota.account(a), 'joined': a['joined'],
+            'said': one(db, 'SELECT coalesce(max(id), 0) FROM messages WHERE %s' % ANSWER,
+                        a['id'])[0],
             'about': a['session'] and about(a['adapter'], a['session'], now() // 20) or {},
             'quota': [dict(r) for r in v['quota']],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']]})
-    tasks = [{'title': t['title'], 'owner': t['owner'] and people.name_of(db, t['owner']),
-              'stand': stand(db, t)} for t in rows(db, view.TASKS)]
     disputes = [{'title': i['title'], 'says': [
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
             db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
         for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
-    count = {k: n for k, n in rows(
-        db, "SELECT kind, count(*) FROM items WHERE state != 'closed' GROUP BY kind")}
+    kept = {}
+    for i in rows(db, "SELECT * FROM items WHERE state != 'closed' ORDER BY id DESC LIMIT 60"):
+        kept.setdefault(work.label(work.KIND, i['kind']), []).append(i['title'])
     return {'path': root, 'paused': bool(base.get(db, 'paused')),
-            'needs': view.needs_user(db, team), 'agents': agents, 'tasks': tasks, 'sent': sent(db),
-            'disputes': disputes, 'open': {work.label(work.KIND, k): n for k, n in count.items()
-                                           if k != 'decision'},
-            'agreed': [i['title'] for i in rows(
-                db, "SELECT title FROM items WHERE state != 'closed' AND kind = 'decision'"
-                    ' ORDER BY id DESC LIMIT 5')],
-            'steps': [{'at': s['at'], 'who': people.name_of(db, s['who']), 'title': s['title'],
-                       'what': s['what'], 'more': view.short(s['more'], 200)}
-                      for s in rows(db, STEPS)]}
+            'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
+            'tasks': [job(db, t) for t in rows(db, view.TASKS)], 'sent': sent(db),
+            'disputes': disputes, 'steps': [      # of each task only the last thing that happened
+                {k: s[k] for k in ('at', 'who', 'id', 'title', 'what')} for s in steps(
+                    db, 'GROUP BY id HAVING at = max(at) ORDER BY at DESC LIMIT 4')]}
+
+
+ANSWER = """sender = ?1 AND kind = 'info' AND reply_to
+            AND NOT EXISTS (SELECT 1 FROM letters WHERE message = messages.id)"""
+
+
+def look(root, agent=None, task=None):
+    """One agent or one task in full, only when the user opens it."""
+    if root not in base.projects()[0]:
+        raise Stop('没有这个项目')
+    with contextlib.closing(base.open_box(root, wait=3)) as db:
+        if agent:
+            a = one(db, 'SELECT * FROM agents WHERE id = ?', agent)
+            return a and {'talk': talk(db, a), 'changes': [dict(e) for e in rows(
+                db, "SELECT at, body FROM events WHERE agent = ? AND (body LIKE '担任%' OR"
+                    " body LIKE '放下%' OR body LIKE '换成%') ORDER BY id DESC LIMIT 12", agent)]}
+        t = one(db, 'SELECT * FROM tasks WHERE id = ?', task)
+        if not t:
+            return None
+        parts = rows(db, 'SELECT * FROM tasks WHERE parent = ? OR id = ? ORDER BY id',
+                     task, t['parent'])
+        story = [{'at': e['at'], 'who': people.name_of(db, e['agent']), 'what': '接了这个任务',
+                  'body': ''} for e in rows(db, 'SELECT * FROM authors WHERE task = ?', task)] + [
+            {'at': s['created'], 'who': people.name_of(db, s['agent']), 'what': '记了一笔',
+             'body': s['body']} for s in rows(db, 'SELECT * FROM says WHERE task = ?', task)] + \
+            steps(db, 'WHERE id = ?', task)
+        return dict(job(db, t), body=t['body'], risk=work.label(work.RISK, t['risk']),
+                    near=[dict(job(db, p), whole=p['id'] == t['parent']) for p in parts],
+                    story=sorted(story, key=lambda s: s['at']), issues=[
+                        {'title': i['title'], 'body': i['body'], 'who': people.name_of(
+                            db, i['raiser']), 'kind': work.label(work.KIND, i['kind']),
+                         'state': {'open': '', 'fixed': '说是修好了', 'closed': '解决了'}[i['state']]}
+                        for i in rows(db, 'SELECT * FROM items WHERE task = ? ORDER BY state ='
+                                          " 'closed', id", task)])
+
+
+def fate(db, a, state):
+    """How far a letter of the user got with one agent."""
+    wait = quota.until(db, a)
+    return {'read': '看到了', 'handled': '做完了', 'dropped': '不用了'}.get(
+        state, '等额度，预计 %s' % base.clock(wait) if wait else '还没看') + (
+            '，但它走了' if a['left_at'] and state not in ('handled', 'dropped') else '')
+
+
+def talk(db, a):
+    """What the user and this agent wrote to each other here. An answer is nobody's letter."""
+    return [{'id': m['id'], 'at': m['created'], 'body': m['body'] or '（内容已经清理了）',
+             'mine': bool(m['sender']), 'state': '' if m['sender'] else fate(db, a, m['state'])}
+            for m in rows(db, """SELECT m.*, l.state FROM messages m
+                LEFT JOIN letters l ON l.message = m.id AND l.recipient = ?1
+                WHERE m.kind = 'user' AND l.state IS NOT NULL OR m.id IN (SELECT id FROM
+                messages WHERE %s) ORDER BY m.id DESC LIMIT 40""" % ANSWER, a['id'])][::-1]
 
 
 def sent(db):
@@ -120,12 +188,7 @@ def sent(db):
         to = []
         for r in rows(db, 'SELECT a.*, l.state FROM letters l JOIN agents a ON a.id = l.recipient'
                           ' WHERE l.message = ? ORDER BY a.id', m['id']):
-            wait = quota.until(db, r)
-            to.append({'name': r['name'], 'state': {
-                'read': '看到了', 'handled': '做完了', 'dropped': '不用了'}.get(
-                    r['state'], '等额度，预计 %s' % base.clock(wait) if wait else '还没看')
-                + ('，但它走了' if r['left_at'] and r['state'] not in
-                   ('handled', 'dropped') else '')})
+            to.append({'name': r['name'], 'state': fate(db, r, r['state'])})
         out.append({'at': m['created'], 'body': m['body'], 'to': to})
     return out
 
@@ -144,8 +207,29 @@ def data():
         uses = device.listed()
     except (OSError, sqlite3.Error):
         uses = []
-    return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses,
-            'roles': {k: title for k, (title, _) in people.role_cards().items()}}
+    return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses}
+
+
+def rename(db, agent, name):
+    """Everything goes by number except what is changed here. The old name still finds it."""
+    old, name = agent['name'], unicodedata.normalize('NFKC', name).strip()
+    if not re.fullmatch(r'[^\W\d_][\w-]{0,23}', name):
+        raise Stop('名字要用文字开头，后面只能有文字、数字、- 和 _，最多 24 个字')
+    accounts = {a.ACCOUNT for a in people.adapters().values()}
+    if name.casefold() in {'all', '全部', '用户', '工具'} | accounts:
+        raise Stop('「%s」有别的用处，换一个' % name)
+    if people.taken(db, name) not in (None, agent['id']):
+        raise Stop('重名了：「%s」是别的 AI 的名字，或它以前的名字，换一个' % name)
+    if name == old:
+        return
+    db.execute('DELETE FROM meta WHERE key = ?', ('was-' + name,))      # its own, taken up again
+    base.put(db, 'was-' + old, str(agent['id']))
+    db.execute('UPDATE agents SET name = ? WHERE id = ?', (name, agent['id']))
+    db.execute('UPDATE OR REPLACE readings SET account = ? WHERE account = ?', (name, old))
+    base.note(db, None, '把 %s 改名为 %s' % (old, name))
+    with contextlib.suppress(OSError, sqlite3.Error), contextlib.closing(base.machine()) as shared:
+        shared.execute('UPDATE uses SET agent = ? WHERE agent = ? AND root = ?',
+                       (name, old, base.get(db, 'root')))
 
 
 def act(do, to, body):
@@ -159,9 +243,11 @@ def act(do, to, body):
         try:
             with contextlib.closing(base.open_box(root, wait=3)) as db:
                 with tx(db):
-                    ids = [a['id'] for a in people.team(db) if to.get('agent') in (None, a['name'])
+                    ids = [a['id'] for a in people.team(db)
+                           if to.get('agent') in (None, a['name'])
+                           and (to.get('agents') is None or a['id'] in to['agents'])
                            and (not to.get('role') or to['role'] in people.roles_of(db, a['id']))]
-                    some = ids if to.get('agent') or to.get('role') else None
+                    some = ids if {'agent', 'agents', 'role'} & set(to) else None
                     if not ids and (do != 'continue' or some is not None):
                         continue
                     if do == 'send':
@@ -170,12 +256,16 @@ def act(do, to, body):
                         mail.pause(db, some)
                     elif do == 'continue':
                         mail.resume(db, some)
+                    elif do == 'name':
+                        rename(db, one(db, 'SELECT * FROM agents WHERE id = ?', ids[0]), body)
                 if do == 'back':
                     quota.recovered(db, to['account'])
             out.append(name)
+            if len(ids) < len(to.get('agents') or ()):
+                bad.append('%s（选的人里有 %d 个已经不在了）' % (name, len(to['agents']) - len(ids)))
         except (Stop, sqlite3.Error) as e:
-            bad.append('%s（%s）' % (name, '正被别的程序占着，过一会儿再点一次' if 'locked' in str(e)
-                                   else str(e).split('\n')[0]))
+            why = '正被别的程序占着，过一会儿再点一次' if 'locked' in str(e) else str(e).split('\n')[0]
+            bad.append(why if do == 'name' else '%s（%s）' % (name, why))
     clicked.set()      # waking takes a while, and the user should not have to wait for it
     return out, bad
 
@@ -214,6 +304,14 @@ class Page(http.server.BaseHTTPRequestHandler):
             return self.reply(200, base.read(path).replace('{{KEY}}', KEY).encode(), 'text/html')
         if self.path == '/data':
             return self.reply(200, data())
+        path, _, ask = self.path.partition('?')
+        if path == '/look':
+            q = dict(urllib.parse.parse_qsl(ask))
+            try:
+                found = look(q.get('project'), int(q.get('agent') or 0), int(q.get('task') or 0))
+            except (Stop, ValueError, sqlite3.Error) as e:
+                return self.reply(400, {'error': str(e)})
+            return self.reply(200, found) if found else self.reply(404, {'error': '找不到了'})
         return self.reply(404, {'error': '没有这一页'})
 
     def do_POST(self):
@@ -226,11 +324,18 @@ class Page(http.server.BaseHTTPRequestHandler):
         try:
             ask = json.loads(self.rfile.read(size))
             body = (ask.get('body') or '').strip()
-            if ask['do'] not in ('send', 'stop', 'continue', 'back'):
+            if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name'):
                 raise ValueError(ask['do'])
-            if ask['do'] == 'send' and not body:
+            to = ask.get('to') or {}
+            to = to if isinstance(to, list) else [to]
+            for t in to:      # a number means somebody in one project only
+                if 'agents' in t and not t.get('project') or ask['do'] == 'name' and (
+                        len(to) > 1 or len(t.get('agents') or ()) != 1):
+                    raise ValueError('没说清是哪个项目的谁')
+            if ask['do'] in ('send', 'name') and not body:
                 return self.reply(400, {'error': '还没写内容'})
-            done, bad = act(ask['do'], ask.get('to') or {}, body)
+            got = [act(ask['do'], t, body) for t in to]
+            done, bad = (list(dict.fromkeys(x for g in got for x in g[i])) for i in (0, 1))
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             return self.reply(400, {'error': '看不懂这个请求：%s' % e})
         return self.reply(200, {'done': done, 'bad': bad} if done or bad else {

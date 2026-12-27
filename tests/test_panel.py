@@ -1,10 +1,14 @@
 """The dashboard: only from this computer, always plain text, and never more than it knows."""
+import concurrent.futures
 import http.client
 import json
 import os
 import re
 import shutil
+import subprocess
 import unittest
+import urllib.parse
+from unittest import mock
 
 from util import REPO, Case, until
 
@@ -39,6 +43,11 @@ class Panel(Case):
 
     def project_data(self, n=0):
         return json.loads(self.ask()[2])['projects'][n]
+
+    def look(self, status=200, **what):
+        got = self.ask('/look?' + urllib.parse.urlencode(dict({'project': self.project}, **what)))
+        self.assertEqual(got[0], status)
+        return json.loads(got[2])
 
 
 class Looking(Panel):
@@ -89,10 +98,66 @@ class Looking(Panel):
         self.later(60)
         self.a.run('task', 'close', 1, '图画好了')
         self.open()
-        steps = self.project_data()['steps']
-        self.assertEqual([(s['title'], s['what']) for s in steps],
-                         [('画图', '做完了'), ('画图', '审查通过'), ('画图', '交付审查')])
-        self.assertEqual(steps[0]['more'], '图画好了')
+        steps = self.project_data()['steps']      # of each task only the last
+        self.assertEqual([(s['title'], s['what']) for s in steps], [('画图', '做完了')])
+        story = self.look(task=1)['story']
+        self.assertEqual([(s['what'], s['who']) for s in story], [
+            ('接了这个任务', self.a.name), ('交付审查', self.a.name), ('审查通过', b.name),
+            ('做完了', self.a.name)])
+        self.assertEqual(story[-1]['body'], '图画好了')
+
+    def test_who_waits_for_whom(self):
+        b = self.chat('chatgpt-1').join('--role', '审查')
+        self.a.run('task', 'add', '日历')
+        self.a.run('task', 'claim', 1)
+        self.a.run('task', 'add', '月份切换', '--parent', 1)
+        self.open()
+        now = lambda n=0: [self.project_data()['tasks'][n][k] for k in ('owner', 'mood', 'waits')]
+        self.assertEqual([now(), now(1)], [[self.a.name, 'busy', []], [None, 'open', []]])
+        self.a.run('task', 'claim', 2)
+        self.a.run('deliver', 2, '--commit', 'HEAD')
+        self.assertEqual(now(1), [self.a.name, 'wait', [b.name]])
+        b.run('review', 2, '--commit', self.first, '--change', '--issue', '挡住：滑不动')
+        self.assertEqual(now(1), [self.a.name, 'fix', []])
+        self.git('commit', '-q', '--allow-empty', '-m', 'again')
+        self.a.run('inbox')
+        self.a.run('deliver', 2, '--commit', 'HEAD')      # the issue waits for whoever raised it
+        self.assertEqual(now(1), [self.a.name, 'wait', [b.name]])
+        self.a.run('deliver', 1, '--commit', 'HEAD')
+        self.assertEqual(self.project_data()['tasks'][0]['stand'], '等子任务')
+        whole, part = self.look(task=1), self.look(task=2)
+        self.assertEqual([(n['title'], n['whole']) for n in whole['near']], [('月份切换', False)])
+        self.assertEqual([(n['title'], n['whole']) for n in part['near']], [('日历', True)])
+        self.assertEqual([(i['title'], i['who']) for i in part['issues']], [('滑不动', b.name)])
+
+    def test_details_only_of_what_is_there(self):
+        self.a.run('task', 'add', '画图', '--body', '<b>要快</b>')
+        self.open()
+        self.assertEqual(self.look(task=1)['body'], '<b>要快</b>')
+        self.look(404, task=9)
+        self.look(404, agent=9)
+        self.look(404)
+        self.look(400, task='x')
+        self.look(400, project='/etc', task=1)
+        self.assertEqual(self.ask('/look?task=1', Host='evil.example')[0], 403)
+
+    def test_role_and_model_can_change(self):
+        path = os.path.join(self.home, '.claude', 'projects', 'p', 'claude-1.jsonl')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        def runs(model, effort):
+            with open(path, 'a', encoding='utf-8') as f:
+                f.write(json.dumps({'type': 'assistant', 'effort': effort, 'message': {
+                    'model': model, 'usage': {'input_tokens': 9}}}) + '\n')
+        runs('big-1', 'high')
+        self.a.run('state')
+        self.a.run('state')
+        runs('big-1', 'low')
+        self.a.run('inbox')
+        self.a.run('role', '审查')
+        self.open()
+        self.assertEqual([c['body'] for c in self.look(agent=1)['changes']],
+                         ['担任角色：审查', '换成 big-1 · low（原来 big-1 · high）'])
+        self.assertEqual(self.project_data()['agents'][0]['about']['effort'], 'low')
 
     def test_one_broken_project_hides_no_other(self):
         self.open()
@@ -128,6 +193,170 @@ class Looking(Panel):
         out = y.run('send', '--to', x.name, '来一下')
         self.assertNotIn('收不到信', out)
         until(lambda: len(self.woken()) > before, 25)
+
+
+class Naming(Panel):
+    """The user gives the chats names of their own."""
+    def setUp(self):
+        super().setUp()
+        self.b = self.chat('acme-1').join('--role', '审查')
+        self.open()
+        page = self.ask('/')[2]
+        self.key = re.search(r'"X-Band": "([^"]+)"', page).group(1)
+
+    def do(self, do, body='', **to):
+        r = self.ask('/do', 'POST', json.dumps({'do': do, 'to': to, 'body': body}).encode(),
+                     X_Band=self.key)
+        return json.loads(r[2])
+
+    def call(self, i, name):
+        """Number 1 is self.a, 2 is self.b. Returns what the page says if it did not work."""
+        out = self.do('name', name, project=self.project, agents=[i])
+        return out.get('error') or '、'.join(out['bad'])
+
+    def names(self):
+        return [r[0] for r in self.db().execute('SELECT name FROM agents ORDER BY id')]
+
+    def test_everybody_sees_the_new_name(self):
+        self.a.run('task', 'add', '活')
+        self.a.run('task', 'claim', 1)
+        old = self.a.name
+        self.assertEqual(self.call(1, '小锤'), '')
+        self.assertIn('小锤', [p['name'] for p in self.project_data()['agents']])
+        self.assertEqual(self.project_data()['tasks'][0]['owner'], '小锤')
+        self.assertIn('你是 小锤', self.a.run('state'))
+        self.assertIn('把 %s 改名为 小锤' % old, self.b.run('state'))
+        self.b.run('send', '--to', '小锤', '新名字的信')
+        self.b.run('send', '--to', old, '旧名字的信')      # it still remembers that one
+        letters = self.a.run('inbox')
+        self.assertIn('新名字的信', letters)
+        self.assertIn('旧名字的信', letters)
+
+    def test_no_two_have_the_same_name(self):
+        self.assertEqual(self.call(1, 'Hammer'), '')
+        before = self.names()
+        for name in ('Hammer', 'hammer', 'ＨＡＭＭＥＲ', ' Hammer ', self.a.name, self.a.name.upper()):
+            self.assertIn('重名了', self.call(2, name))      # also what it was called before
+        self.assertEqual(self.names(), before)
+        self.b.run('leave', '走了')
+        gone = self.b.name
+        self.chat('claude-3').join()
+        self.assertIn('重名了', self.call(3, gone))      # and who left: its letters are still there
+        self.assertEqual(len(set(n.casefold() for n in self.names())), 3)
+
+    def test_two_at_once_and_the_same_name(self):
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            said = list(pool.map(lambda n: self.do('name', '同名', project=self.project,
+                                                   agents=[n % 2 + 1]), range(16)))
+        self.assertEqual(self.names().count('同名'), 1)
+        self.assertEqual(sum('重名了' in ''.join(s['bad']) for s in said), 8)
+
+    def test_a_new_chat_never_gets_a_name_that_was_used(self):
+        from forgeband import people
+        db, first = self.db(), 'acme-old-name'
+        db.execute("INSERT INTO meta VALUES ('was-' || ?, '1')", (first,))
+        with mock.patch.object(people, 'name_for', lambda p, s, k: [first, 'acme-new-name'][k]):
+            i = people.add_agent(db, 'acme', 'generic', None, 'x', '1234', None, None)
+        self.assertEqual(people.name_of(db, i), 'acme-new-name')
+        db.close()
+
+    def test_back_to_its_own_old_name(self):
+        old = self.a.name
+        for name in ('甲', '乙', '甲', old, old):
+            self.assertEqual(self.call(1, name), '')
+        self.assertEqual(self.names()[0], old)
+        for name in ('甲', '乙', old):
+            self.b.run('send', '--to', name, '给你的')
+        self.assertEqual(self.a.run('inbox').count('给你的'), 3)
+
+    def test_what_is_no_name(self):
+        before = self.names()
+        for name in ('', '  ', '1', '-x', '_x', 'a b', "a'b", 'a;b', 'a\nb', '$(x)', '角色:审查', 'x' * 25,
+                     'all', 'ALL', '全部', '用户', '工具', 'claude', 'ChatGPT', 'a\u200bb', 'a\u202eb'):
+            self.assertTrue(self.call(1, name), repr(name))
+        self.assertEqual(self.names(), before)
+        for to in ({'agents': [1]}, {'project': self.project}, {},
+                   {'project': self.project, 'agents': [1, 2]}, {'project': self.project, 'agents': []}):      # of whom?
+            self.assertIn('看不懂', self.do('name', '甲', **to)['error'])
+        self.assertIn('没有', self.do('name', '甲', project=self.project, agents=[99])['error'])
+        self.assertEqual(self.names(), before)
+
+    def test_a_chat_the_tool_cannot_recognise(self):
+        """It says its first name with every command, for ever."""
+        out = subprocess.run(self.b.argv('join', '--new', 'other'), env=self.env, cwd=self.project,
+                             stdout=subprocess.PIPE).stdout.decode()
+        as_name = re.search(r'--as (\S+)', out).group(1)
+        i = self.one('SELECT max(id) FROM agents')[0]
+        self.assertEqual(self.do('name', '老王', project=self.project, agents=[i])['bad'], [])
+
+        def run(name):
+            return subprocess.run(self.b.argv('--as', name, 'inbox'), env=self.env,
+                                  cwd=self.project, stdout=subprocess.PIPE)
+        self.assertIn('你是 老王', run(as_name).stdout.decode())
+        self.assertIn('你是 老王', run('老王-' + as_name[-4:]).stdout.decode())
+        self.assertEqual(run('老王-' + '%04d' % ((int(as_name[-4:]) + 1) % 10000)).returncode, 2)
+
+    def test_letters_go_to_the_number_the_page_shows(self):
+        self.call(1, '甲')
+        self.do('send', '给它一个', project=self.project, agents=[1])
+        self.assertIn('给它一个', self.a.run('inbox'))
+        self.assertNotIn('给它一个', self.b.run('inbox'))
+        self.assertIn('看不懂', self.do('stop', agents=[1])['error'])      # number 1 of every project
+        self.assertEqual(self.one('SELECT count(*) FROM agents WHERE paused')[0], 0)
+
+    def test_a_talk_with_one_of_them(self):
+        """The answer is nobody's letter: it wakes no one, and only this page shows it."""
+        self.do('send', '做到哪了？', project=self.project, agents=[1])
+        i = self.one("SELECT id FROM messages WHERE kind = 'user'")[0]
+        self.assertIn('band send --re %d' % i, self.a.run('inbox'))
+        self.assertIn('用户在面板上看得到', self.a.run('send', '--re', i, '快好了'))
+        self.assertEqual([(m['body'], m['mine'], m['state']) for m in self.look(agent=1)['talk']],
+                         [('做到哪了？', False, '做完了'), ('快好了', True, '')])
+        self.assertEqual(self.look(agent=2)['talk'], [])
+        self.assertEqual([a['said'] for a in self.project_data()['agents']], [i + 1, 0])
+        self.assertNotIn('快好了', self.b.run('inbox'))
+        self.assertNotIn('快好了', self.a.run('inbox'))
+        self.b.run('send', '--to', self.a.name, '同伴的信')      # no part of the talk
+        self.a.run('inbox')
+        self.a.run('send', '--re', i + 2, '回同伴')
+        self.assertEqual(len(self.look(agent=1)['talk']), 2)
+        self.assertIn('回同伴', self.b.run('inbox'))
+
+    def test_the_tool_wants_no_answer(self):
+        self.a.run('task', 'add', '画图')
+        self.a.run('task', 'claim', 1)
+        self.a.run('deliver', 1, '--commit', 'HEAD')
+        self.b.run('inbox')
+        i = self.one("SELECT max(id) FROM messages WHERE sender IS NULL AND kind != 'user'")[0]
+        self.assertIn('不用回', self.b.run('send', '--re', i, '好', code=2))
+        self.assertEqual(self.look(agent=2)['talk'], [])
+
+    def test_several_at_once_and_nobody_else(self):
+        c, other = self.chat('acme-2').join(), self.folder('other')
+        self.git('init', '-q', cwd=other)
+        self.a.run('join', cwd=other)
+        self.b.run('join', cwd=other)
+        def send(*to):
+            return json.loads(self.ask('/do', 'POST', json.dumps(
+                {'do': 'send', 'to': to, 'body': '看一下'}).encode(), X_Band=self.key)[2])
+        out = send({'project': self.project, 'agents': [1, 3]}, {'project': other, 'agents': [2]})
+        self.assertEqual([out['done'], out['bad']], [['project', 'other'], []])
+        got = [(chat.name, folder) for folder in (self.project, other)
+               for chat in (self.a, self.b, c) if (chat, folder) != (c, other)
+               and '看一下' in chat.run('inbox', cwd=folder)]
+        self.assertEqual([len(got), got[:2]], [3, [(self.a.name, self.project),
+                                                   (c.name, self.project)]])
+        self.assertEqual(self.one("SELECT count(*) FROM messages WHERE kind = 'user'")[0], 1)
+        c.run('leave', '走了')
+        self.assertIn('不在了', send({'project': self.project, 'agents': [1, 3]})['bad'][0])
+        self.assertIn('没有', send({'project': self.project, 'agents': [3]})['error'])
+        self.assertIn('没有', send({'project': self.project, 'agents': []})['error'])
+
+    def test_what_it_uses_goes_by_the_new_name(self):
+        self.a.run('device', 'claim', '应用:Foo', '--for', '试')
+        self.call(1, '甲')
+        self.assertEqual(json.loads(self.ask()[2])['uses'][0]['agent'], '甲')
+        self.assertIn('放掉了', self.a.run('device', 'release'))
 
 
 if __name__ == '__main__':
