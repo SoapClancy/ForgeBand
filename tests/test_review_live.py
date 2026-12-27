@@ -33,3 +33,20 @@ class Stop(test_live_state.Live):
         self.assertIs(self.state()[0],False)
         self.later(4000)
         self.assertIn('接着画',self.x.run('inbox'))
+
+
+class Extra(test_live_state.Live):
+    def test_pause_resume(self):
+        with self.db() as db, self.db() as panel:
+            before=people.team(db)[1]
+            with base.tx(panel):
+                n=mail.post(panel,None,[2],'user','稍后')
+                mail.pause(panel,[2])
+            paused=people.team(db)[1]
+            self.assertTrue(mail.finish(db,before))
+            self.assertFalse(mail._claim(db,before,1))
+            with base.tx(panel):
+                mail.resume(panel,[2])
+            self.assertFalse(mail.finish(db,paused))
+            self.assertEqual([m['id'] for m in mail.inbox(db,2)[1]].count(n),1)
+            self.assertFalse(mail.inbox(db,2)[1])
