@@ -42,9 +42,8 @@ def status(db, agent, as_name):
         for u in device.held(db, agent)) + tail
     todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
-    return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (
-        todo, agent['name'], mail.unread(db, agent['id'], "('ask', 'user', 'test', 'info')"),
-        '通' if ok else '不通', hint, tail)
+    return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (todo, agent['name'], mail.unread(db, agent[
+        'id'], "('ask', 'user', 'test', 'info')"), '通' if ok else '不通', hint, tail)
 
 
 def text_of(value):
@@ -229,9 +228,8 @@ def c_usage(db, c):
         with tx(db):
             mail.post(db, c.me['id'], [c.me['id']], 'ask', '额度恢复了，接着做：' + c.a.stop)
         print(device.let_go(db, c.me) or '没有占着设备')
-        print('记下了。结束这一轮，预计 %s 恢复%s' % (
-            base.clock(when), '后会叫你。' if mail.reachable(db, c.me)
-            else '。可是现在收信不通，到时没人能叫你：先按状态行说的接通，不行就告诉用户。'))
+        print('记下了。结束这一轮，预计 %s 恢复%s' % (base.clock(when), '后会叫你。' if mail.reachable(
+            db, c.me) else '。可是现在收信不通，到时没人能叫你：先按状态行说的接通，不行就告诉用户。'))
     else:
         print('；'.join('%s 已用 %d%%' % (quota.span(r['minutes']), r['used'])
                        for r in quota.known(db, c.me)) or '没有额度读数')

@@ -26,9 +26,8 @@ def agent_view(db, a):
                    " IN ('ask', 'user')", a['id'])[0]
     return {'agent': a, 'quiet': quiet, 'doing': doing, 'owes': owes,
             'roles': [people.role_cards()[r][0] for r in people.roles_of(db, a['id'])
-                      if r in people.role_cards()],
-            'unread': mail.unread(db, a['id']), 'reach': mail.reachable(db, a),
-            'waiting': a['waiting'] if people.expected(a) else None,
+                      if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
+            'reach': mail.reachable(db, a), 'waiting': a['waiting'] if people.expected(a) else None,
             'paused': mail.paused(db, a), 'held': quota.until(db, a),
             'tight': bool(quota.advice(db, a)), 'quota': quota.known(db, a),
             'stuck': bool((doing or owes) and quiet >= people.IDLE and not people.expected(a))}

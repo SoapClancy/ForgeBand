@@ -101,15 +101,14 @@ def files(db, root, i, here):
     # Where it was, and by the place in tmp: the project may have been moved since
     busy = [base.real(w) for t in active for w in (
         t[1] or tmp + '/none', os.path.join(tmp, str(t[1]).split('/.forgeband/tmp/')[-1]))]
-    # Who waits for an answer, or began (it or the one it replaced) and is not done. Who left will
+    # Who waits for an answer, or began (also: whoever it replaced) and is not done. Who left will
     # not finish a review; its other work is for whoever comes after it.
     busy += [base.real(top) for _ in rows(db, '''SELECT max(m.id), state FROM letters JOIN messages
         m ON m.id = message JOIN agents a ON a.id = recipient WHERE task = ?1 AND successor IS NULL
         AND (candidate IS NULL OR left_at IS NULL) AND (kind = 'ask' AND reply_to AND state !=
         'handled' OR recipient IS NOT (SELECT owner FROM tasks WHERE id = ?1) AND (job = 'review'
-        OR state NOT IN ('handled', 'dropped')) AND (read OR (SELECT max(read) FROM letters
-        JOIN agents b ON b.id = recipient WHERE message = m.id AND b.successor = a.id)))
-        GROUP BY recipient, job HAVING state != 'handled' ''', i)]
+        OR state NOT IN ('handled', 'dropped')) AND read) GROUP BY recipient, job
+        HAVING state != 'handled' ''', i)]
     if os.path.isdir(top) and base.real(top) != top:
         kept.append('- %s：它或它上面有链接，通到别处，没动' % top)
     elif os.path.isdir(top):

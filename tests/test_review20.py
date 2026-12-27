@@ -1,4 +1,4 @@
-"""From the review of 4a1f871, as the reviewer wrote them: whose unfinished files are spared when a
+"""From the reviews of 4a1f871 and 049474b, as the reviewers wrote them: whose unfinished files are spared when a
 task is closed, and whose are not in the way any more."""
 import os
 import unittest
@@ -63,6 +63,40 @@ class Kept(Folder):
         self.later(3 * 3600)
         out = self.taken_over()[1]
         self.assertTrue(os.path.exists(mine), out)
+
+    def test_twice(self):
+        f=self.helping()
+        self.b.run('leave','图标画了一半')
+        c=self.chat('claude-3').join('--takeover',self.b.name)
+        c.run('leave','还没来得及接着画')
+        d=self.chat('claude-4').join('--takeover',c.name)
+        self.a.run('deliver',1)
+        out=self.close()
+        self.assertIn('帮忙画图标',d.run('inbox'))
+        self.assertTrue(os.path.exists(f),out)
+
+    def test_taken_over_by_somebody_who_was_asked_the_same(self):
+        """It did its own share before, or has not looked yet."""
+        for i, did in ((1, True), (2, False)):
+            with self.subTest(did=did):
+                old, new = self.chat('claude-%d1' % i).join(), self.chat('claude-%d2' % i).join()
+                self.a.run('task', 'add', '画图', '--risk', '低')
+                self.a.run('task', 'claim', i)
+                self.a.run('send', '--to', 'all', '--task', i, '帮忙画图标')
+                ask = self.last(self.a)
+                old.run('inbox')
+                if did:
+                    new.run('inbox')
+                    new.run('done', ask)
+                mine = os.path.join(self.folder('project/.forgeband/tmp/%d/icons' % i), 'a.svg')
+                with open(mine, 'w') as f:
+                    f.write('half done')
+                old.run('leave', '画了一半')
+                new.run('join', '--takeover', old.name)
+                self.a.run('deliver', i)
+                out = self.a.run('task', 'close', i, '好了')
+                self.assertTrue(os.path.exists(mine), out)
+                self.assertIn('帮忙画图标', new.run('inbox'))
 
     def test_a_review_taken_over_and_not_finished(self):
         d = self.chat('claude-4').join()

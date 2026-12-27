@@ -62,9 +62,9 @@ def finish_jobs(db, me_id, task, *jobs):
     read of the talk about a review."""
     for job in jobs:
         db.execute("UPDATE letters SET state = 'handled', handled = ?1 WHERE recipient = ?2 AND"
-                   ' message IN (SELECT id FROM mailbox WHERE recipient = ?2 AND task = ?3 AND open'
-                   " AND (job = ?4 OR ?4 = 'review' AND job IS NULL AND candidate AND NOT fresh))",
-                   (now(), me_id, task, job))
+                   " state != 'handled' AND message IN (SELECT id FROM mailbox WHERE recipient = ?2"
+                   " AND task = ?3 AND (job = ?4 AND open OR ?4 = 'review' AND candidate AND NOT"
+                   ' fresh AND coalesce(job, ?4) = ?4))', (now(), me_id, task, job))
 
 
 def drop_jobs(db, task, only=None):

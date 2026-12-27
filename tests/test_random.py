@@ -1,5 +1,7 @@
 """Many steps at random, each checked against a much simpler idea of what should be true: who is
 stopped, who is woken, and whom a name means. Always the same steps, so a failure can be repeated."""
+import contextlib
+import io
 import os
 import random
 import sys
@@ -11,7 +13,7 @@ from unittest.mock import patch
 
 import util
 from util import Case
-from forgeband import base, mail, panel, people, quota, view
+from forgeband import base, clean, cli, mail, panel, people, quota, view
 
 POOL = ['甲', '乙', '丙', 'Hammer', 'hammer', 'ＨＡＭＭＥＲ', 'front-end', 'end', 'Front', '甲-乙', '小锤-2024']
 
@@ -145,6 +147,174 @@ class Stops(Case):
                     'SELECT recipient, count(*) n FROM letters GROUP BY recipient')
                     if r['n'] > letters[r['recipient']]}
                 self.assertEqual(got, told, say)
+
+    def test_as_the_code_says(self):
+        for seed in self.SEEDS:
+            self.go(seed)
+
+
+class Spared(Stops):
+    """Whose unfinished files keep the folder of a task, and that everybody can finish."""
+    STEPS, SEEDS = 60, range(40)
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+        self.top = os.path.join(self.project, '.forgeband', 'tmp', '1')
+
+    def run_as(self, i, do, **what):
+        """Like the command. False if the tool refuses."""
+        me = self.sql('SELECT * FROM agents WHERE id = ?', i)[0]
+        what = dict({'re': None, 'to': None, 'info': False, 'task': None, 'body': 'x', 'why': 'x'}, **what)
+        c = types.SimpleNamespace(me=me, root=self.project, a=types.SimpleNamespace(**what))
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                do(self.box, c)
+            except base.Stop:
+                return False
+        return self.sql('SELECT max(id) FROM messages')[0][0]
+
+    def kept(self):
+        os.makedirs(self.top, exist_ok=True)
+        with open(os.path.join(self.top, 'draft'), 'w') as f:
+            f.write('half done')
+        clean.files(self.box, self.project, 1, self.project)
+        return os.path.exists(self.top)
+
+    def heir(self, i):
+        while i in self.after:
+            i = self.after[i]
+        return i
+
+    def give(self, m, to, sender, question=False, about=False, review=False):
+        self.todo[m, to] = {'sender': sender, 'question': question, 'about': about, 'review': review,
+                            'begun': False, 'is': 'open'}
+
+    def open(self, i):
+        return [(m, x) for (m, who), x in sorted(self.todo.items()) if who == i and x['is'] == 'open']
+
+    def should(self, owner):
+        for i in self.there | self.left:
+            asked = [x for (m, who), x in sorted(self.todo.items())
+                     if who == i and x['review'] and x['begun']]
+            if i != owner and i in self.there and asked and asked[-1]['is'] != 'done':
+                return True
+            for _, x in self.open(i):
+                if not (x['about'] and i in self.left) and not x['review'] and (
+                        x['question'] or x['begun'] and i != owner):
+                    return True
+        return False
+
+    def replace(self, old, new):
+        with base.tx(self.box):
+            people._hand_over(self.box, old, new)
+        self.after[old] = new
+        self.there.discard(old)
+        self.left.discard(old)
+        self.there.add(new)
+        for m, x in self.open(old):
+            mine = self.todo.setdefault((m, new), dict(x))
+            mine['begun'] |= x['begun']
+            if mine['is'] == 'done' and x['begun'] and not x['review']:
+                mine.update({'is': 'open', 'seen': None})
+        for key in [k for k in self.todo if k[1] == old]:
+            del self.todo[key]
+
+    def read(self, i):
+        with contextlib.redirect_stdout(io.StringIO()):
+            mail.inbox(self.box, i)
+        for _, x in self.open(i):
+            x['begun'] = True
+            x['seen'] = i
+
+    def finish(self, i):
+        with base.tx(self.box):
+            mail.finish_jobs(self.box, i, 1, 'review')
+        for (m, who), x in self.todo.items():
+            if who == i and (x['review'] or x['about'] and x.get('seen') == i):
+                x['is'] = 'done'
+
+    def go(self, seed):
+        dice = random.Random(seed)
+        self.box.execute('PRAGMA foreign_keys = OFF')
+        self.box.execute("UPDATE tasks SET state = 'dropped'")
+        for table in ('letters', 'messages', 'candidates', 'tasks', 'events', 'agents'):
+            self.box.execute('DELETE FROM ' + table)
+        self.todo, self.after, self.left, version, log = {}, {}, set(), 0, []
+        self.there = {self.join() for _ in range(4)}
+        self.box.execute("INSERT INTO tasks (id, title, risk, state, owner, created) VALUES"
+                         " (1, 'x', 'normal', 'delivered', ?, 0)", (min(self.there),))
+        for _ in range(self.STEPS):
+            owner = self.sql('SELECT owner FROM tasks')[0][0]
+            do = dice.choice(['ask', 'ask', 'read', 'read', 'read', 'done', 'answer', 'answer', 'tell',
+                              'deliver', 'verdict', 'leave', 'back', 'replace', 'replace by one', 'owner'])
+            i = dice.choice(sorted(self.there))
+            mine = [(m, x) for m, x in self.open(i) if x.get('seen') == i]
+            if do == 'ask' and len(self.there) > 1:
+                who = dice.sample(sorted(self.there - {i}), 1)
+                name = 'all' if dice.random() < .3 else people.name_of(self.box, who[0])
+                m = self.run_as(i, cli.c_send, to=name, task=1)
+                for to in self.there - {i} if name == 'all' else who:
+                    self.give(m, to, i)
+            elif do == 'read':
+                self.read(i)
+            elif do == 'done' and mine:
+                m, x = dice.choice(mine)
+                self.run_as(i, cli.c_done, ids=[m])
+                x['is'] = 'done'
+            elif do in ('answer', 'tell') and mine:
+                m, x = dice.choice(mine)
+                n, to = self.run_as(i, cli.c_send, re=m, info=do == 'tell'), self.heir(x['sender'])
+                self.assertEqual(bool(n), to != i and to in self.there, 'seed %d: %s' % (seed, log))
+                if n:
+                    x['is'] = 'done'
+                    if do == 'answer':
+                        self.give(n, to, i, question=True, about=x['about'] or x['review'])
+            elif do == 'deliver' and len(self.there) > 1:
+                version += 1
+                with base.tx(self.box):
+                    mail.drop_jobs(self.box, 1)
+                    self.box.execute('UPDATE candidates SET live = 0')
+                    c = self.box.execute("INSERT INTO candidates (task, version, author, live, created)"
+                                         " VALUES (1, ?, ?, 1, 0)", ('%040x' % version, owner)).lastrowid
+                    who = dice.sample(sorted(self.there - {owner}) or [i], 1)
+                    m = mail.post(self.box, owner, who, 'ask', 'x', 1, c, 'review')
+                for x in self.todo.values():
+                    if x['review'] and x['is'] == 'open':
+                        x['is'] = 'dropped'
+                self.give(m, who[0], owner, review=True)
+            elif do == 'verdict' and i != owner:
+                self.finish(i)
+            elif do == 'leave' and len(self.there) > 2 and i != owner:
+                self.run_as(i, cli.c_leave)
+                self.there.discard(i)
+                self.left.add(i)
+            elif do == 'back' and self.left:
+                i = dice.choice(sorted(self.left))
+                self.box.execute('UPDATE agents SET left_at = NULL WHERE id = ?', (i,))
+                self.left.discard(i)
+                self.there.add(i)
+            elif do == 'replace':
+                self.replace(dice.choice(sorted(self.there | self.left)), self.join())
+            elif do == 'replace by one' and len(self.there) > 2:
+                old = dice.choice(sorted((self.there | self.left) - {i}))
+                self.replace(old, i)
+            elif do == 'owner':
+                self.box.execute('UPDATE tasks SET owner = ?', (i,))
+            else:
+                continue
+            log.append((do, i))
+            owner = self.sql('SELECT owner FROM tasks')[0][0]
+            self.assertEqual(self.kept(), self.should(owner), 'seed %d: %s' % (seed, log))
+        for i in sorted(self.left):      # now everybody comes to an end, whatever happened before
+            self.replace(i, self.join())
+        for i in sorted(self.there):
+            self.read(i)
+            for m, x in self.open(i):
+                if not x['review']:
+                    self.run_as(i, cli.c_done, ids=[m])
+            self.finish(i)
+        self.assertFalse(self.kept(), 'nobody can end it. seed %d: %s' % (seed, log))
 
     def test_as_the_code_says(self):
         for seed in self.SEEDS:

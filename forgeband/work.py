@@ -336,9 +336,8 @@ def blockers(db, i, raiser=None):
 def objects(db, t, r):
     """A demand for changes holds as long as something that reviewer raised is still open."""
     return r['verdict'] == 'change' and any(
-        people.heir(db, i['raiser']) == people.heir(db, r['reviewer']) for i in rows(
-            db, "SELECT raiser FROM items WHERE task = ? AND kind = 'issue' AND state != 'closed'",
-            t['id']))
+        people.heir(db, i['raiser']) == people.heir(db, r['reviewer']) for i in rows(db, "SELECT"
+            " raiser FROM items WHERE task = ? AND kind = 'issue' AND state != 'closed'", t['id']))
 
 
 def parts(db, i):
