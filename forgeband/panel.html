@@ -796,7 +796,7 @@ function ways(what) {      // only what would change something, and only in the 
   const p = last.projects.find(p => p.path === here), stop = what === "stop", held = a => !a.paused === stop;
   if (!p) return [];
   const some = p.agents.filter(a => held(a) && picked.has(keyOf(p, a)));
-  return [{ id: "some", name: "选中的 " + some.length + " 个", title: "选中的", to: { project: here, agents: some.map(a => a.id) }, who: some },
+  return [{ id: "some", name: "选中的", title: "选中的", to: { project: here, agents: some.map(a => a.id) }, who: some },
     { id: "here", name: p.name + "的全部", title: p.name, to: { project: here }, who: stop || p.together ? p.agents.filter(held) : [] }].filter(w => w.who.length);
 }
 let warned = null;      // whom the user was told of: nobody else is stopped with them
