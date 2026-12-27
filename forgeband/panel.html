@@ -825,7 +825,7 @@ $("sure").addEventListener("click", () => {
   const way = ways("stop").find(w => w.id === warned.id && w.to.project === warned.to.project), known = warned.who.map(a => a.id);
   if (way && !way.who.every(a => known.includes(a.id))) return warn(way, "刚刚名单变了，再看一眼。");
   $("asking").close();
-  way ? act("stop", { ...way.to, known }, "", $("said")) : $("said").textContent = "它们已经停了。";
+  way ? act("stop", { ...way.to, known }, "", $("said")) : $("said").textContent = warned.to.project === here ? "它们已经停了。" : "没停：已经换到别的项目了。";
 });
 $("choose").addEventListener("click", () => { $("choose").setAttribute("aria-expanded", $("choose").getAttribute("aria-expanded") !== "true"); draw(last, true); });
 const it = () => ({ project: shown.project, agents: [shown.agent] });
