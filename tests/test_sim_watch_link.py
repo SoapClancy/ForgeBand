@@ -180,7 +180,8 @@ class RollBack(unittest.TestCase):
 
     def interrupt(self, udid, cmd, **extra):
         f = Fixture(hang={udid: cmd}, hang_seconds=1.5, **extra)
-        proc = subprocess.Popen(["bash", str(SCRIPT), PHONE, WATCH], env=f.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        proc = subprocess.Popen(["bash", str(SCRIPT), PHONE, WATCH], env=f.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))      # a shell with & ignores it
         marker = Path(json.loads(f.state_path.read_text())["tmp"][udid]).parent / "hanging"
         for _ in range(300):
             if marker.exists(): break
