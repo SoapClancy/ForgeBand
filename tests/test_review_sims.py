@@ -56,7 +56,7 @@ class Words(unittest.TestCase):
                5: sims.Program(0, t - 8000, args), 6: sims.Program(0, t - 8000, args)}
         found = (lists('iPhone 17 - Claude'), [])
         return sims.judge({'found': found, 'running': run, 'moved': sims.moved(found, run), 'load': ({}, None),
-                           'from': {5: ('/w/one', None), 6: ('/w/two', None)}}, [], {'claude'})
+                           'from': {5: ('/w/one', None), 6: ('/w/two', None)}}, [])
 
     def check(self, args):
         d = self.judged(args)

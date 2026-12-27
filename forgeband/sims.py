@@ -203,7 +203,7 @@ NEXT = {'free': '别的 AI 可以接手', 'works': '它还在干活，别的 AI 
         'runs': '上面还有程序在跑，先不让别人接手', 'unknown': '查不到还有没有在用，先不让别人接手'}
 
 
-def who(seen, group, mine, names, vendors):
+def who(seen, group, mine):
     """(what is known of its users, for people; the projects that use it now; if a test runs)."""
     held, words, roots = [c for c in mine if c['next'] == 'theirs'], [], set()
     called = seen.get('called', os.path.basename)
@@ -217,16 +217,13 @@ def who(seen, group, mine, names, vendors):
         home, vendor = seen['from'].get(pid, (None, None))
         words.append('%s在跑测试，%s了%s' % (called(home) + ' ' if home else '有人', ago(
             now() - running[pid].since), '，%s 开的' % vendor if vendor else ''))
-        owners = {p.lower() for n in names for p in n.split(' - ')[1:]} & vendors
-        if vendor and owners - {vendor}:
-            words.append('名字写着是 %s 的' % '、'.join(sorted(owners)))
         # a team may sit above or below the folder of its tests: that is still one project
         if home and not any(os.path.commonpath([home, r]) in (home, r) for r in roots):
             roots.add(home)
     return words, roots, bool(some)
 
 
-def one(seen, group, claims, vendors):
+def one(seen, group, claims):
     """One simulator, or a pair: a word for the mark, some for people, and what they go by."""
     sims, there = (seen['found'] or ({},))[0], inside(seen['running'])
     kinds, systems = (sorted({sims[u].get(x) or '' for u in group if u in sims} - {''})
@@ -235,7 +232,7 @@ def one(seen, group, claims, vendors):
     live = [u for u in group if u in sims and sims[u]['on']]
     last = max((seen['moved'][u] for u in group if u in seen['moved']), default=None)
     mine = {(c['agent'], c['path']): c for c in (claims.get(u) for u in group) if c}.values()
-    words, roots, tested = who(seen, group, mine, names, vendors)
+    words, roots, tested = who(seen, group, mine)
     if not seen['found'] or not seen['running']:
         mood, state = 'lost', '不知道有没有人在用'
     elif tested or any(c['next'] == 'theirs' for c in mine):
@@ -261,16 +258,15 @@ def one(seen, group, claims, vendors):
                       ['上次有动静', [clock(last)] if last else []]]}
 
 
-def judge(seen, uses, vendors):
-    """All that people and agents get to see, in words. `uses` are the claims of simulators,
-    `vendors` {'acme'}."""
+def judge(seen, uses):
+    """All that people and agents get to see, in words. `uses` are the claims of simulators."""
     (sims, pairs), claims, groups = seen['found'] or ({}, []), {u['thing']: u for u in uses}, []
     name = {**{u: c['name'] for u, c in claims.items()}, **{u: s['name'] for u, s in sims.items()}}
     for u in sorted(set(claims) | {u for u in sims if sims[u]['on']}, key=lambda u: (
             'Watch' in name[u], name[u])):
         near = [g for g in groups if any(u in p and p & set(g) for p in pairs)]
         near[0].append(u) if near else groups.append([u])
-    out = [one(seen, g, claims, vendors) for g in groups]
+    out = [one(seen, g, claims) for g in groups]
     quiet, (each, whole) = sum(d['on'] for d in out if d['mood'] == 'wait'), seen['load']
     needs = ['%s 上撞车了：%s 都在用' % (d['name'], ' 和 '.join(d['crash'])) for d in out if d['crash']]
     return {'devices': out, 'ok': bool(sims and seen['running']), 'needs': needs + [

@@ -1,6 +1,7 @@
 """What several projects on this computer share: simulators, real devices, apps, heavy builds.
 Whoever wants one writes it down first, where all can see it. Nothing here ever touches a device."""
 import fcntl
+import itertools
 import json
 import os
 import re
@@ -27,13 +28,16 @@ TABLE = ('CREATE TABLE IF NOT EXISTS uses (thing TEXT PRIMARY KEY, name TEXT, wh
 # what somebody got because another let its time pass
 TAKEN = ('CREATE TABLE IF NOT EXISTS taken (at REAL, name TEXT, was TEXT, was_root TEXT,'
          ' agent TEXT, root TEXT, late REAL)')
+# what an AI wants the user to allow. `state`: nothing yet, 'yes' or 'no'
+ASKED = ('CREATE TABLE IF NOT EXISTS asked (id INTEGER PRIMARY KEY, at REAL, who TEXT, agent TEXT,'
+         ' root TEXT, what TEXT, why TEXT, state TEXT)')
 
 
 def simulators():
     found = sims.listed()
     if not found:
         raise Stop('问不到模拟器的情况（xcrun simctl list 没有结果）。先别动它们，请用户看看。')
-    return found[0]
+    return found
 
 
 def working():
@@ -45,6 +49,7 @@ def shared():
     db = base.machine()
     db.execute(TABLE)
     db.execute(TAKEN)
+    db.execute(ASKED)
     with suppress(sqlite3.OperationalError):      # it has it, unless an older version made it
         db.execute('ALTER TABLE uses ADD since REAL DEFAULT 0')
     return db
@@ -70,18 +75,40 @@ def key(word):
     return (kind + (':' + name if name else '')).upper()
 
 
-def find(word, there, provider):
-    """(thing, name). An unknown name is refused: a typing mistake would look as if it was free."""
+def find(word, there):
+    """(thing, name), or (None, all of that model). Whose it is a name does not tell. An unknown
+    one is refused: a typing mistake would look as if it was free."""
     if OTHER.match(key(word)):
         return key(word), word
+    some = [u for u, d in there.items() if d['kind'] and key(word) in (
+        key(d['kind']), key(d['kind'] + d['system']))]
+    if some:
+        return None, some
     fits = [d for d in there.values() if word.upper() == d['udid'].upper() or word == d['name']]
     if len(fits) != 1:
-        raise Stop(('叫「%s」的模拟器不止一个，写编号：' if fits else '没有叫「%s」的模拟器。别的写成：真机:名字、应用:名字、编译')
-                   % word + '、'.join(d['udid'] for d in fits))
-    owner = [p.strip().lower() for p in fits[0]['name'].split(' - ')[1:]]
-    if owner and provider not in owner:
-        raise Stop('「%s」是别家的，用你自己的（名字是「型号 - 你是哪家」）' % fits[0]['name'])
+        raise Stop(('叫「%s」的模拟器不止一个，写编号：' if fits else '没有叫「%s」的模拟器，也没有这个型号。有的型号：')
+                   % word + '、'.join([d['udid'] for d in fits] or sorted(
+                       {'%(kind)s %(system)s' % d for d in there.values()})) + (
+            '' if fits else '。真要测别的机型或系统，先向用户申请：band device ask "型号 系统" --for "为什么"。'
+                            '别的写成：真机:名字、应用:名字、编译'))
     return fits[0]['udid'], fits[0]['name']
+
+
+def pick(models, there, pairs, near, free):
+    """One of each model. First a phone and a watch that belong together, also with what it has or
+    wants already (`near`); then as `free` ranks them; then the newer system, and no half of a
+    pair somebody may need as a whole."""
+    some = [c for c in itertools.product(*[[u for u in m if free(u) is not None] for m in models])
+            if len(set(c)) == len(c)]
+    if some:
+        return min(some, key=lambda c: (
+            -sum(p <= near | set(c) and bool(p & set(c)) for p in pairs), sum(map(free, c)), [
+                [-int(n) for n in re.findall(r'\d+', there[u]['system'])] + [0] for u in c],
+            sum(bool(p & set(c)) for p in pairs), [there[u]['name'] for u in c]))
+    busy = [u for m in models for u in m if free(u) is None]      # and by whom comes next
+    if not busy:
+        raise Stop('没有这么多台')
+    return busy
 
 
 def runs(use, running, phones=None):
@@ -178,16 +205,17 @@ def beat():
                 renew(all_, sims.listed(10), sims.programs())
 
 
-def claim(db, agent, words, why, minutes=None, asked=False, at=None):
+def claim(db, agent, words, why, minutes=None, allowed=False, at=None):
     """All of them or none. Raises Stop with the reason, or returns what to tell the agent."""
     if minutes is not None and not 0 < minutes <= LONGEST:
         raise Stop('一次最多 %d 分钟，不够到时再领' % LONGEST)
     who, root = me_as(db, agent), base.get(db, 'root')
     with closing(shared()) as all_:      # first: a sandbox may not ask about simulators either
-        there = simulators() if any(not OTHER.match(key(w)) for w in words) else {}
-        want = dict(find(w, there, agent['provider']) for w in words)
+        there, pairs = simulators() if any(not OTHER.match(key(w)) for w in words) else ({}, [])
+        got = [find(w, there) for w in words]
+        want, models = {t: n for t, n in got if t}, [some for t, some in got if not t]
         # ' ': the user knows that it is no work
-        look_ = lambda: ' ' if asked else working() if any(':' in t for t in want) or one(
+        look_ = lambda: ' ' if allowed else working() if any(':' in t for t in want) or one(
             all_, 'SELECT 1 FROM uses WHERE until < ?', now()) else ''
         running = look_()
         a = one(db, 'SELECT * FROM agents WHERE id = ?', agent['id'])      # as it is after all that
@@ -195,11 +223,12 @@ def claim(db, agent, words, why, minutes=None, asked=False, at=None):
             raise Stop('用户叫停了，额度到线了，或你已经交班：没领。能接着做了，要用再领。')
         with tx(all_):
             every, dark = rows(all_, 'SELECT * FROM uses'), ()      # old versions wrote some twice
-            if not asked and any(SIM.match(u['thing']) and u['thing'] in want
+            maybe = set(want).union(*models)
+            if not allowed and any(SIM.match(u['thing']) and u['thing'] in maybe
                                  and now() >= u['until'] + WAIT for u in every):
                 seen_ = sims.listed(5), sims.programs()      # now that nobody can change anything
                 renew(all_, *seen_)
-                dark, running = sims.unsure(*seen_, want), look_()
+                dark, running = sims.unsure(*seen_, maybe), look_()
                 every = rows(all_, 'SELECT * FROM uses')
             uses = {key(u['thing']): u for u in every}
             if '编译' in want:      # its own place again, or an unused one, or an old one
@@ -209,9 +238,15 @@ def claim(db, agent, words, why, minutes=None, asked=False, at=None):
                 if not free:
                     raise Stop('已经有 %d 个大型编译在跑，等一个完了再来' % BUILDS)
                 want[free[0][1]] = want.pop('编译')
+            if models:      # what it has, what is off, what somebody forgot, or only the user knows
+                free = lambda u: (0 if uses[u]['who'] == who else 2 if stand(
+                    uses[u], running, dark) == 'free' else None) if u in uses else (
+                        1 if not there[u]['on'] else 3 if allowed else None)
+                want.update((u, there[u]['name']) for u in pick(models, there, pairs, set(want) | {
+                    t for t in uses if uses[t]['who'] == who}, free))
             lost = [dict(u, next=stand(u, running, dark)) for u in every
                     if key(u['thing']) in want and u['who'] != who]
-            why_not = {'theirs': '。用户同意也还不行：请用户叫它放掉' * asked,
+            why_not = {'theirs': '。用户同意也还不行：请用户叫它放掉' * allowed,
                        'works': '。到点了，但它还在干活：已经写信问它'}
             busy = ['%s：%s 在用（%s，%s）%s' % (
                 u['name'], u['agent'], os.path.basename(u['root']), left(u), why_not.get(
@@ -220,10 +255,11 @@ def claim(db, agent, words, why, minutes=None, asked=False, at=None):
             phones = [u for u in every if u['thing'][:3] == '真机:' and key(u['thing']) not in want
                       and now() < end(u)]
             on = {t for t in want if there.get(t, {}).get('on')}
-            busy += ['%s：%s，但没人登记，可能是用户自己或没用 ForgeBand 的 AI 在用：别用也别关，%s用户说可以再加'
-                     ' --user-ok' % (n, '开着' if t in on else '像是还有程序在用',
-                                     '换一台关着的。' * (t in on)) for t, n in want.items()
-                     if t not in uses and not asked and (t in on or ':' in t and runs(
+            busy += ['%s：%s，但没人登记，可能是用户自己或没用 ForgeBand 的 AI 在用：别用也别关。%s用户说可以再加'
+                     ' --user-ok，要问他就 band device ask' % (
+                         n, '开着' if t in on else '像是还有程序在用', '换一台关着的。' * (t in on))
+                     for t, n in want.items()
+                     if t not in uses and not allowed and (t in on or ':' in t and runs(
                          {'thing': t, 'name': n}, running, phones))]
             till = {t: now() + (minutes * 60 if minutes else HOLD if SIM.match(t) else 3600)
                     for t in want}
@@ -263,7 +299,7 @@ def release(db, agent, words, leave_on=False, here=False, at=None):
             not words or key(u['thing']) in words or key(u['name']) in words)]
         if uses and not mine:
             raise Stop('没放掉，你占着的是：' + '、'.join(u['name'] for u in uses))
-        there = simulators() if not leave_on and any(SIM.match(u['thing']) for u in mine) else {}
+        there = not leave_on and any(SIM.match(u['thing']) for u in mine) and simulators()[0] or {}
         on = [u['thing'] for u in mine if there.get(u['thing'], {}).get('on')]
         if on:
             raise Stop('还开着，先关掉再放，不然别人领不到：\n%s\n不是你开的、不该你关，就加 --leave-on'
@@ -324,16 +360,56 @@ def look(weigh=False, called=os.path.basename):
     uses, there = seen('SELECT *, root AS path FROM uses'), sims.look(vendors, weigh)
     dark = sims.unsure(there['found'], there['running'], {u['thing'] for u in uses})
     uses = [dict(u, next=stand(u, dark=dark)) for u in uses if SIM.match(u['thing'])]
-    return dict(sims.judge(dict(there, called=called), uses, vendors), at=now(), taken=[{
+    return dict(sims.judge(dict(there, called=called), uses), at=now(), taken=[{
         'at': x['at'], 'text': '%s（%s）接手了 %s：原来是 %s（%s）登记的，到点 %s没续' % (
             x['agent'], called(x['root']), x['name'], x['was'],
             called(x['was_root']), base.ago(x['late']))} for x in seen(
                 'SELECT * FROM taken WHERE at > ? ORDER BY at DESC', now() - 86400, of='taken')])
 
 
+# ---- what is not there, or open without a claim: only the user can say yes
+
+def ask(db, agent, what, why, at=None):
+    what, why = (' '.join(x.split())[:200] for x in (what, why))
+    if not what or not why:
+        raise Stop('写清楚要哪种机型、什么系统，为什么非它不可')
+    with closing(shared()) as all_, tx(all_):
+        if any(what == u['what'] for u in asked(all_, me_as(db, agent))):
+            raise Stop('这个申请过了，用户还没定')
+        all_.execute('INSERT INTO asked VALUES (NULL, ?, ?, ?, ?, ?, ?, NULL)', (
+            at or now(), me_as(db, agent), agent['name'], base.get(db, 'root'), what, why))
+    return '向用户申请了，网页上会提醒他。先做别的，他定了会写信给你。没点头之前不用、不自己新建。'
+
+
+def asked(db=None, who=None):
+    """Not decided yet. After a day nobody waits for it any more."""
+    sql, since = 'SELECT * FROM asked WHERE state IS NULL AND at > ? ORDER BY id', now() - 86400
+    return [u for u in (rows(db, sql, since) if db else seen(sql, since, of='asked'))
+            if who in (None, u['who'])]
+
+
+def decide(n, state):
+    """Returns who hears it. If nobody can be told, it stays open."""
+    if state not in ('yes', 'no'):
+        raise ValueError('可以还是不行')
+    with closing(shared()) as all_, tx(all_):
+        u = one(all_, 'SELECT * FROM asked WHERE id = ? AND state IS NULL', n)
+        if not u:
+            raise Stop('这个申请已经定过了')
+        all_.execute('UPDATE asked SET state = ? WHERE id = ?', (state, n))
+        with closing(base.open_box(u['root'], wait=3)) as db, tx(db):
+            to = one(db, 'SELECT * FROM agents WHERE id = ?', people.heir(
+                db, people.taken(db, u['agent'])))
+            if not to['left_at']:
+                mail.post(db, None, [to['id']], 'user', '你申请用「%s」，用户说%s' % (u['what'], (
+                    '可以。开着没人登记的：band device claim 加 --user-ok。没有的机型就新建一台，名字写「型号 - ForgeBand 编号」，再领。'
+                    '那个系统没装，先告诉用户要下载多大，等他点头。') if state == 'yes' else '不行。用现有的，或先做别的。'))
+            return to['name'] + '（已经走了，没人收到）' * bool(to['left_at'])
+
+
 # ---- a sandbox may neither write what is shared nor ask about simulators: somebody outside does
 
-DO = {'claim': claim, 'release': release, 'inherit': inherit}      # and nothing else
+DO = {'claim': claim, 'release': release, 'inherit': inherit, 'ask': ask}      # and nothing else
 
 
 def do(db, agent, what, *args):

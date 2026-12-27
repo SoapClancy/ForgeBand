@@ -82,16 +82,18 @@ def spoken(session):
             yield d
 
 
-counted = {}
+counted, STEP = {}, 2 ** 24
 
 
 def tokens(path):
-    """All tokens of a chat so far. A long-running reader only reads what was added since."""
+    """All tokens of a chat so far. A long-running reader only reads what was added since, and of a
+    long record one STEP at a time: until it is through, nobody knows."""
     place, total, last, size = counted.get(path, (0, 0, None, 0))
+    most = place + STEP
     with open(path, 'rb') as f:
         f.seek(place)
         for line in f:
-            if not line.endswith(b'\n'):
+            if not line.endswith(b'\n') or place > most:
                 break
             place += len(line)
             if b'"usage"' not in line or b'"assistant"' not in line:
@@ -102,7 +104,7 @@ def tokens(path):
             total += now - (size if message.get('id') == last else 0)
             last, size = message.get('id'), now      # one answer spans several lines
     counted[path] = place, total, last, size
-    return total
+    return total if place <= most else None
 
 
 def about(session, brief=False):

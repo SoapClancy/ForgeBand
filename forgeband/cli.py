@@ -261,7 +261,7 @@ def sims():
     d = device.look()
     used = ['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in device.listed()] + [
         '｜'.join([s['name'], s['state']] + s['words']) for s in d['devices']]
-    return '\n'.join((used or ['没人占着什么']) + ['关着的模拟器：' + '、'.join(
+    return '\n'.join((used or ['没人占着什么']) + ['关着的模拟器，谁都能领，报型号就行：' + '、'.join(
         name for _, name in d['off'])] * bool(d['off']))
 
 
@@ -269,7 +269,8 @@ def c_device(db, c):
     a = c.a
     if a.do == 'list':
         return print(sims())
-    args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [a.things, a.leave_on]
+    args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [
+        a.what, a.why] if a.do == 'ask' else [a.things, a.leave_on]
     print(device.do(db, c.me, a.do, *args))
 
 
@@ -450,9 +451,11 @@ def parser():
     d = cmd('device', '几个项目共用的：模拟器、真机、应用、大型编译').add_subparsers(
         dest='do', metavar='做什么', required=True)
     cmd('list', '谁占着什么', under=d)
-    cmd('claim', '先领再用，一对就一起领', ('things', {'nargs': '+'}),
+    cmd('claim', '先领再用，写型号或名字，一对就一起领', ('things', {'nargs': '+'}),
         ('--for', {'dest': 'why', 'required': True, 'metavar': '干什么'}),
         ('--minutes', {'type': int}), ('--user-ok', flag), under=d)
+    cmd('ask', '向用户申请：没有的机型或系统，或开着没人登记的', ('what', {}),
+        ('--for', {'dest': 'why', 'required': True, 'metavar': '为什么'}), under=d)
     cmd('release', '用完放掉', ('things', {'nargs': '*'}), ('--leave-on', flag), under=d)
     b = cmd('board', '留言板：对 ForgeBand 的意见，所有项目共用').add_subparsers(
         dest='do', metavar='做什么', required=True)

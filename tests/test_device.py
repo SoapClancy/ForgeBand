@@ -101,7 +101,6 @@ class Shared(Case):
 
     def test_what_is_refused(self):
         self.assertIn('没有叫', self.claim(self.a, 'iPhone 17 Pro Max -Claude', code=2))
-        self.assertIn('别家的', self.claim(self.a, NAMES[THEIRS], code=2))
         self.assertIn('最多', self.claim(self.a, PHONE, code=2, more=('--minutes', 9000)))
         self.sims(PHONE)
         self.assertIn('没人登记', self.claim(self.a, PHONE, code=2))

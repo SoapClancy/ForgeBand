@@ -5,10 +5,12 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 from util import Case, START
 
 from forgeband import base, people
+from forgeband.adapters import claude
 
 
 class Places(Case):
@@ -387,6 +389,11 @@ class Vendors(Case):
         self.write(path, lines)
         self.assertEqual(self.ask('claude', 'about', 's1'),
                          {'model': 'm-1', 'effort': 'high', 'context_tokens': 12, 'tokens': 12})
+        self.write(path, lines * 9)      # a long one: a few lines at a time, and nobody waits
+        with mock.patch.multiple(claude, STEP=200, counted={}):
+            got = [claude.tokens(path) for _ in range(20)]
+        self.assertEqual((got[0], got[-1]), (None, 12 * 9))
+        self.write(path, lines)
         self.assertIsNone(self.ask('claude', 'quota', 's1'))
         died = {'type': 'assistant', 'error': 'rate_limit', 'timestamp': '2026-12-26T10:00:00.0Z',
                 'quotaLimits': {'resetsAt': 1798300000, 'rateLimitType': 'five_hour'},
@@ -463,11 +470,11 @@ class Core(unittest.TestCase):
         lines = {name: text.count('\n') for name, text in core}
         web = [n for n in lines if n.endswith('panel.py')]
         page = base.read(os.path.join(self.HERE, 'panel.html')).count('\n')
-        shared = {'device.py': 378, 'sims.py': 280}
+        shared = {'device.py': 454, 'sims.py': 280}
         for name, most in shared.items():
             self.assertLessEqual(lines[name], most, name)
-        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 3287)      # 179 the board
-        self.assertLessEqual(sum(lines[n] for n in web) + page, 1390)      # 90 the simulators, 55 the board
+        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 3290)      # 179 the board
+        self.assertLessEqual(sum(lines[n] for n in web) + page, 1406)      # 90 the simulators, 55 the board
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 150, name)
         for name, text in core + list(self.sources('adapters')):

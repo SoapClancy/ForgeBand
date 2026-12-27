@@ -58,7 +58,7 @@ class Seen(unittest.TestCase):
         found = (self.some, list(pairs)) if found is True else found
         seen = {'found': found, 'running': running, 'moved': sims.moved(found, running),
                 'from': origin or {}, 'load': ({}, None)}
-        got = sims.judge(seen, list(uses), {'claude', 'chatgpt'})
+        got = sims.judge(seen, list(uses))
         return got, {d['name']: d for d in got['devices']}
 
     def use(self, u, path='/p/one', next='theirs'):
@@ -129,7 +129,8 @@ class Seen(unittest.TestCase):
         self.assertEqual(said()['words'], ['有人在跑测试，10 分钟了', '没登记'])
         self.assertEqual(said(origin={9: ('/p/two', 'claude')})['words'],
                          ['two 在跑测试，10 分钟了，claude 开的', '没登记'])
-        self.assertIn('名字写着是 claude 的', said(origin={9: (None, 'chatgpt')})['words'])
+        self.assertEqual(said(origin={9: (None, 'chatgpt')})['words'],      # the name says nothing
+                         ['有人在跑测试，10 分钟了，chatgpt 开的', '没登记'])
         self.assertEqual(said([self.use(A)])['words'],
                          ['claude-x（one）登记着：量内存', '有人在跑测试，10 分钟了'])
         for how, text in sims.NEXT.items():
@@ -474,7 +475,7 @@ class Alone(test_device.Shared):
         self.b.name = re.search('你是 ([^，]+)，', self.out)[1]
 
     def test_it_hears_only_of_simulators(self):
-        for word in ('只领关着的', NAMES[PHONE_2] + '｜', '关着的模拟器：', NAMES[WATCH_2]):
+        for word in ('关着的谁都能领', NAMES[PHONE_2] + '｜', '关着的模拟器，', NAMES[WATCH_2]):
             self.assertIn(word, self.out)
         for word in ('做任务', 'watch', '你还没有角色', '没有任务', 'band deliver'):
             self.assertNotIn(word, self.out + self.b.run('state').split('\n')[-2])

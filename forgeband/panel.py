@@ -245,11 +245,13 @@ def data():
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
                 '这个项目的记录打不开，要你决定怎么办'], 'broken': str(base.failed(root, e))})
     try:
-        uses, said = device.listed(), board.everything(called)
+        uses, said, asks = device.listed(), board.everything(called), [
+            {'id': u['id'], 'by': board.sign(dict(u, name=u['agent']), called), 'what': u['what'],
+             'why': u['why']} for u in device.asked()]
     except (OSError, sqlite3.Error):
-        uses, said = [], []
+        uses, said, asks = [], [], []
     return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses,
-            'board': said}
+            'board': said, 'asks': asks}
 
 
 nothing = {'ok': False, 'devices': [], 'needs': [], 'off': [], 'all': None}
@@ -290,8 +292,9 @@ def rename(db, agent, name):
     db.execute('UPDATE OR REPLACE readings SET account = ? WHERE account = ?', (name, old))
     base.note(db, None, '把 %s 改名为 %s' % (old, name))
     with contextlib.suppress(OSError, sqlite3.Error), contextlib.closing(board.shared()) as shared:
-        shared.execute('UPDATE uses SET agent = ? WHERE agent = ? AND root = ?',
-                       (name, old, base.get(db, 'root')))
+        for table in ('uses', 'asked'):
+            shared.execute('UPDATE %s SET agent = ? WHERE agent = ? AND root = ?' % table,
+                           (name, old, base.get(db, 'root')))
         board.renamed(shared, old, name, base.get(db, 'root'))
 
 
@@ -415,6 +418,10 @@ class Page(http.server.BaseHTTPRequestHandler):
                 clicked.set()
                 return self.reply(200, {'done': told or ['留言板'], 'bad': [] if told else [
                     '做 ForgeBand 的项目里现在没有 AI，还没人收到']})
+            if ask['do'] == 'ask':
+                told = device.decide(int(ask['to']['ask']), ask['to'].get('state'))
+                clicked.set()
+                return self.reply(200, {'done': [told], 'bad': []})
             if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name'):
                 raise ValueError(ask['do'])
             to = ask.get('to') or {}

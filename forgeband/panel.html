@@ -160,8 +160,10 @@ summary.sim:hover { background: var(--hover); }
 .kind { display: grid; grid-template-columns: minmax(0, 20em) 4em minmax(0, 1fr); gap: 4px 14px; align-items: center; padding: 8px 0; }
 .kind + .kind { border-top: 1px solid var(--line); }
 .kind .role { margin: 0; min-width: 34px; text-align: center; }
-#taken { position: sticky; z-index: 3; top: 14px; margin: 22px 0 0; padding: 14px 18px; }
-#taken p { margin: 0 0 10px; }
+#alerts { position: sticky; z-index: 3; top: 14px; }
+#alerts .box { margin: 22px 0 0; padding: 14px 18px; }
+#alerts p { margin: 0 0 10px; overflow-wrap: anywhere; }
+#asks { border-color: var(--bad); } #asks .ask + .ask { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; } #asks button { margin-right: 8px; }
 /* where the user writes: one rounded card, as in the chats people know */
 .box { background: var(--page); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--lift); padding: 10px 10px 8px; }
 .box:focus-within { border-color: var(--faint); }
@@ -254,7 +256,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <main>
   <div class="lost" id="lost" hidden></div>
   <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="theme"></button></header>
-  <div class="box" id="taken" role="alert" hidden></div>
+  <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><span class="small" id="granted" role="status"></span></div><div class="box" id="taken" role="alert" hidden></div></div>
   <div id="accounts" role="group" aria-label="额度"></div>
   <div class="top"><h1 id="answer">正在读取…</h1><span id="when"></span><button type="button" class="bare" id="retitle" hidden>项目改名</button></div>
   <ul class="needs" id="needs" hidden></ul>
@@ -589,7 +591,7 @@ function tabs(d, p) {
   const open = d.board.filter(r => r.state === "open").length, newest = Math.max(0, ...d.board.map(heard));
   if (here === "#board" && !document.hidden && newest > (read[here] || 0)) { read[here] = newest; keep("read", read); }
   tab($("many"), here === "#board", [open ? open + " 条还没定" : ""], 0, newest > (read["#board"] || 0) && "有新的留言", "留言板" + (open ? " " + open : ""));
-  tab($("few"), here === "#sims", [sims ? running() + " 台开着" : ""], sims ? sims.needs.length : 0, false, "模拟器" + (sims ? " " + running() : ""));
+  tab($("few"), here === "#sims", [sims ? running() + " 台开着" : ""], (sims ? sims.needs.length : 0) + asks(d).length, false, "模拟器" + (sims ? " " + running() : ""));
 }
 addEventListener("hashchange", () => { if (last) draw(last, true); scrollTo(0, 0); });
 
@@ -721,7 +723,7 @@ function draw(d, now) {
   last = d;
   const p = turn(d), away = location.hash === "#sims", at = document.activeElement.dataset.key;
   const needs = [d.wrong, ...p ? p.needs : away && sims ? sims.needs : []].filter(Boolean);
-  const many = d.projects.reduce((n, p) => n + p.needs.length, 0) + (d.wrong ? 1 : 0) + (sims ? sims.needs.length : 0);
+  const many = d.projects.reduce((n, p) => n + p.needs.length, 0) + (d.wrong ? 1 : 0) + (sims ? sims.needs.length : 0) + asks(d).length;
   document.title = (many ? `(${many}) ` : "") + "ForgeBand";      // wherever it is
   if (!now && !getSelection().isCollapsed) return;      // somebody may be copying a line
   $("when").textContent = clock(away && sims ? sims.at : d.now) + " 的情况";
@@ -732,6 +734,8 @@ function draw(d, now) {
   $("answer").textContent = p || ALL.includes(here) || needs.length ? headline(p, needs) : "还没有项目。让一个 AI 在项目里运行 band join。";
   $("needs").hidden = !needs.length;
   $("needs").replaceChildren(...needs.map(text => h("li", "", mark("bad"), h("span", "", text))));
+  $("asks").hidden = !asks(d).length;
+  $("wishes").replaceChildren(...asks(d).map(wish));
   $("retitle").hidden = !p || !!p.broken;
   $("accounts").hidden = $("project").hidden = !p; $("sims").hidden = !away; $("board").hidden = here !== "#board";
   $("board").replaceChildren(...board(d.board));
@@ -750,8 +754,8 @@ async function act(what, to, body, where) {
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
-    const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。", board: "记下了。", name: "改好了。" }[what];
-    words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board"].includes(what) ? "" : "没成功的：") + d.bad.join("、") : "");
+    const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。", board: "记下了。", ask: "告诉它了。", name: "改好了。" }[what];
+    words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board", "ask"].includes(what) ? "" : "没成功的：") + d.bad.join("、") : "");
     return !d.error && d.done.length > 0;
   } catch (e) {
     return false;
@@ -833,6 +837,11 @@ function board(all) {
   return [...some, all.length ? null : h("section", "none", "AI 用 ForgeBand 时可以在这里留一句，也可以赞、踩别人的，都署名。你点开一条就能回话，或者定做不做。"),
     over.length ? fold("board", "more", h("summary", "chevron", `定完的 ${over.length} 条 `), h("div", "", over.map(r => line(r, true))), false) : null].filter(Boolean);
 }
+// what an AI may not simply take: on every page, until the user says yes or no
+const asks = d => d.asks || [];
+const wish = u => h("div", "ask", h("p", "", mark("bad"), ` ${u.by}申请用「${u.what}」`), h("p", "small", `为什么：${u.why}`),
+  h("p", "small", "点「可以」：开着的那台它就能用，没有的机型它会新建一台。"), ["yes", "no"].map(state =>
+    button({ yes: "可以", no: "不行" }[state], () => { $("granted").textContent = ""; act("ask", { ask: u.id, state }, "", $("granted")); }, "", "ask" + u.id + state)));
 // ---- the simulators, asked for on their own: their service may hang, and nothing else should wait
 const gb = n => (n / 2 ** 30).toFixed(1) + " GB";
 function sim(s) {
