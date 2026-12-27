@@ -144,6 +144,18 @@ class Script(unittest.TestCase):
             refresh(data([p({ needs: ["点一下 claude-a"] }), q], NOW + 3610));
             same(id("answer").textContent, "有 1 件事要你管");""")
 
+    def test_only_what_is_done_is_shortened(self):
+        self.js("""
+            const n = (word, many) => Array.from({ length: many }, (_, i) => word + i);
+            refresh(data([p({ kept: { Requirements: ["用蓝色"], TODO: n("待", 12), Done: n("完", 12) } })]));
+            const box = document.querySelectorAll(".lists")[0], lists = box.kids.map(x => x.kids[1].kids.map(li => li.textContent));
+            same(box.kids.map(x => x.kids[0].textContent), ["Requirements", "TODO", "Done"]);
+            same(lists.map(x => x.length), [1, 12, 9]);
+            same(lists[2].slice(-2), ["完7", "更早的还有 4 条"]);
+            same(box.parent.kids[0].textContent, "记着的：Requirements 1，TODO 12，Done 12 ");
+            refresh(data([p({ kept: { Requirements: [], TODO: ["待"], Done: [] } })]));      // no empty column
+            same(document.querySelectorAll(".lists")[0].kids.length, 1);""")
+
     def test_an_answer_shows_on_a_folded_project(self):
         self.js("""
             refresh(data([p(), proj("q", [agent(1, "claude-c", { said: 9 })]), proj("r", [B])]));

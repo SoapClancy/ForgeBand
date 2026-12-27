@@ -88,6 +88,19 @@ class Looking(Panel):
         p = self.project_data()
         self.assertEqual([p['needs'], p['agents'][0]['words']], [[], '在等：跑测试'])
 
+    def test_what_is_noted_down_is_sorted_by_whether_it_is_done(self):
+        for kind, title in (('待办', '修门铃'), ('功能', '加灯'), ('功能', '加窗'), ('决定', '用蓝色'),
+                            ('路线图', '明年搬家'), ('待办', '旧写法')):
+            self.a.run('item', 'add', kind, title, *['--user'] * (kind == '决定'))
+        self.a.run('item', 'close', '2', '装好了')
+        self.a.run('item', 'close', '1', '修好了')
+        self.a.run('item', 'replace', '6', '新写法')
+        self.open()
+        kept = self.project_data()['kept']
+        self.assertEqual(list(kept), ['Requirements', 'TODO', 'Done'])      # in this order
+        self.assertEqual(kept, {'Requirements': ['用蓝色'], 'TODO': ['新写法', '明年搬家', '加窗'],
+                                'Done': ['修门铃', '加灯']})      # rewritten is not done
+
     def test_steps_name_the_task_not_its_number(self):
         b = self.chat('chatgpt-1').join('--role', '审查')
         self.a.run('task', 'add', '画图')

@@ -110,6 +110,13 @@ def steps(db, more='', *args):
         db, 'SELECT * FROM (%s) %s' % (STEPS, more), *args)]
 
 
+# a new wish is to do until it is done, whatever kind it was noted as
+KEPT = {'Requirements': "state != 'closed' AND kind = 'decision' ORDER BY id",
+        'TODO': "state != 'closed' AND kind != 'decision' ORDER BY id",
+        'Done': "state = 'closed' AND replaced_by IS NULL AND kind NOT IN ('issue', 'decision')"
+                ' ORDER BY closed'}
+
+
 def snapshot(db, root):
     """What the first page shows of one project: only what fits in a glance."""
     team = [view.agent_view(db, a) for a in people.team(db)]
@@ -132,9 +139,8 @@ def snapshot(db, root):
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
             db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
         for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
-    kept = {}
-    for i in rows(db, "SELECT * FROM items WHERE state != 'closed' ORDER BY id DESC LIMIT 60"):
-        kept.setdefault(work.label(work.KIND, i['kind']), []).append(i['title'])
+    kept = {name: [i['title'] for i in rows(db, 'SELECT title FROM items WHERE %s DESC LIMIT 60'
+                                            % which)] for name, which in KEPT.items()}
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
             'together': bool(base.get(db, 'paused')),
             'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,

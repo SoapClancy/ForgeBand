@@ -119,7 +119,8 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .more > summary { color: var(--soft); font-size: 14px; }
 .more > summary:hover { color: var(--ink); }
 .lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 32px; padding: 14px 0 0; font-size: 14px; }
-.lists li { padding: 3px 0; overflow-wrap: anywhere; }
+.lists li { padding: 5px 0 5px 16px; overflow-wrap: anywhere; position: relative; }
+.lists li::before { content: "•"; position: absolute; left: 2px; color: var(--faint); }
 .lists li .small { display: block; }
 .short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* where the user writes: one rounded card, as in the chats people know */
@@ -474,10 +475,10 @@ const list = (title, rows) => h("section", "", h("h3", "", title), h("ul", "", r
   return h("li", "", e, more);
 })));
 function kept(p, now) {
-  const lists = Object.entries(p.kept).map(([k, titles]) => [k === "决定" ? "定下来的" : k, titles]);
-  if (p.disputes.length) lists.unshift(["有分歧", p.disputes.map(d => [d.title, d.says.map(s => h("span", "small", s.who + "：" + s.body))])]);
+  const lists = Object.entries(p.kept).filter(([, titles]) => titles.length);
+  if (p.disputes.length) lists.push(["有分歧", p.disputes.map(d => [d.title, d.says.map(s => h("span", "small", s.who + "：" + s.body))])]);
   if (p.sent.length) lists.push(["你发过的", p.sent.map(m => [m.body, h("span", "small", ago(now - m.at) + "，" + m.to.map(t => t.name + " " + t.state).join("、"))])]);
-  return lists.length ? fold("kept" + p.path, "more", h("summary", "chevron", "记着的：" + lists.map(([k, r]) => k + " " + r.length).join("，") + " "), h("div", "lists", lists.map(([k, r]) => list(k, r))), false) : null;
+  return lists.length ? fold("kept" + p.path, "more", h("summary", "chevron", "记着的：" + lists.map(([k, r]) => k + " " + r.length).join("，") + " "), h("div", "lists", lists.map(([k, r]) => list(k, k === "Done" && r.length > 9 ? [...r.slice(0, 8), `更早的还有 ${r.length - 8} 条`] : r))), false) : null;
 }
 const MOODS = { bad: "有事没做完", busy: "在干活", lost: "说不准", wait: "在等", idle: "空闲", off: "停着" };
 function project(p, now, count) {
