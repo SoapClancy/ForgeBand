@@ -386,8 +386,11 @@ class Naming(Panel):
         def send(*to):
             return json.loads(self.ask('/do', 'POST', json.dumps(
                 {'do': 'send', 'to': to, 'body': '看一下'}).encode(), X_Band=self.key)[2])
-        out = send({'project': self.project, 'agents': [1, 3]}, {'project': other, 'agents': [2]})
-        self.assertEqual([out['done'], out['bad']], [['project', 'other'], []])
+        self.assertIn('看不懂', send({'project': self.project, 'agents': [1, 3]},
+                                  {'project': other, 'agents': [2]})['error'])
+        for name, to in (('project', {'project': self.project, 'agents': [1, 3]}),
+                         ('other', {'project': other, 'agents': [2]})):
+            self.assertEqual(send(to), {'done': [name], 'bad': []})
         got = [(chat.name, folder) for folder in (self.project, other)
                for chat in (self.a, self.b, c) if (chat, folder) != (c, other)
                and '看一下' in chat.run('inbox', cwd=folder)]

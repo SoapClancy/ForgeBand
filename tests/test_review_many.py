@@ -16,14 +16,14 @@ class Clicks(test_many.Many):
     def paused(self):
         return {name: bool(p['paused']) for name, p in self.projects().items()}
 
-    def test_a_project_stopped_alone_is_not_woken_with_the_others(self):
+    def test_a_project_stays_stopped_when_another_goes_on(self):
         """The page itself says of an old project: stop it if you do not go on with it."""
         old, _ = self.another('old'), self.another('new')
         self.do('stop', project=old)
         self.do('stop')
         self.assertEqual(self.paused(), {'project': True, 'old': True, 'new': True})
-        self.do('continue')
-        self.assertEqual(self.paused(), {'project': False, 'old': True, 'new': False})
+        self.do('continue', project=self.project)
+        self.assertEqual(self.paused(), {'project': False, 'old': True, 'new': True})
         self.do('continue', project=old)      # whoever asks for it gets it
         self.assertEqual(self.paused()['old'], False)
 
@@ -36,11 +36,10 @@ class Clicks(test_many.Many):
         self.chat('claude-3').run('join', cwd=b)
         paused = lambda: [a['paused'] for a in self.projects()['b']['agents']]
         self.assertEqual(paused(), [True] * 3)
-        self.assertEqual([self.projects()[n]['apart'] for n in ('project', 'b')], [False, True])
         self.do('continue', project=b, agents=[3])
         self.do('stop')
         self.assertEqual(paused(), [True] * 3)
-        self.do('continue')      # not this one: it was stopped by itself
+        self.do('continue', project=self.project)      # not this one
         self.assertEqual([self.paused(), paused()], [{'project': False, 'b': True}, [True] * 3])
         self.do('continue', project=b)
         self.assertEqual(paused(), [True, False, False])

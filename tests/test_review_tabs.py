@@ -51,23 +51,22 @@ class Stopped(test_panel.Panel):
     def test_every_order(self):
         p = self.project
         self.do('stop', project=p)
-        self.do('stop')
-        self.do('continue')
-        self.assertEqual(set(self.off().values()), {True})      # that one was stopped by itself
+        self.do('stop', project=p)
+        self.assertEqual(set(self.off().values()), {True})
         self.chat('claude-3').join('--role', '开发')
         self.assertEqual(list(self.off().values()), [True] * 3)
         self.do('continue', project=p)
         self.assertEqual(list(self.off().values()), [False] * 3)
-        self.do('stop')
-        self.do('continue')
+        self.do('stop', project=p)
+        self.do('continue', project=p)
         self.assertEqual(list(self.off().values()), [False] * 3)      # and nothing is left of it
 
     def test_stopped_from_a_chat_after_that(self):
-        """band pause --all in a project the user stopped on the page: still stopped by itself."""
+        """band pause --all in a project the user stopped on the page: one word lets it go on."""
         self.do('stop', project=self.project)
         self.a.run('pause', '--all')
-        self.do('continue')
-        self.assertEqual(set(self.off().values()), {True})
+        self.do('continue', project=self.project)
+        self.assertEqual(set(self.off().values()), {False})
 
 
 for made, given in ((Turned, test_page.Script), (Stopped, test_panel.Panel)):

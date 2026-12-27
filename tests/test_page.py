@@ -169,32 +169,30 @@ class Script(unittest.TestCase):
             refresh({ ...data([p(), q]), wrong: "项目名单读不出来" });
             for (const at of ["#/p", "#sims"]) { go(at); same(id("needs").textContent, "项目名单读不出来"); }""")
 
-    def test_stopping_one_project_or_all(self):
+    def test_stopping_only_what_is_on_the_page(self):
         self.js("""
             const off = (name, more) => proj(name, [agent(1, "x", { paused: true, mood: "off" })], { paused: true, together: true, ...more });
-            const there = () => ["stop", "continue"].filter(x => !id(x).hidden), asks = () => [id("asking").open, id("sure").hidden, ways()];
-            same(there(), ["stop"]); click("stop"); same([asks(), posts], [[true, true, ["here", "all"]], []]);
-            way("here"); same([id("question").textContent, asks(), document.activeElement === id("never"), posts], ["停下p？", [true, false, []], true, []]);
-            click("sure"); same([id("asking").open, posts.map(x => [x.do, x.to])], [false, [["stop", { project: "/p" }]]]);
-            click("stop"); way("all"); same(["claude-a", "claude-b", "claude-c"].map(n => id("ways").textContent.includes(n)), [true, true, true]);
-            click("never"); same([id("asking").open, posts.length], [false, 1]);
-            click("stop"); way("all"); click("sure"); same([posts.length, posts[1].do, posts[1].to], [2, "stop", {}]);
+            const there = () => ["stop", "continue"].filter(x => !id(x).hidden), names = () => ["claude-a", "claude-b", "claude-c"].filter(n => id("ways").textContent.includes(n));
+            same(there(), ["stop"]); click("stop");      // nobody chosen: there is nothing to ask, only to warn
+            same([id("asking").open, id("question").textContent, ways(), names(), document.activeElement === id("never"), posts], [true, "停下p？", [], ["claude-a", "claude-b"], true, []]);
+            click("never"); same([id("asking").open, posts], [false, []]);
+            click("stop"); click("sure"); same([id("asking").open, posts.map(x => [x.do, x.to])], [false, [["stop", { project: "/p", known: [1, 2] }]]]);
+            pick("/p", 1); click("stop"); same([id("sure").hidden, ways()], [true, ["some", "here"]]);
+            way("some"); same([id("sure").hidden, names()], [false, ["claude-a"]]); click("sure"); same(posts[1].to, { project: "/p", agents: [1], known: [1] });
             refresh(data([off("p"), off("q")])); same([there(), id("answer").textContent], [["continue"], "都停下了，你点继续才会接着做"]);
-            click("continue"); same(asks(), [true, true, ["here", "all"]]); way("all");      // going on needs no warning
-            click("continue"); way("here"); same([id("asking").open, posts.slice(2).map(x => [x.do, x.to])], [false, [["continue", {}], ["continue", { project: "/p" }]]]);
-            refresh(data([p(), off("q", { apart: true })])); same(there(), ["stop"]);      // that one goes on when asked itself
-            click("stop"); same([ways(), id("sure").hidden], [[], false]); click("never");      // one way only: the warning at once
-            pick("/p", 1); refresh(data([p(), q])); click("stop"); same(ways(), ["some", "here", "all"]);
-            way("some"); same(id("ways").textContent.includes("claude-b"), false); click("sure"); same(posts[4].to, [{ project: "/p", agents: [1] }]);""")
+            pick("/p", 1); click("continue"); same([id("asking").open, posts[2].do, posts[2].to], [false, "continue", { project: "/p" }]);      // going on needs no warning
+            refresh(data([off("p"), q])); same(there(), ["continue"]); go("#/q"); same(there(), ["stop"]);
+            for (const x of posts) same(x.to.project, "/p");""")
 
     def test_nobody_is_stopped_whom_the_warning_did_not_name(self):
         self.js("""
-            click("stop"); way("all"); refresh(data([p(), q, proj("r", [agent(1, "claude-neu")])]));
+            click("stop"); refresh(data([proj("p", [A, B, agent(3, "claude-neu")]), q]));
             click("sure"); same([posts, id("asking").open, id("ways").textContent.includes("claude-neu"), id("ways").textContent.includes("名单变了")], [[], true, true, true]);
-            click("sure"); same(posts.map(x => x.to), [{}]);
-            click("stop"); way("here"); refresh(data([proj("p", [A]), q])); click("sure"); same(posts.length, 2);      // fewer is no surprise
-            click("stop"); way("here"); refresh(data([proj("p", [agent(1, "claude-a", { paused: true })], { paused: true, together: true }), q]));
-            click("sure"); same([posts.length, id("asking").open, id("said").textContent], [2, false, "它们已经停了。"]);""")
+            click("sure"); same(posts.map(x => x.to), [{ project: "/p", known: [1, 2, 3] }]);
+            click("stop"); refresh(data([proj("p", [A]), q])); click("sure"); same(posts.length, 2);      // fewer is no surprise
+            click("stop"); refresh(data([proj("p", [agent(1, "claude-a", { paused: true })], { paused: true, together: true }), q]));
+            click("sure"); same([posts.length, id("asking").open, id("said").textContent], [2, false, "它们已经停了。"]);
+            refresh(data([p(), q])); click("stop"); go("#/q"); click("sure"); same([posts.length, id("asking").open], [2, false]);      // another project is on the page by now""")
 
     def test_the_list_of_limits_keeps_its_shape(self):
         self.js("""
@@ -224,8 +222,8 @@ class Script(unittest.TestCase):
             pick("/p", 1); click("stop"); same(ways()[0], "some"); click("never");
             refresh(data([proj("p", [B]), q]));
             same(id("said").textContent, "选的人里有 1 个已经不在了。");
-            click("stop"); same([posts, ways()], [[], ["here", "all"]]); way("here"); same(posts, []);
-            click("sure"); same(posts.map(x => x.to), [{ project: "/p" }]);""")
+            click("stop"); same([posts, ways()], [[], ["here"]]); way("here"); same(posts, []);
+            click("sure"); same(posts.map(x => x.to), [{ project: "/p", known: [2] }]);""")
 
     def test_going_on_asks_when_who_was_chosen_is_gone(self):
         self.js("""
@@ -236,7 +234,7 @@ class Script(unittest.TestCase):
     def test_chosen_anew_it_asks_nothing(self):
         self.js("""
             pick("/p", 1); refresh(data([proj("p", [B]), q]));
-            pick("/p", 2); click("stop"); way("some"); click("sure"); same(posts.map(x => x.to), [[{ project: "/p", agents: [2] }]]);""")
+            pick("/p", 2); click("stop"); way("some"); click("sure"); same(posts.map(x => x.to), [{ project: "/p", agents: [2], known: [2] }]);""")
 
     def test_a_project_that_is_busy_for_a_moment_keeps_who_was_chosen(self):
         self.js("""
@@ -322,10 +320,10 @@ class Clicks(Panel):
     def test_all_who_were_chosen_in_one_project_are_gone(self):
         b = self.chat('acme-1')
         b.run('join', cwd=self.other)
-        to = [{'project': self.project, 'agents': [1]}, {'project': self.other, 'agents': [1]}]
+        to = [{'project': self.other, 'agents': [1]}]
         b.run('leave', '换人', cwd=self.other)      # after the page was drawn
         self.assertEqual(self.click('send', to, '别动数据库'), {
-            'done': ['project'], 'bad': ['other（选的人都不在了）'], 'left': to[1:]})
+            'error': '没有这样的收件人'})
 
     def test_the_user_lets_one_go_on_past_the_line(self):
         x, y = self.chat('claude-2').join(), self.chat('claude-3').join()
@@ -356,10 +354,10 @@ class Clicks(Panel):
 
     def test_who_came_in_the_last_seconds_is_not_stopped_unnamed(self):
         self.chat('claude-2').join()
-        out = self.click('stop', {'project': self.project}, json.dumps({self.project: [1]}))
+        out = self.click('stop', {'project': self.project, 'known': [1]})
         self.assertIn('再点一次', out['bad'][0])
         self.assertEqual([a['paused'] for a in self.project_data()['agents']], [False, False])
-        self.click('stop', {}, json.dumps({self.project: [1, 2]}))
+        self.click('stop', {'project': self.project, 'known': [1, 2]})
         self.assertEqual([a['paused'] for a in self.project_data()['agents']], [True, True])
 
     def test_a_namesake_elsewhere_is_woken_although_this_one_is_out_of_quota(self):

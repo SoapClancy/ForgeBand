@@ -288,8 +288,23 @@ class Many(Panel, Several):
         self.assertEqual(paused, {'project': False, 'other': True})
 
     def do(self, do, **to):
-        return json.loads(self.ask('/do', 'POST', json.dumps(
-            {'do': do, 'to': to, 'body': 'x'}).encode(), X_Band=self.key)[2])
+        """In one project; without one, in each of them after the other, as the user has to."""
+        some = [to] if to else [{'project': p['path']} for p in json.loads(
+            self.ask()[2])['projects']]
+        got = [json.loads(self.ask('/do', 'POST', json.dumps(
+            {'do': do, 'to': t, 'body': 'x'}).encode(), X_Band=self.key)[2]) for t in some]
+        return got[0] if to else {k: [x for g in got for x in g[k]] for k in ('done', 'bad')}
+
+    def test_no_click_is_for_all_projects(self):
+        """They have nothing to do with each other, says the user. Only simulators are shared."""
+        both = [{'project': r} for r in (self.project, self.another('b'))]
+        for do in ('stop', 'continue', 'send'):
+            for to in ({}, [], both, {'agents': [1]}, {'known': [1]}):
+                self.assertIn('error', json.loads(self.ask('/do', 'POST', json.dumps(
+                    {'do': do, 'to': to, 'body': 'x'}).encode(), X_Band=self.key)[2]), (do, to))
+        d = json.loads(self.ask()[2])
+        self.assertEqual([a['paused'] for p in d['projects'] for a in p['agents']], [False] * 2)
+        self.assertEqual(self.a.run('inbox').count('来自用户'), 0)
 
     def hold(self, code, path):
         p = subprocess.Popen([sys.executable, '-c', code + "; print('ok', flush=True); "
@@ -324,9 +339,9 @@ class Many(Panel, Several):
         self.hold('import sqlite3, sys; d = sqlite3.connect(sys.argv[1], isolation_level=None);'
                   " d.execute('BEGIN IMMEDIATE')", os.path.join(roots[0], '.forgeband', 'band.db'))
         to = [{'project': r, 'agents': [1, 99]} for r in roots]      # 99 left meanwhile
-        out = json.loads(self.ask('/do', 'POST', json.dumps(
-            {'do': 'send', 'to': to, 'body': 'x'}).encode(), X_Band=self.key)[2])
-        self.assertEqual([out['done'], out['left']], [['c'], to[:1]])
+        out = [self.do('send', **t) for t in to]
+        self.assertEqual([o['done'] for o in out], [[], ['c']])
+        self.assertIn('占着', out[0]['bad'][0])
 
     def test_who_was_stopped_alone_stays_so(self):
         """As the page does it: chosen one by one, and then everybody stops and goes on."""
@@ -377,7 +392,6 @@ class Many(Panel, Several):
         self.a.run('state')      # nobody at work needs that file
         out = self.do('stop')
         self.assertEqual(out['done'], ['project', 'b'])
-        self.assertIn('可能漏了项目', out['bad'][0])
         for end in ('', '-wal', '-shm', '-journal'):
             with contextlib.suppress(OSError):
                 os.remove(shared + end)

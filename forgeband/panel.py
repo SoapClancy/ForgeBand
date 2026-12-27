@@ -18,7 +18,6 @@ from .base import Stop, ago, now, one, rows, tx
 
 PORT = 4717
 NAMES = 'forgeband.localhost', '127.0.0.1', 'localhost'      # all of them are this computer
-APART = 'apart'      # this project was stopped by itself: all going on does not mean it
 KEY, RUN = secrets.token_urlsafe(24), secrets.token_hex(8)      # a page of an older RUN reloads
 
 
@@ -161,7 +160,7 @@ def snapshot(db, root):
     kept = {name: [i['title'] for i in rows(db, 'SELECT title FROM items WHERE %s DESC LIMIT 60'
                                             % which)] for name, which in KEPT.items()}
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
-            'together': bool(base.get(db, 'paused')), 'apart': base.get(db, 'paused') == APART,
+            'together': bool(base.get(db, 'paused')),
             'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
             'tasks': [job(db, t, moods) for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
@@ -331,7 +330,6 @@ def act(do, to, body):
                     ids = [a['id'] for a in people.team(db)
                            if to.get('agents') is None or a['id'] in to['agents']]
                     every = 'agents' not in to      # in this project, whoever that is by then
-                    apart = every and to != {} or base.get(db, 'paused') == APART
                     some = None if every else ids
                     if do == 'name' and every:
                         retitle(db, root, roots, body)
@@ -343,15 +341,13 @@ def act(do, to, body):
                             raise Stop('额度还没到提醒线，或者已经真的用完：放行没有用')
                     elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
-                    elif do == 'stop' and every and body and (new := [
+                    elif do == 'stop' and 'known' in to and (new := [
                             a['name'] for a in people.team(db) if not mail.paused(db, a)
-                            and a['id'] not in json.loads(body).get(root, [])]):
+                            and a['id'] in ids and a['id'] not in to['known']]):
                         raise Stop('没停：刚刚来了 %s，再点一次「停下」' % '、'.join(new))
                     elif do == 'stop':
                         mail.pause(db, some)
-                        if every and apart:
-                            base.put(db, 'paused', APART)
-                    elif do == 'continue' and (to or not apart):
+                    elif do == 'continue':
                         mail.resume(db, some, alone=not every)      # not what was given up long ago
                     elif do == 'name':
                         rename(db, one(db, 'SELECT * FROM agents WHERE id = ?', ids[0]), body)
@@ -436,26 +432,24 @@ class Page(http.server.BaseHTTPRequestHandler):
             if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass'):
                 raise ValueError(ask['do'])
             to = ask.get('to') or {}
-            to = to if isinstance(to, list) else [to]
-            for t in to:      # a number means somebody in one project only
-                if set(t) - {'project', 'agents', 'account'} or 'agents' in t and not t.get(
-                        'project') or ask['do'] == 'name' and (
-                            len(to) > 1 or not t.get('project') or len(t.get('agents', 'x')) != 1):
-                    raise ValueError('没说清是哪个项目的谁')
-            if not body and (ask['do'] == 'send' or ask['do'] == 'name' and 'agents' in to[0]):
+            to, = to if isinstance(to, list) else [to]      # one project: they are independent
+            if set(to) - {'project', 'agents', 'account', 'known'} or not to.get('project') and (
+                    ask['do'] != 'back' or 'agents' in to) or ask['do'] == 'name' and len(
+                        to.get('agents', 'x')) != 1:
+                raise ValueError('没说清是哪个项目的谁')
+            if not body and (ask['do'] == 'send' or ask['do'] == 'name' and 'agents' in to):
                 return self.reply(400, {'error': '还没写内容'})
-            got = [act(ask['do'], t, body) for t in to]
-            if any(done for done, _ in got):      # say it where nobody was left to hear it
-                got = [g if any(g) else ([], ['%s（选的人都不在了）' % os.path.basename(
-                    t['project'])]) for t, g in zip(to, got)]
-            done, bad = (list(dict.fromkeys(x for g in got for x in g[i])) for i in (0, 1))
-            left = [t for t, g in zip(to, got) if done and g[1] and not g[0]]      # to try again
+            done, bad = act(ask['do'], to, body)
         except (ValueError, LookupError, TypeError, AttributeError) as e:
             return self.reply(400, {'error': '看不懂这个请求：%s' % e})
         except (Stop, sqlite3.Error, OSError) as e:      # of the board; projects say it themselves
             return self.reply(200, {'error': '没记下来：%s' % e})
-        return self.reply(200, dict({'left': left} if left else {}, done=done, bad=bad)
-                          if done or bad else {'error': '没有这样的收件人'})
+        return self.reply(200, {'done': done, 'bad': bad} if done or bad else {
+            'error': '没有这样的收件人'})
+
+
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 64      # with the usual 5, a few tabs at the same moment are refused
 
 
 clicked = threading.Event()
@@ -485,12 +479,12 @@ def serve():
                                '\n它是另一份工具开的：%s\n要换成这一份，先关掉它再运行一次。' % code))
         return
     try:
-        server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), Page)
+        server = Server(('127.0.0.1', PORT), Page)
     except PermissionError:
         say('这里不许开本机端口（多半是沙盒）。请用户在自己的终端里运行 %s panel' % mail.command())
         return
     except OSError:
-        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page)
+        server = Server(('127.0.0.1', 0), Page)
     server.daemon_threads = True
     url, old = ('http://%s:%d/' % (h, server.server_port) for h in NAMES[:2])
     lock.truncate(0)

@@ -792,27 +792,24 @@ $("write").querySelector("form").addEventListener("submit", e => {
   if (mine().length) all(targets(), $("said"));
 });
 // ---- stopping and going on: first which of them, and before anything stops, who that is
-function ways(what) {      // only what would change something
+function ways(what) {      // only what would change something, and only in the project on the page
   const p = last.projects.find(p => p.path === here), stop = what === "stop", held = a => !a.paused === stop;
   if (!p) return [];
-  const way = (id, name, to, ps, pick = held) => ({ id, name, to, who: ps.map(o => [o, o.agents.filter(pick)]).filter(w => w[1].length) });
-  const goes = o => stop ? o.agents.some(held) : o.together && !o.apart;
-  return [way("some", "选中的 " + mine().length + " 个", targets(), [p], a => held(a) && picked.has(keyOf(p, a))),
-    stop || p.together ? way("here", "这个项目：" + p.name, { project: here }, [p]) : null,
-    last.projects.some(o => o !== p && goes(o)) ? way("all", "所有项目", {}, last.projects.filter(goes)) : null].filter(w => w && w.who.length);
+  const some = p.agents.filter(a => held(a) && picked.has(keyOf(p, a)));
+  return [{ id: "some", name: "选中的 " + some.length + " 个", title: "选中的", to: { project: here, agents: some.map(a => a.id) }, who: some },
+    { id: "here", name: p.name + "的全部", title: p.name, to: { project: here }, who: stop || p.together ? p.agents.filter(held) : [] }].filter(w => w.who.length);
 }
 let warned = null;      // whom the user was told of: nobody else is stopped with them
-const keysOf = way => way.who.flatMap(([p, some]) => some.map(a => keyOf(p, a)));
-const count = way => keysOf(way).length + " 个 AI" + (busy => busy ? "，" + busy + " 个在干活" : "")(way.who.flatMap(w => w[1]).filter(a => a.mood === "busy").length);
+const count = way => way.who.length + " 个 AI" + (busy => busy ? "，" + busy + " 个在干活" : "")(way.who.filter(a => a.mood === "busy").length);
 function question(words, ...kids) {
   $("question").textContent = words; $("ways").replaceChildren(...kids); $("sure").hidden = !warned;
   if (!$("asking").open) $("asking").showModal();
 }
 function warn(way, news) {
   warned = way;
-  question("停下" + (way.id === "some" ? "选中的" : way.id === "all" ? "所有项目" : way.who[0][0].name) + "？", h("p", news ? "need" : "", (news || "") + "会停下 " + count(way) + "："),
-    ...way.who.map(([p, some]) => h("p", "", h("b", "", p.name), h("span", "small", some.map(a => a.name + (a.mood === "busy" ? "（在干活）" : "")).join("、")))),
-    h("p", "small", "正在干的那一步做完才会停。之后你点「继续」，它们才会接着做。"));
+  question("停下" + way.title + "？", h("p", news ? "need" : "", (news || "") + "会停下 " + count(way) + "："),
+    ...way.who.map(a => h("p", "", a.name, a.mood === "busy" ? h("span", "small", "在干活") : null)),
+    h("p", "small", "只停这个项目里的。正在干的那一步做完才会停。之后你点「继续」，它们才会接着做。"));
   $("never").focus();      // a second Enter must not do it
 }
 function ask(what) {
@@ -825,10 +822,10 @@ function ask(what) {
 for (const what of ["stop", "continue"]) $(what).addEventListener("click", () => ask(what));
 $("never").addEventListener("click", () => $("asking").close());
 $("sure").addEventListener("click", () => {
-  const way = ways("stop").find(w => w.id === warned.id), known = keysOf(warned);
-  if (way && !keysOf(way).every(k => known.includes(k))) return warn(way, "刚刚名单变了，再看一眼。");
+  const way = ways("stop").find(w => w.id === warned.id && w.to.project === warned.to.project), known = warned.who.map(a => a.id);
+  if (way && !way.who.every(a => known.includes(a.id))) return warn(way, "刚刚名单变了，再看一眼。");
   $("asking").close();
-  way ? act("stop", way.to, way.id === "some" ? "" : JSON.stringify(Object.fromEntries(way.who.map(([p, some]) => [p.path, some.map(a => a.id)]))), $("said")) : $("said").textContent = "它们已经停了。";
+  way ? act("stop", { ...way.to, known }, "", $("said")) : $("said").textContent = "它们已经停了。";
 });
 $("choose").addEventListener("click", () => { $("choose").setAttribute("aria-expanded", $("choose").getAttribute("aria-expanded") !== "true"); draw(last, true); });
 const it = () => ({ project: shown.project, agents: [shown.agent] });
