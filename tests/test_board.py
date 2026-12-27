@@ -173,10 +173,10 @@ class OnThePage(unittest.TestCase):
         self.page("""
             board(remark(1), remark(2)); go("#board"); look(1);
             same(["yes", "no", "hold", "resume", "rename", "reply"].map(x => id(x).hidden), [false, false, true, true, true, false]);
-            id("line").value = "怎么改"; press(id("line"), "Enter"); same(posts.pop(), { do: "board", to: { remark: 1, state: null }, body: "怎么改" }); same(id("line").value, "");
+            id("line").value = "怎么改"; send(id("line")); same(posts.pop(), { do: "board", to: { remark: 1, state: null }, body: "怎么改" }); same(id("line").value, "");
             click("yes"); same(posts.pop(), { do: "board", to: { remark: 1, state: "yes" }, body: "" });
             id("line").value = "太麻烦"; click("no"); same(posts.pop(), { do: "board", to: { remark: 1, state: "no" }, body: "太麻烦" });
-            press(id("line"), "Enter"); same(posts, []);      // nothing written, nothing decided
+            send(id("line")); same(posts, []);      // nothing written, nothing decided
             id("line").value = "写了一半"; look(2); same(id("line").value, ""); look(1); same(id("line").value, "写了一半");
             board(remark(1, { state: "yes", stand: "要做", replies: [{ at: NOW, by: "", stand: "要做", body: "快点" }] })); same([id("yes").hidden, id("no").hidden, id("talk").textContent.includes("定了：要做。快点")], [true, false, true]);
             go("#sims"); same([id("side").hidden, id("board").hidden], [true, true]);

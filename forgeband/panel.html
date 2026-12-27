@@ -197,6 +197,7 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 #fill select, #folder, #aim { flex: 1; min-width: 200px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: var(--ink); padding: 8px 12px; font: inherit; }
 .words { border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: flex-start; } .words details { flex: 1; min-width: 0; } .words .foot { flex: none; margin: 0; }
 .words summary { cursor: pointer; } .words summary .small { display: block; } #texts section { margin-top: 32px; }
+.verb { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 0 16px; border-top: 1px solid var(--line); padding: 8px 0; } .verb code { overflow-wrap: anywhere; }
 .words pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0 0; }
 @media (max-width: 640px) { .words { flex-wrap: wrap; } .words details { flex-basis: 100%; } .words .foot { margin-left: auto; } }
 #sure { background: var(--bad); border-color: var(--bad); color: var(--page); }
@@ -266,7 +267,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="theme"></button></header>
+  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="theme"></button></header>
   <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><p class="small">点「可以」：开着的那台它就能用，没有的机型它会新建一台。<span id="granted" role="status"></span></p></div><div class="box" id="taken" role="alert" hidden></div></div>
   <div id="accounts" role="group" aria-label="额度"></div>
   <div class="top"><h1 id="answer">正在读取…</h1><span id="when"></span><button type="button" class="bare" id="retitle" hidden>项目改名</button></div>
@@ -278,7 +279,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     <div class="box" id="fill">
       <label>哪个项目 <select id="where"></select></label><input id="folder" aria-label="项目文件夹" placeholder="项目文件夹的完整路径，例如 /Users/…/我的项目" autocomplete="off" spellcheck="false" hidden>
       <label id="whoever">接替谁 <select id="who"></select></label>
-      <label>要做什么 <textarea id="aim" rows="1" placeholder="会自动填进下面的话里"></textarea></label>
+      <label id="wish">要做什么 <textarea id="aim" rows="1" placeholder="会自动填进下面的话里"></textarea></label>
     </div>
     <div id="texts"></div>
   </div>
@@ -291,7 +292,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     <button type="button" class="bare" id="choose" aria-expanded="false" aria-controls="whom">选人</button>
     <span class="small" id="said" role="status"></span>
     <button type="button" class="bare" id="stop">停下</button><button type="button" class="bare" id="continue">继续</button>
-    <button class="go" id="send" type="submit" aria-label="发送"></button>
+    <button class="go" id="send" type="submit" aria-label="发送" title="⌘ + 回车"></button>
   </div>
 </form></div>
 <aside id="side" aria-labelledby="whose" hidden>
@@ -303,7 +304,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     <div class="foot"><span class="small" id="told" role="status"></span>
       <button type="button" class="bare" id="hold">让它停下</button><button type="button" class="bare" id="resume">继续</button><button type="button" class="bare" id="pass" title="用到停下线也接着干，直到这次额度恢复">到线也继续</button>
       <button type="button" class="bare" id="no">不做</button><button type="button" class="bare" id="yes">做</button>
-      <button class="go" type="submit" aria-label="发送"></button></div>
+      <button class="go" type="submit" aria-label="发送" title="⌘ + 回车"></button></div>
   </form>
 </aside>
 <dialog id="naming" aria-label="改名"><form>
@@ -446,7 +447,7 @@ function choices(d, p) {
     (open ? team : some).map(a => pill([mark(a.mood), a.name], picked.has(keyOf(p, a)), () => toggle([keyOf(p, a)]), "to" + a.id))));
   for (const what of ["stop", "continue"]) $(what).hidden = !ways(what).length;
   $("send").disabled = !n;
-  $("body").placeholder = n ? "写给选中的 " + n + " 个 AI…" : "先点选发给谁，可以选几个";
+  $("body").placeholder = n ? "写给选中的 " + n + " 个 AI…　⌘ + 回车发送" : "先点选发给谁，可以选几个";
 }
 
 // ---- the projects
@@ -580,7 +581,7 @@ function filter(p) {
 
 // ---- a page for each project, and one for the simulators: the address says which
 let here = "";      // the folder of the project on the page, or the address of one that belongs to all
-const ALL = ["#board", "#sims", "#prompts"];
+const TEXTS = ["#prompts", "#commands"], ALL = ["#board", "#sims", ...TEXTS];
 const address = p => "#" + encodeURI(p.path);
 function turn(d) {      // what was written and chosen in a project waits there
   const at = stored("tab", ""), p = ALL.includes(location.hash) ? null : d.projects.find(p => address(p) === location.hash) || d.projects.find(p => p.path === at) || d.projects[0] || null;
@@ -610,6 +611,7 @@ function tabs(d, p) {
   const open = d.board.filter(r => r.state === "open").length, newest = Math.max(0, ...d.board.map(heard));
   if (here === "#board" && !document.hidden && newest > (read[here] || 0)) { read[here] = newest; keep("read", read); }
   tab($("words"), here === "#prompts", ["可以复制给 AI 的话"], 0, false, "模版");
+  tab($("verbs"), here === "#commands", ["band 有哪些命令"], 0, false, "命令");
   tab($("many"), here === "#board", [open ? open + " 条还没定" : ""], 0, newest > (read["#board"] || 0) && "有新的留言", "留言板" + (open ? " " + open : ""));
   tab($("few"), here === "#sims", [sims ? running() + " 台开着" : ""], (sims ? sims.needs.length : 0) + asks(d).length, false, "模拟器" + (sims ? " " + running() : ""));
 }
@@ -692,7 +694,7 @@ const facts = rows => h("dl", "", rows.filter(r => r[1] && r[1].length !== 0).ma
 const link = (p, t, since) => h("div", "", button(t.title, () => show({ project: p.path, task: t.id }), "link"), h("span", "small", "　" + t.stand + (since ? "，" + span(since) : "")));
 function agent(p, a) {
   $("whose").textContent = a.name;
-  $("line").placeholder = "写给 " + a.name + "…";
+  $("line").placeholder = "写给 " + a.name + "…　⌘ + 回车发送";
   return [h("div", "now", mark(a.mood), a.words),
     facts([["角色", rolesOf(a).join("、")], ["模型", runs(a)], ["上下文", a.about.context !== undefined ? h("span", "window", bar(a.about.context, 60, 85), Math.round(a.about.context) + "%") : a.about.context_tokens ? big(a.about.context_tokens) + " token" : ""],
       ["负责的", p.tasks.filter(t => t.owner === a.name).map(t => link(p, t, (a.doing.find(d => d.title === t.title) || {}).since))], ["等它审的", p.tasks.filter(t => t.waits.includes(a.name)).map(t => link(p, t))]]),
@@ -702,7 +704,7 @@ function agent(p, a) {
 const STANDS = { open: "open", yes: "wait", no: "off", done: "ok" };
 function remark(r) {
   $("whose").textContent = r.body;
-  $("line").placeholder = "回一句，或者直接定：做、不做…";
+  $("line").placeholder = "回一句（⌘ + 回车发送），或者直接定：做、不做…";
   const names = all => all.map(x => h("div", "", x));
   return [h("div", "now", mark(STANDS[r.state]), r.stand), facts([["谁说的", r.by], ["什么时候", clock(r.at)], [r.up.length + " 个赞", names(r.up)], [r.down.length + " 个踩", names(r.down)]])];
 }
@@ -735,7 +737,7 @@ let sims = null, looking = false;
 const running = () => sims.devices.reduce((n, s) => n + s.on, 0);
 const undecided = d => { const n = d.board.filter(r => r.state === "open").length; return n ? `有 ${n} 条留言可以定` : d.board.length ? "留言都定完了" : "还没有人留言"; };
 const headline = (p, needs) => needs.length ? `有 ${needs.length} 件事要你管`
-  : here === "#board" ? undecided(last) : here === "#prompts" ? "要跟它们说什么？"
+  : here === "#board" ? undecided(last) : here === "#prompts" ? "要跟它们说什么？" : here === "#commands" ? "band 有哪些命令"
   : !p ? sims ? !sims.ok ? "现在查不到模拟器的情况" : running() ? running() + " 台模拟器开着" : "模拟器都关着" : "正在看模拟器…"
   : p.paused ? "都停下了，你点继续才会接着做" : p.agents.some(a => a.mood === "busy") ? "大家在忙，你先歇会儿" : p.tasks.length ? "还有任务没完成"
   : !p.agents.length || p.agents.some(a => a.mood !== "idle" || a.unread) ? "暂时没有需要你处理的事" : "都忙完了，随时叫我们";
@@ -757,7 +759,7 @@ function draw(d, now) {
   $("asks").hidden = !asks(d).length;
   $("wishes").replaceChildren(...asks(d).map(wish));
   $("retitle").hidden = !p || !!p.broken;
-  $("accounts").hidden = $("project").hidden = !p; $("sims").hidden = !away; $("board").hidden = here !== "#board"; $("prompts").hidden = here !== "#prompts"; $("when").hidden = !$("prompts").hidden;
+  $("accounts").hidden = $("project").hidden = !p; $("sims").hidden = !away; $("board").hidden = here !== "#board"; $("prompts").hidden = !TEXTS.includes(here); $("when").hidden = !$("prompts").hidden;
   if (!$("prompts").hidden) prompts(d);
   $("board").replaceChildren(...board(d.board));
   $("accounts").replaceChildren(...p ? accounts(p, d.now) : []);
@@ -787,13 +789,14 @@ async function act(what, to, body, where) {
     where.textContent = words;      // it matters more than who is no longer there
   }
 }
-function writing(box, form, place) {      // Enter sends, but not the one that ends a word in Chinese or Japanese
+function writing(box, form, place) {      // Enter is a new line; with ⌘ it sends, but not while a word in Chinese or Japanese is open
   const grow = () => { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; };
   box.addEventListener("input", grow);
   box.addEventListener("keydown", e => {
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     if (!form.querySelector(".go").disabled) form.requestSubmit();
+    else if (box === $("body") && !mine().length) $("said").textContent = "还没选发给谁。";
   });
   return async (to, where, what = "send", bare = false) => {
     const text = box.value, from = place();
@@ -880,7 +883,7 @@ const quoted = s => /^[\w@%+=:,./-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\
 const unfolded = new Set();
 function filled(text, folder, who) {
   const tool = quoted(words.folder + "/band");
-  const all = { "工具": tool, "文件夹": quoted(words.folder), "谁": who, "事": $("aim").value.trim() || "（在这里写）", band: folder ? tool + " -C " + quoted(folder) : null };
+  const all = { "工具": tool, "文件夹": quoted(words.folder), "版本": words.version, "谁": who, "事": $("aim").value.trim() || "（在这里写）", band: folder ? tool + " -C " + quoted(folder) : null };
   const lacks = [...text.matchAll(/\{([^{}]+)\}/g)].map(m => m[1]).find(k => k in all && !all[k]);
   return { lacks: { band: "先在上面写项目文件夹", "谁": $("whoever").hidden ? "这个项目里还没有 AI" : "先在上面选接替谁" }[lacks], text: text.replace(/\{([^{}]+)\}/g, (m, k) => all[k] || m) };
 }
@@ -899,21 +902,25 @@ function options(box, all, on) {
 }
 async function prompts(d) {
   if (!words) try { words = await (await get("/prompts", 20000)).json(); } catch (e) { return; }
-  if (here !== "#prompts") return;
+  if (!TEXTS.includes(here)) return;
+  const verbs = here === "#commands";
   options($("where"), [...d.projects.map(p => [p.path, p.name]), ["", "还没用过的项目…"]], wanted === null ? stored("tab", "") : wanted);
   const p = d.projects.find(p => p.path === $("where").value), folder = p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1");
   const some = p ? [...(p.gone || []).map(n => [n, n + "（已交班）"]), ...p.agents.map(a => [a.name, a.name + (a.roles.length ? "（" + a.roles.join("、") + "）" : "")])] : [];
-  $("folder").hidden = !!p; $("whoever").hidden = !some.length;
+  $("folder").hidden = !!p; $("whoever").hidden = verbs || !some.length; $("wish").hidden = verbs;
   options($("who"), some.length ? [["", "选一个"], ...some] : [], $("who").value);      // never somebody else instead
-  $("texts").replaceChildren(...words.groups.map(g => h("section", "", h("h3", "", g.name), h("p", "small", g.about), g.texts.map(t => {
+  const card = (g, t) => {
     const { text, lacks } = filled(t.text, folder.startsWith("/") ? folder : "", $("who").value), key = g.name + t.name;
     const all = h("pre", "", text), told = h("span", "small", lacks || ""), take = button("复制", () => copy(text, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "chevron", t.name), h("span", "small", t.when)), all);
     take.disabled = !!lacks; more.open = unfolded.has(key); more.addEventListener("toggle", () => more.open ? unfolded.add(key) : unfolded.delete(key));
-    return h("div", "words", more, h("div", "foot", told, t.how === "终端" ? h("span", "tag", "贴进终端，你自己运行") : null, t.how === "发" && p && p.agents.length ? button("放进发信框", () => put(p, text), "bare", "put" + key) : null, take));
-  }))));
+    return h("div", "words", more, h("div", "foot", told, t.how === "终端" ? h("span", "tag", "贴进终端，你自己运行") : null, ["发", "全体"].includes(t.how) && p && p.agents.length ? button("放进发信框", () => put(p, text, t.how === "全体"), "bare", "put" + key) : null, take));
+  };
+  const verb = (g, [name, what]) => g === words.commands[0] ? card(g, { name: "band " + name, when: what, text: "{band} " + name }) : h("div", "verb", h("code", "", name), h("span", "", what));
+  $("texts").replaceChildren(...(verbs ? words.commands : words.groups).map(g => h("section", "", h("h3", "", g.name), g.about ? h("p", "small", g.about) : null, verbs ? g.lines.map(l => verb(g, l)) : g.texts.map(t => card(g, t)))));
 }
-function put(p, text) {      // there the user says to whom, looks at it, and sends it
+function put(p, text, everyone) {      // there the user says to whom, looks at it, and sends it
   const box = $("body");
+  if (everyone) p.agents.forEach(a => picked.add(keyOf(p, a)));
   location.hash = address(p); draw(last, true);
   box.value = [box.value.trim(), text].filter(Boolean).join("\n\n"); box.dispatchEvent(new Event("input"));
   draw(last, true); box.focus();

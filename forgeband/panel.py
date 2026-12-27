@@ -381,7 +381,18 @@ def prompts():
             texts.append({'name': title, 'how': how, 'when': when.partition('：')[2],
                           'text': text.strip()})
         out.append({'name': name, 'about': about.strip(), 'texts': texts})
-    return {'folder': os.path.dirname(here), 'groups': out}
+    return {'folder': os.path.dirname(here), 'version': base.VERSION, 'groups': out,
+            'commands': commands(here)}
+
+
+def commands(here):
+    """What band can do, in plain words, from commands.md. A test keeps the list complete."""
+    out = []
+    for part in ('\n' + base.read(os.path.join(here, 'commands.md'))).split('\n# ')[1:]:
+        head, *lines = part.strip().split('\n- ')
+        name, _, about = head.partition('\n')
+        out.append({'name': name, 'about': about, 'lines': [x.split('：', 1) for x in lines]})
+    return out
 
 
 class Page(http.server.BaseHTTPRequestHandler):

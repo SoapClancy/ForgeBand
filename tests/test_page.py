@@ -13,9 +13,10 @@ import unittest
 from test_panel import Panel
 from util import REPO, Case, until      # first: it says where the package is
 
-from forgeband import panel
+from forgeband import cli, panel
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+PACKAGE = os.path.dirname(os.path.realpath(panel.__file__))
 JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc'
 START = """
 const A = agent(1, "claude-a"), B = agent(2, "claude-b"), C = agent(1, "claude-c");
@@ -24,7 +25,8 @@ const p = more => proj("p", [A, B], { tasks: [task], ...more }), q = proj("q", [
 const pick = (path, i) => { T.toggle([JSON.stringify([path, i])]); settle(); };
 const open = (path, i) => { T.show({ project: path, agent: i }); settle(); };
 const answered = () => document.querySelectorAll(".tab").map(t => [t.textContent, t.title.includes("回你话了")]);
-const press = (box, key, code) => { box.fire("keydown", { key, keyCode: code || 0, shiftKey: false, isComposing: false }); settle(); };
+const press = (box, key, code, more) => { box.fire("keydown", { key, keyCode: code || 0, metaKey: false, ctrlKey: false, isComposing: false, ...more }); settle(); };
+const send = (box, code) => press(box, "Enter", code, { metaKey: true });
 const click = x => { id(x).click(); settle(); };
 const ways = () => id("ways").querySelectorAll("button").map(b => b.dataset.key), way = k => { id("ways").querySelectorAll("button").find(b => b.dataset.key === k).click(); settle(); };
 const same = (is, should) => { if (JSON.stringify(is) !== JSON.stringify(should)) throw new Error("是 " + JSON.stringify(is) + "，应该是 " + JSON.stringify(should) + "\\n" + new Error().stack); };
@@ -98,15 +100,15 @@ class Script(unittest.TestCase):
         """Or a letter meant for one project would reach them all."""
         self.js("""
             same([id("send").disabled, id("stop").textContent, id("stop").hidden], [true, "停下", false]);
-            id("body").value = "别动数据库"; press(id("body"), "Enter"); same(posts, []);
-            pick("/q", 1); press(id("body"), "Enter"); same(posts, []);      // nor one of a project that is not on the page
-            go("#/q"); id("body").value = "别动数据库"; press(id("body"), "Enter");
+            id("body").value = "别动数据库"; send(id("body")); same(posts, []);
+            pick("/q", 1); send(id("body")); same(posts, []);      // nor one of a project that is not on the page
+            go("#/q"); id("body").value = "别动数据库"; send(id("body"));
             same(posts.map(x => x.to), [[{ project: "/q", agents: [1] }]]);""")
 
     def test_who_left_is_not_replaced_by_anybody_else(self):
         self.js("""
             pick("/p", 1); pick("/p", 2); id("body").value = "接着做";
-            refresh(data([proj("p", [B, agent(3, "claude-d")]), q])); press(id("body"), "Enter");
+            refresh(data([proj("p", [B, agent(3, "claude-d")]), q])); send(id("body"));
             same(posts.map(x => x.to), [[{ project: "/p", agents: [2] }]]);""")
 
     def test_half_a_reply_waits_for_its_own_chat(self):
@@ -120,7 +122,7 @@ class Script(unittest.TestCase):
             open("/p", 1); same(id("line").value, "写了一半");
             refresh(data([proj("p", [B]), q])); same(id("side").hidden, true);      // it left, and is back
             refresh(data([p(), q])); open("/p", 1); same(id("line").value, "写了一半");
-            press(id("line"), "Enter"); same(posts.map(x => [x.to, x.body]), [[{ project: "/p", agents: [1] }, "写了一半"]]);
+            send(id("line")); same(posts.map(x => [x.to, x.body]), [[{ project: "/p", agents: [1] }, "写了一半"]]);
             same(id("line").value, ""); T.hide(); open("/p", 1); same(id("line").value, "");      // sent once""")
 
     def test_a_new_name_for_a_project_or_a_chat(self):
@@ -144,12 +146,12 @@ class Script(unittest.TestCase):
             same([id("side").hidden, id("body").value, id("send").disabled, id("choose").textContent], [true, "", true, "选人"]);
             id("body").value = "给 q 的"; go("#sims"); same([id("write").hidden, id("project").hidden, id("accounts").hidden, id("sims").hidden], [true, true, true, false]);
             go("#/p"); same([id("body").value, id("choose").textContent, id("sims").hidden], ["给 p 的", "选了 1 个", true]);
-            press(id("body"), "Enter"); same(posts.map(x => [x.to, x.body]), [[[{ project: "/p", agents: [1] }], "给 p 的"]]);
+            send(id("body")); same(posts.map(x => [x.to, x.body]), [[[{ project: "/p", agents: [1] }], "给 p 的"]]);
             go("#/q"); same(id("body").value, "给 q 的"); go("#/p"); same(id("body").value, "");""")
 
     def test_a_letter_that_is_under_way_when_the_page_is_turned(self):
         self.js("""
-            pick("/p", 1); id("body").value = "只发一次"; id("body").fire("keydown", { key: "Enter" });
+            pick("/p", 1); id("body").value = "只发一次"; id("body").fire("keydown", { key: "Enter", metaKey: true });
             location.hash = "#/q"; T.draw(world, true); settle();
             go("#/p"); same([posts.length, id("body").value], [1, ""]);""")
 
@@ -228,7 +230,7 @@ class Script(unittest.TestCase):
             set("folder", "/Users/x/我的 项目/", "input"); same(says("审查").includes("-C '/Users/x/我的 项目' join"), true);
             same([card("接替另一个聊天").querySelector("button").disabled, card("重开这个网页").querySelector("pre").textContent], [true, "/tool/band panel"]);
             same(card("重装 skill").querySelector("pre").textContent, SKILL);
-            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|工具|文件夹|事)\\}/.test(c.textContent.replaceAll("{谁} 的", ""))], [c.textContent, false]);""")
+            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|工具|文件夹|版本|事)\\}/.test(c.textContent.replaceAll("{谁} 的", ""))], [c.textContent, false]);""")
 
     def test_words_go_to_the_box_and_the_user_sends_them(self):
         self.js("""
@@ -238,16 +240,46 @@ class Script(unittest.TestCase):
             same([posts, location.hash, id("write").hidden, id("body").value.startsWith("现在怎么样了"), id("choose").textContent], [[], "#/p", false, true, "选人"]);
             for (const name of ["同意合并", "同意推送", "重装 skill"]) { go("#prompts"); same(id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name).querySelectorAll("button").length, 1); }""")
 
+    def test_words_for_everybody_choose_everybody(self):
+        self.js("""
+            go("#/q"); go("#prompts"); id("where").value = "/p"; id("where").fire("change"); settle();
+            const put = name => { id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name).querySelectorAll("button").find(b => b.textContent === "放进发信框").click(); settle(); };
+            put("换成新版 ForgeBand");
+            same([posts, location.hash, id("choose").textContent], [[], "#/p", "选了 2 个"]);
+            same([id("body").value.includes("`/tool/band -C /p`"), id("body").value.includes("是不是 " + WORDS.version + "（")], [true, true]);
+            send(id("body")); same(posts.map(x => x.to), [[{ project: "/p", agents: [1, 2] }]]);
+            pick("/p", 1); pick("/p", 2); go("#prompts"); put("问进度"); same(id("choose").textContent, "选人");      // the others leave it to the user""")
+
+    def test_what_band_can_do(self):
+        self.js("""
+            go("#commands"); const rows = () => id("texts").querySelectorAll(".words"), row = name => rows().find(c => c.querySelector("b").textContent === name);
+            same([id("prompts").hidden, id("wish").hidden, id("whoever").hidden, id("where").value], [false, true, true, "/p"]);
+            same([row("band state").querySelector("pre").textContent, row("band task show 编号").querySelector("pre").textContent], ["/tool/band -C /p state", "/tool/band -C /p task show 编号"]);
+            row("band state").querySelectorAll("button").find(b => b.textContent === "复制").click(); settle(); same(copied, ["/tool/band -C /p state"]);
+            same(id("texts").querySelectorAll(".verb").find(v => v.kids[0].textContent === "deliver").querySelectorAll("button").length, 0);      // for the AIs only
+            go("#prompts"); same([id("wish").hidden, id("whoever").hidden, id("texts").querySelectorAll(".verb").length], [false, false, 0]);""")
+
+    def test_only_with_command_does_enter_send(self):
+        self.js("""
+            pick("/p", 1); let kept = 0;
+            for (const box of ["body", "line"]) {
+                if (box === "line") open("/p", 1);
+                id(box).value = "第一行"; press(id(box), "Enter", 0, { preventDefault() { kept++; } }); press(id(box), "Enter", 0, { shiftKey: true, preventDefault() { kept++; } });
+                same([posts, id(box).value, kept], [[], "第一行", 0]);      // the browser itself begins a new line
+                press(id(box), "Enter", 0, { [box === "body" ? "metaKey" : "ctrlKey"]: true }); same([posts.length, id(box).value], [1, ""]); posts.length = 0;
+            }
+            pick("/p", 1); id("body").value = "x"; send(id("body")); same([posts, id("said").textContent, id("body").value], [[], "还没选发给谁。", "x"]);""")
+
     def test_a_reply_that_did_not_get_out_stays(self):
         self.js("""
             answer = () => ({ done: [], bad: ["p（正被别的程序占着，过一会儿再点一次）"] });
-            open("/p", 1); id("line").value = "很长的信"; press(id("line"), "Enter");
+            open("/p", 1); id("line").value = "很长的信"; send(id("line"));
             same(id("line").value, "很长的信");
             same(id("told").textContent, "没成功的：p（正被别的程序占着，过一会儿再点一次）");""")
 
     def test_keys_that_belong_to_the_input_of_chinese(self):
         self.js("""
-            open("/p", 1); id("line").value = "ni"; press(id("line"), "Enter", 229); same(posts, []);
+            open("/p", 1); id("line").value = "ni"; send(id("line"), 229); same(posts, []);
             press(id("line"), "Escape", 229); same(id("side").hidden, false);""")
 
     def test_nobody_chosen_any_more_is_not_everybody(self):
@@ -280,7 +312,7 @@ class Script(unittest.TestCase):
         self.js("""
             pick("/p", 1); id("body").value = "别动数据库";
             answer = () => ({ done: [], bad: ["p（正被别的程序占着，过一会儿再点一次）"] });
-            press(id("body"), "Enter");
+            send(id("body"));
             same(id("said").textContent, "没成功的：p（正被别的程序占着，过一会儿再点一次）");
             same([id("body").value, id("choose").textContent], ["别动数据库", "选了 1 个"]);""")
 
@@ -310,7 +342,7 @@ class Script(unittest.TestCase):
     def test_an_answer_shows_on_the_tab(self):
         self.js("""
             refresh(data([p(), proj("q", [agent(1, "claude-c", { said: 9 })]), proj("r", [B])]));
-            same(answered(), [["p", false], ["q", true], ["r", false], ["模版", false], ["留言板", false], ["模拟器", false]]);
+            same(answered(), [["p", false], ["q", true], ["r", false], ["模版", false], ["命令", false], ["留言板", false], ["模拟器", false]]);
             go("#/q"); same(answered()[1], ["q", true]);
             open("/q", 1); same(answered()[1], ["q", true]);      // until it was read
             T.hide(); same(answered()[1], ["q", false]);""")
@@ -350,6 +382,20 @@ class Words(Case):
                     text = f.read()
                 self.assertIn("运行 `'%s/band' join`" % tool, text)
                 self.assertNotIn('{band}', text)
+
+    def test_the_list_of_commands_is_whole(self):
+        """Each command there is, once, and none that is not."""
+        def verbs(p, *before):
+            sub = [x for x in p._actions if hasattr(x, 'choices') and isinstance(x.choices, dict)]
+            return [v for name, q in sub[0].choices.items() for v in verbs(q, *before, name)
+                    ] if sub else [' '.join(before)]
+        some = [(g, name.replace(' 编号', ''), what) for g in panel.commands(PACKAGE)
+                for name, what in g['lines']]
+        self.assertEqual(sorted(n for _, n, _ in some), sorted(verbs(cli.parser())))
+        self.assertTrue(all(what for *_, what in some))
+        reads = [' '.join(v) if isinstance(v, tuple) else v for v in cli.READING]
+        mine = [n for g, n, _ in some if g is some[0][0]]      # what the user may run without joining
+        self.assertEqual(sorted(mine), sorted(reads + ['panel']))
 
     def test_every_command_is_one(self):
         for g in panel.prompts()['groups']:
