@@ -17,7 +17,7 @@ from . import base, device, mail, people, quota, view, work
 from .base import Stop, ago, now, one, rows, tx
 
 PORT = 4717
-KEY = secrets.token_urlsafe(24)
+KEY, RUN = secrets.token_urlsafe(24), secrets.token_hex(8)      # a page of an older RUN reloads
 
 
 @functools.lru_cache(maxsize=300)
@@ -337,7 +337,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         for k, v in (('Content-Type', kind + '; charset=utf-8'), ('Cache-Control', 'no-store'),
                      ('Content-Length', str(len(body))), ('X-Content-Type-Options', 'nosniff'),
-                     ('Referrer-Policy', 'no-referrer'),
+                     ('Referrer-Policy', 'no-referrer'), ('X-Run', RUN),
                      ('Content-Security-Policy', "default-src 'none'; connect-src 'self';"
                       " style-src 'nonce-%s'; script-src 'nonce-%s'; img-src data:;"
                       " base-uri 'none'; form-action 'none'; frame-ancestors 'none'" % (KEY, KEY))):
@@ -350,7 +350,8 @@ class Page(http.server.BaseHTTPRequestHandler):
             return self.reply(403, {'error': '只能从这台电脑打开'})
         if self.path == '/':
             path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'panel.html')
-            return self.reply(200, base.read(path).replace('{{KEY}}', KEY).encode(), 'text/html')
+            return self.reply(200, base.read(path).replace('{{KEY}}', KEY).replace(
+                '{{RUN}}', RUN).encode(), 'text/html')
         if self.path == '/data':
             return self.reply(200, data())
         if self.path == '/sims':

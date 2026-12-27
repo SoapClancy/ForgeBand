@@ -41,7 +41,7 @@ def recipients(db, me_id, text):
     role = text.startswith(('role:', '角色:')) and people.role_key(text.split(':', 1)[1])
     if role or text in ('all', '全部'):
         return [a['id'] for a in people.team(db) if a['id'] != me_id and (
-            not role or role in people.roles_of(db, a['id']))]
+            role in people.roles_of(db, a['id']) if role else not people.apart(db, a['id']))]
     return [people.find(db, text)['id']]
 
 

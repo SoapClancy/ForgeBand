@@ -57,7 +57,11 @@ globalThis.sims = null;        // what /sims answers
 globalThis.looks = 0;
 globalThis.world = null;       // what /data answers
 globalThis.answer = () => ({ done: ["p"], bad: [] });      // what /do answers
-globalThis.fetch = async (url, o) => {
+globalThis.run = "{{RUN}}";      // which dashboard answers; the page is of this one
+globalThis.reloads = 0;
+globalThis.location = { reload() { globalThis.reloads++; } };
+globalThis.fetch = async (url, o) => Object.assign(await answers(url, o), { headers: { get: () => globalThis.run } });
+const answers = async (url, o) => {
   if (url === "/data") return { ok: true, json: async () => JSON.parse(JSON.stringify(globalThis.world)) };
   if (url === "/sims") { globalThis.looks++; return { ok: !!globalThis.sims, json: async () => globalThis.sims }; }
   if (url === "/do") { const b = JSON.parse(o.body); globalThis.posts.push(b); const r = globalThis.answer(b); return { ok: true, json: async () => r }; }

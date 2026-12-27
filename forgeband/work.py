@@ -250,7 +250,8 @@ def wrote(db, agent_id, i):
 
 def may_review(db, agent_id, i):
     """Not what it wrote. A part of the whole does not count: others have reviewed that part."""
-    return task(db, i)['owner'] != agent_id and not wrote(db, agent_id, i)
+    return task(db, i)['owner'] != agent_id and not wrote(db, agent_id, i) and not people.apart(
+        db, agent_id)
 
 
 def lacking(db, t):

@@ -536,6 +536,13 @@ function filter(d) {
 let shown = null, full = null, drawn = "", trail = [];
 const isShown = (p, kind, id) => !!shown && shown.project === p.path && shown[kind] === id;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const NEWER = new Error("newer");
+async function get(url, wait) {      // what a newer dashboard says, this page may not understand: it loads itself again
+  const r = await fetch(url, { signal: AbortSignal.timeout(wait) });
+  if (r.headers.get("X-Run") === "{{RUN}}") return r;
+  if (![$("body").value, $("line").value, ...drafts.values()].some(x => x.trim()) && $("naming").hidden) location.reload();
+  throw NEWER;
+}
 const drafts = new Map(), whom = () => JSON.stringify([shown.project, shown.agent]);      // half a reply to each
 const stash = () => { if (shown && shown.agent) drafts.set(whom(), $("line").value); };
 function show(what, back) {
@@ -560,7 +567,7 @@ async function peek() {
   const what = shown;
   if (!what) return;
   try {
-    const r = await fetch("/look?" + new URLSearchParams(what), { signal: AbortSignal.timeout(20000) }), d = await r.json();
+    const r = await get("/look?" + new URLSearchParams(what), 20000), d = await r.json();
     if (what !== shown) return;
     full = d;
     side();
@@ -757,7 +764,7 @@ async function look() {
   if (document.hidden || looking) return;
   looking = true;
   try {
-    const r = await fetch("/sims", { signal: AbortSignal.timeout(60000) });
+    const r = await get("/sims", 60000);
     if (r.ok && getSelection().isCollapsed) phones(await r.json());
   } catch (e) { /* the page already says that it lost the dashboard */ }
   looking = false;
@@ -767,14 +774,14 @@ async function load(now) {      // a hidden page still counts in its title what 
   if (asking || !now && document.hidden && Date.now() - at < 60000) return;
   asking = true;
   try {
-    const r = await fetch("/data", { signal: AbortSignal.timeout(20000) });
+    const r = await get("/data", 20000);
     if (!r.ok) throw new Error(r.status);
     draw(await r.json(), now === true);
     peek();
     $("lost").hidden = true;
   } catch (e) {
     $("lost").hidden = false;
-    $("lost").textContent = "面板断开了" + (last ? "，下面停在 " + clock(last.now) + " 的情况。" : "。") + "重新运行 band panel 就会接上。";
+    $("lost").textContent = e === NEWER ? "面板换了新版。先把没发出去的话复制下来，再刷新这一页。" : "面板断开了" + (last ? "，下面停在 " + clock(last.now) + " 的情况。" : "。") + "重新运行 band panel 就会接上。";
   }
   asking = false;
   at = Date.now();

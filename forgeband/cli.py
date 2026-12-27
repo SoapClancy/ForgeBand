@@ -12,6 +12,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 
 
 def rules_text(db, agent, as_name, root):
+    if people.apart(db, agent['id']):      # its card says it all
+        return '规则 %s（命令都写成 %s …）' % (base.VERSION, mail.command(root, as_name))
     text = base.read(os.path.join(HERE, 'rules.md'))
     notes = people.adapter(agent).NOTES.format(band=mail.command(root, as_name))
     return with_tmp(root, '规则 %s（命令都写成 %s …）\n%s\n\n你这家的特点\n%s' % (
@@ -35,7 +37,8 @@ def status(db, agent, as_name, over=False):
     tail = '规则 %s，看不到全文就运行 band rules' % base.VERSION
     if base.numbers(agent['rules']) < base.numbers(base.VERSION):
         tail = '规则有新版 %s，运行 band rules' % base.VERSION
-    hint = '' if ok else '（没人能替你收信）' if people.adapter(agent).PUSH else \
+    alone = people.apart(db, agent['id'])      # it reads its letters when it runs a command
+    hint = '' if ok or alone else '（没人能替你收信）' if people.adapter(agent).PUSH else \
         '（在后台运行 %s watch）' % mail.command(base.get(db, 'root'), as_name)
     tail = ''.join('占着 %s，%s｜' % (u['name'], '正托人放掉：再领、收到「领到了」才用' if device.given_back(
         db, agent, u) else device.left(u) + ('：再领一次或放掉' if u['until'] < now() + 300 else ''))
@@ -43,8 +46,8 @@ def status(db, agent, as_name, over=False):
     todo = '用户叫停中：停下手上的事，band end，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
     seen = "('info')" if over and ok else "('ask', 'user', 'test', 'info')"      # others wake it
-    return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (todo, agent['name'], mail.unread(
-        db, agent['id'], seen), '通' if ok else '不通', hint, tail)
+    return '%s你是 %s｜未读 %d｜%s%s｜%s' % (todo, agent['name'], mail.unread(db, agent['id'], (
+        seen)), '只用模拟器' if alone else '收信：通' if ok else '收信：不通', hint, tail)
 
 
 def text_of(value):
@@ -96,17 +99,17 @@ def c_join(db, c):
         for r in c.a.role or []:
             db.execute('INSERT OR IGNORE INTO roles VALUES (?, ?)', (i, r))
         db.execute('UPDATE agents SET rules = ? WHERE id = ?', (base.VERSION, i))
-        if not c.me['wake_ok'] and not mail.unread(db, i, "('test')"):
+        if not c.me['wake_ok'] and not people.apart(db, i) and not mail.unread(db, i, "('test')"):
             mail.post(db, None, [i], 'test', None)
     quota.refresh(db)
     if base.get(db, 'registered') != c.root:
         print('面板还不知道这个项目，没有面板就没人替你们送信。请用户在这个文件夹里运行一次：%s panel' % mail.command())
-    if not c.is_git:
+    if not c.is_git and not people.apart(db, i):
         print('这里不是 Git 项目：一般和高风险的任务要审查一个提交，先问用户要不要 git init。')
     if not people.roles_of(db, i):
         print('你还没有角色：band role %s（可以几个）' % '/'.join(t for t, _ in people.role_cards().values()))
     for part in (rules_text(db, c.me, c.as_name, c.root), cards(db, c.me, c.root),
-                 view.page(db, c.root, c.me)):
+                 sims() if people.apart(db, i) else view.page(db, c.root, c.me)):
         if part:
             print('\n' + part)
     print()
@@ -128,11 +131,14 @@ def c_leave(db, c):
 
 
 def c_role(db, c):
+    was = people.apart(db, c.me['id'])
     with tx(db):
         for r in map(people.role_key, c.a.roles):
             db.execute('DELETE FROM roles WHERE agent = ? AND role = ?' if c.a.drop else
                        'INSERT OR IGNORE INTO roles VALUES (?, ?)', (c.me['id'], r))
         base.note(db, c.me['id'], '%s角色：%s' % ('放下' if c.a.drop else '担任', '、'.join(c.a.roles)))
+    if was and not people.apart(db, c.me['id']):
+        print(rules_text(db, c.me, c.as_name, c.root))      # it has never seen those
     print(cards(db, c.me, c.root) or '你现在没有角色')
 
 
@@ -248,13 +254,17 @@ def c_usage(db, c):
                        for r in quota.known(db, c.me)) or '没有额度读数')
 
 
+def sims():
+    d = device.look()
+    return '\n'.join(['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in device.listed()]
+                     + ['｜'.join([s['name'], s['state']] + s['words']) for s in d['devices']] + [
+        '关着的模拟器：' + '、'.join(d['off'])] * bool(d['off'])) or '没人占着什么'
+
+
 def c_device(db, c):
     a = c.a
     if a.do == 'list':
-        d = device.look()
-        return print('\n'.join(['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in
-                                device.listed()] + ['｜'.join([s['name'], s['state']] + s['words'])
-                                                    for s in d['devices']]) or '没人占着什么')
+        return print(sims())
     args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [a.things, a.leave_on]
     print(device.do(db, c.me, a.do, *args))
 

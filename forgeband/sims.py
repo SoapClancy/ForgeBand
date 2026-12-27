@@ -96,6 +96,15 @@ def moved(found, running):
     return out
 
 
+def opened(found, running):
+    """{simulator: since when it is up, or the other one of its pair}."""
+    out = {u: running[pid].since for u, (pid, _, _) in inside(running).items()}
+    for pair in (found or ({}, []))[1]:
+        for u in pair - set(out) if pair & set(out) else ():
+            out[u] = max(out[o] for o in pair & set(out))
+    return out
+
+
 def unsure(found, running, some):
     """Those of `some` that may be in use with no sign of it: a list is missing, or half of it."""
     (sims, pairs), there = found or ({}, []), inside(running)

@@ -463,11 +463,11 @@ class Core(unittest.TestCase):
         lines = {name: text.count('\n') for name, text in core}
         web = [n for n in lines if n.endswith('panel.py')]
         page = base.read(os.path.join(self.HERE, 'panel.html')).count('\n')
-        shared = {'device.py': 364, 'sims.py': 262}
+        shared = {'device.py': 372, 'sims.py': 271}
         for name, most in shared.items():
             self.assertLessEqual(lines[name], most, name)
-        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 3040)
-        self.assertLessEqual(sum(lines[n] for n in web) + page, 1235)      # 75 of it the simulators
+        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 3047)
+        self.assertLessEqual(sum(lines[n] for n in web) + page, 1241)      # 75 of it the simulators
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 150, name)
         for name, text in core + list(self.sources('adapters')):
@@ -478,7 +478,7 @@ class Core(unittest.TestCase):
         for title, text in people.role_cards().values():
             self.assertLessEqual(len(text), 700, title)
         self.assertEqual({t for t, _ in people.role_cards().values()},
-                         {'开发', '审查', '测试', '调研', '设计', '文档', '发布'})
+                         {'开发', '审查', '测试', '调研', '设计', '文档', '发布', '只用模拟器'})
 
 
 if __name__ == '__main__':

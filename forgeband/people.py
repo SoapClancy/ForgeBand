@@ -376,3 +376,8 @@ def role_key(text):
 def roles_of(db, agent_id):
     return [r[0] for r in rows(db, 'SELECT role FROM roles WHERE agent = ? ORDER BY role',
                                agent_id)]
+
+
+def apart(db, agent_id):
+    """It only shares the simulators: no work, no reviews and no talk of the others."""
+    return roles_of(db, agent_id) == ['sims']

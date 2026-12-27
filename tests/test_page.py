@@ -282,6 +282,21 @@ class Sims(unittest.TestCase):
             same(id("taken").textContent.includes("甲"), false);
             says("sims", "一天内谁接手了谁的", "甲接手了手机");""")
 
+    def test_a_page_of_an_older_dashboard(self):
+        """It would draw what a newer one sends as [object Object]. It loads itself again instead."""
+        self.js(SIMS + """
+            looked(seen([sim_("手机")]));
+            globalThis.run = "another";
+            looked(seen([], { taken: [{ other: "shape" }] }));
+            same([reloads, id("taken").hidden, id("sims").textContent.includes("手机")], [1, true, true]);
+            id("body").value = "写了一半";
+            refresh();
+            same([reloads, id("lost").hidden], [1, false]);
+            says("lost", "换了新版", "复制下来");
+            id("body").value = "";
+            refresh();
+            same(reloads, 2);""")
+
     def test_nobody_answers(self):
         self.js(SIMS + """
             looked(seen([sim_("手机", { mood: "lost", state: "不知道有没有人在用" })], { ok: false, all: null }));

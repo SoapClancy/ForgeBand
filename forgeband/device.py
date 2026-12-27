@@ -149,9 +149,16 @@ def tell(use, said):
 def renew(all_, found, running):
     """Whatever moves on a simulator keeps it for whoever claimed it. Not what the AI is busy with:
     that may be something else by now."""
-    moved = sims.moved(found, running)
-    all_.executemany('UPDATE uses SET until = ?1 WHERE thing = ?2 AND until < ?1', [
-        (t + HOLD, u) for u, t in moved.items()])
+    moved, opened = sims.moved(found, running), sims.opened(found, running)
+    for u in rows(all_, 'SELECT * FROM uses'):
+        me = u['thing'], u['who'], u['until']
+        if opened.get(u['thing'], 0) > end(u) and not at_work(u):
+            # the user may have opened it, or an AI without this tool: nobody has claimed that
+            all_.execute('DELETE FROM uses WHERE (thing, who, until) = (?, ?, ?)', me)
+            tell(u, '%s 到点没续，后来又被别人打开了，可能是用户自己：它不再归你，别用也别关' % u['name'])
+        elif u['until'] < moved.get(u['thing'], 0) + HOLD:
+            all_.execute('UPDATE uses SET until = ? WHERE (thing, who, until) = (?, ?, ?)', (
+                moved[u['thing']] + HOLD,) + me)
 
 
 def beat():
@@ -208,8 +215,9 @@ def claim(db, agent, words, why, minutes=None, asked=False, at=None):
             phones = [u for u in every if u['thing'][:3] == '真机:' and key(u['thing']) not in want
                       and now() < end(u)]
             on = {t for t in want if there.get(t, {}).get('on')}
-            busy += ['%s：%s，但没人登记，可能是没用 ForgeBand 的聊天开的：用户说可以再加 --user-ok' % (
-                n, '开着' if t in on else '像是还有程序在用') for t, n in want.items()
+            busy += ['%s：%s，但没人登记，可能是用户自己或没用 ForgeBand 的 AI 在用：别用也别关，%s用户说可以再加'
+                     ' --user-ok' % (n, '开着' if t in on else '像是还有程序在用',
+                                     '换一台关着的。' * (t in on)) for t, n in want.items()
                      if t not in uses and not asked and (t in on or ':' in t and runs(
                          {'thing': t, 'name': n}, running, phones))]
             till = {t: now() + (minutes * 60 if minutes else HOLD if SIM.match(t) else 3600)

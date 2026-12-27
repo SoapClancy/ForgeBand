@@ -268,7 +268,7 @@ class Kept(test_device.Shared):
 
     def until(self, thing=PHONE_2):
         with contextlib.closing(sqlite3.connect(os.path.join(self.tmp, 'local', 'machine.db'))) as db:
-            return db.execute('SELECT until FROM uses WHERE thing = ?', (thing,)).fetchone()[0]
+            return (db.execute('SELECT until FROM uses WHERE thing = ?', (thing,)).fetchone() or [0])[0]
 
     def asks(self, code=0, *more):
         return self.y.run('device', 'claim', PHONE_2, '--for', '装新版', *more, code=code,
@@ -335,6 +335,47 @@ class Kept(test_device.Shared):
         self.runs(app(9, 5, self.t))
         self.later(1900)
         self.assertIn('领到了', self.asks())
+
+    def opened(self, *which):
+        """Off since long ago. Now somebody opens it by hand: no AI, or one without this tool."""
+        self.runs(*(booted(u, n, self.t) for u, n in which))
+
+    def test_somebody_else_opened_it_after_its_time(self):
+        self.x.run('end')
+        self.later(1900)
+        self.opened((PHONE_2, 5), (WATCH_2, 6))
+        self.beat()
+        self.later(1900)      # nothing moved since: still nobody's to take
+        out = self.asks(2)
+        self.assertIn('没人登记', out)
+        self.assertIn('换一台关着的', out)
+        self.assertNotIn('占着', self.x.run('state'))
+        self.assertIn('不再归你，别用也别关', self.x.run('inbox'))
+        self.assertEqual(self.taken(), [])
+
+    def test_nobody_saw_that_it_was_opened(self):
+        """No listener ran. Whoever asks for it finds out."""
+        self.x.run('end')
+        self.later(1900)
+        self.opened((PHONE_2, 5), (WATCH_2, 6))
+        self.later(1900)
+        self.assertIn('没人登记', self.asks(2))
+
+    def test_opened_late_by_its_own_ai(self):
+        self.later(1900)
+        self.active(self.x)
+        self.app(self.x, True)
+        self.opened((PHONE_2, 5), (WATCH_2, 6))
+        self.beat()
+        self.assertEqual(self.until(), self.t + 1200)
+
+    def test_only_the_watch_was_opened_late(self):
+        self.x.run('end')
+        self.later(1900)
+        self.opened((WATCH_2, 6))
+        self.beat()
+        self.assertGreater(self.until(), self.t)      # the phone is up since its own time
+        self.assertEqual(self.until(WATCH_2), 0)
 
     def test_programs_nobody_may_look_at(self):
         self.x.run('end')
@@ -407,6 +448,49 @@ class Kept(test_device.Shared):
         self.runs(test(9, self.t, where='id=' + PHONE_2))
         out = self.y.run('device', 'list', cwd=self.other)
         self.assertIn('｜在用｜%s（project）登记着：跑界面测试｜有人在跑测试' % self.x.name, out)
+
+
+class Alone(test_device.Shared):
+    """A chat that shares the simulators and nothing else."""
+
+    def setUp(self):
+        super().setUp()
+        self.sims(PHONE_2)      # somebody has it open; the watch is off
+        self.b = self.chat('acme-3')
+        self.out = self.b.run('join', '--role', '只用模拟器')
+        self.b.name = re.search('你是 ([^，]+)，', self.out)[1]
+
+    def test_it_hears_only_of_simulators(self):
+        for word in ('只领关着的', NAMES[PHONE_2] + '｜', '关着的模拟器：', NAMES[WATCH_2]):
+            self.assertIn(word, self.out)
+        for word in ('每轮开始', 'watch', '你还没有角色', '没有任务', 'band deliver'):
+            self.assertNotIn(word, self.out + self.b.run('state').split('\n')[-2])
+        self.assertLess(len(self.out), 1100)
+        self.assertNotIn('每轮开始', self.b.run('rules'))
+        self.assertIn('每轮开始', self.b.run('role', '开发'))      # now it takes part in everything
+
+    def test_it_claims_like_everybody(self):
+        self.assertIn('没人登记', self.b.run('device', 'claim', PHONE_2, '--for', '看一眼', code=2))
+        self.assertIn('领到了', self.b.run('device', 'claim', WATCH_2, '--for', '看一眼'))
+        self.assertIn('%s 在用' % self.b.name, self.chat('acme-4').join().run(
+            'device', 'claim', WATCH_2, '--for', '也要', code=2))
+        self.assertIn('还占着 ' + NAMES[WATCH_2], self.b.run('end'))
+        self.assertIn('放掉了', self.b.run('device', 'release'))
+
+    def test_the_others_leave_it_alone(self):
+        c = self.chat('acme-4').join('--role', '审查')
+        said = self.a.run('send', '--to', 'all', '大家好')
+        self.assertIn(c.name, said)
+        self.assertNotIn(self.b.name, said)
+        self.a.run('task', 'add', '改一处', '--risk', '高')
+        self.a.run('task', 'claim', 1)
+        said = self.a.run('deliver', 1, '--commit', self.first)
+        self.assertIn(c.name, said)
+        self.assertNotIn(self.b.name, said)
+        self.a.run('send', '--to', self.b.name, '--info', '等着用手表')
+        self.later(9000)
+        self.assertNotIn('点一下 ' + self.b.name, self.a.run('state'))
+        self.assertIn('等着用手表', self.b.run('inbox'))
 
 
 class Page(Panel):

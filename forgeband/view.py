@@ -43,8 +43,8 @@ def needs_user(db, team):
     if since > 3 * 86400 and busy:      # one line for all: other projects need the room
         out.append('要不要接着做：%s没人动了，%d 个聊天手上还有事，可能在等你点一下。不做了就停下它' % (ago(since), len(busy)))
         busy = []
-    deaf = [v for v in busy if v['unread'] and v['agent']['wake_count'] < mail.TRIES
-            and not v['reach'] and v['quiet'] >= people.IDLE]
+    deaf = [v for v in busy if v['unread'] and v['agent']['wake_count'] < mail.TRIES and not (
+        v['reach'] or people.apart(db, v['agent']['id'])) and v['quiet'] >= people.IDLE]
     if deaf:      # after the computer was restarted that is all of them
         out.append('点一下 %s：有信没读，但%s收不到' % (
             '、'.join(v['agent']['name'] for v in deaf), '它' if len(deaf) == 1 else '它们'))
