@@ -267,8 +267,8 @@ def sims():
 
 def c_device(db, c):
     a = c.a
-    if a.do == 'list':
-        return print(sims())
+    if a.do in ('list', 'link'):
+        return print(sims() if a.do == 'list' else device.link(db, c.me))
     args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [
         a.what, a.why] if a.do == 'ask' else [a.things, a.leave_on]
     print(device.do(db, c.me, a.do, *args))
@@ -456,6 +456,7 @@ def parser():
         ('--minutes', {'type': int}), ('--user-ok', flag), under=d)
     cmd('ask', '向用户申请：没有的机型或系统，或开着没人登记的', ('what', {}),
         ('--for', {'dest': 'why', 'required': True, 'metavar': '为什么'}), under=d)
+    cmd('link', '手机和手表模拟器连不上怎么办', under=d)
     cmd('release', '用完放掉', ('things', {'nargs': '*'}), ('--leave-on', flag), under=d)
     b = cmd('board', '留言板：对 ForgeBand 的意见，所有项目共用').add_subparsers(
         dest='do', metavar='做什么', required=True)

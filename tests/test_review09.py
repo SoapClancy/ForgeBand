@@ -43,15 +43,15 @@ class Review09(Case):
         data = {sim: dict(udid=sim, name='Test - Claude', state='Shutdown')}
         with closing(self.db()) as db, closing(base.open_box(other)) as second:
             a, b = [d.execute('select * from agents limit 1').fetchone() for d in (db, second)]
-            with patch.object(device, 'simulators', return_value=data):
+            with patch.object(device, 'simulators', return_value=(data, [])):
                 device.claim(db, a, [sim], 'first', 60)
             self.later(1)
 
             def during_list():
                 self.later(1)
-                with patch.object(device, 'simulators', return_value=data):
+                with patch.object(device, 'simulators', return_value=(data, [])):
                     device.claim(second, b, [sim], 'renew', 60)
-                return data
+                return data, []
 
             with patch.object(device, 'simulators', side_effect=during_list):
                 device.release(db, a, [], at=self.t)

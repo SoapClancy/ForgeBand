@@ -55,7 +55,7 @@ class Waiting(test_review_clean.Folder):
 class Short(unittest.TestCase):
     def test_a_name_of_one_character(self):
         for name in ('测试机','甲'):
-            thing,_=device.find('真机:'+name,{},'chatgpt')
+            thing,_=device.find('真机:'+name,{})
             u=dict(thing=thing,name=name)
             assert device.runs(u,'xcodebuild test -destination platform=iOS,name='+name,[]),name
 

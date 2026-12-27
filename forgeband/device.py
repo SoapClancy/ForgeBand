@@ -5,6 +5,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import sqlite3
 import time
 import unicodedata
@@ -80,7 +81,7 @@ def find(word, there):
     one is refused: a typing mistake would look as if it was free."""
     if OTHER.match(key(word)):
         return key(word), word
-    some = [u for u, d in there.items() if d['kind'] and key(word) in (
+    some = [u for u, d in there.items() if d.get('kind') and key(word) in (
         key(d['kind']), key(d['kind'] + d['system']))]
     if some:
         return None, some
@@ -92,6 +93,22 @@ def find(word, there):
             '' if fits else '。真要测别的机型或系统，先向用户申请：band device ask "型号 系统" --for "为什么"。'
                             '别的写成：真机:名字、应用:名字、编译'))
     return fits[0]['udid'], fits[0]['name']
+
+
+def linked(there, pairs, mine, new=None):
+    """How the apps on a phone and its watch get to talk, for each pair in `mine`."""
+    script = shlex.quote(os.path.join(base.CODE, 'forgeband', 'sim-watch-link.sh'))
+    return ''.join('\n%s 这一对，每次开机后（先手机，再手表，各自等 bootstatus 完成）跑一次，不然两边的应用连不上：\n%s %s\n'
+                   '再把两边的应用退出重开。还连不上，或要传文件：band device link' % ((
+                       there[u[0]]['name'], script, ' '.join(u))) for u in (sorted(
+                           p, key=lambda u: 'watch' in there[u]['system'].lower())
+                               for p in pairs if p <= mine and (new is None or p & new)))
+
+
+def link(db, agent):
+    there, pairs = simulators()
+    return base.read(os.path.join(base.CODE, 'forgeband', 'watch-link.md')).strip() + '\n' + (
+        linked(there, pairs, {u['thing'] for u in held(db, agent)}) or '\n你现在没占着成对的手机和手表。')
 
 
 def pick(models, there, pairs, near, free):
@@ -289,7 +306,8 @@ def claim(db, agent, words, why, minutes=None, allowed=False, at=None):
     more = [u['name'] for u in phones if u['who'] != who and '真机:' in ' '.join(want)]
     return '领到了，用到 %s：%s\n状态行里还写着占着它才算。用完先关掉你开的，再 band device release；不够就再领一次。%s' % (
         base.clock(min(till.values())), names, '\n用之前先看规矩：' + rule if rule else '') + (
-        '\n别人占着的真机：%s。要是同一台，就放掉别用' % '、'.join(more) if more else '')
+        '\n别人占着的真机：%s。要是同一台，就放掉别用' % '、'.join(more) if more else '') + linked(
+            there, pairs, set(want) | {u['thing'] for u in every if u['who'] == who}, set(want))
 
 
 def release(db, agent, words, leave_on=False, here=False, at=None):

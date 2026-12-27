@@ -58,6 +58,17 @@ class Models(test_device.Shared):
             self.assertIn(who.name + ' 在用', out)
         self.assertIn('（other，', out)
 
+    def test_a_pair_comes_with_what_makes_it_talk(self):
+        self.assertIn('没占着成对的', self.a.run('device', 'link'))
+        said = self.claim(self.a, PHONE)
+        self.assertNotIn('sim-watch-link', said)      # one of them alone
+        said = self.claim(self.a, WATCH, PHONE)
+        self.assertIn('forgeband/sim-watch-link.sh %s %s\n' % (P1, W1), said)
+        self.assertNotIn('sim-watch-link', self.claim(self.a, 'iPad Pro'))      # said before
+        out = self.a.run('device', 'link')
+        self.assertIn('sim-watch-link.sh %s %s\n' % (P1, W1), out)
+        self.assertIn('transferFile', out)
+
     def test_the_watch_of_the_phone_it_has(self):
         self.assertEqual(self.got(self.a, P3), {P3})
         self.assertEqual(self.got(self.a, WATCH), {W2})
