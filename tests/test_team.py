@@ -389,7 +389,8 @@ class Vendors(Case):
         self.write(path, lines)
         self.assertEqual(self.ask('claude', 'about', 's1'),
                          {'model': 'm-1', 'effort': 'high', 'context_tokens': 12, 'tokens': 12})
-        self.write(path, lines * 9)      # a long one: a few lines at a time, and nobody waits
+        self.write(path, [      # a long one: a few lines at a time, and nobody waits
+            dict(lines[0], message=dict(lines[0]['message'], id=str(n))) for n in range(9)])
         with mock.patch.multiple(claude, STEP=200, counted={}):
             got = [claude.tokens(path) for _ in range(20)]
         self.assertEqual((got[0], got[-1]), (None, 12 * 9))

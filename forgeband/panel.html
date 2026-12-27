@@ -163,7 +163,7 @@ summary.sim:hover { background: var(--hover); }
 #alerts { position: sticky; z-index: 3; top: 14px; }
 #alerts .box { margin: 22px 0 0; padding: 14px 18px; }
 #alerts p { margin: 0 0 10px; overflow-wrap: anywhere; }
-#asks { border-color: var(--bad); } #asks .ask + .ask { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; } #asks button { margin-right: 8px; }
+#asks { border-color: var(--bad); } #asks .ask + .ask { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; } #asks button { margin-right: 8px; } #asks > p { margin: 12px 0 0; }
 /* where the user writes: one rounded card, as in the chats people know */
 .box { background: var(--page); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--lift); padding: 10px 10px 8px; }
 .box:focus-within { border-color: var(--faint); }
@@ -256,7 +256,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <main>
   <div class="lost" id="lost" hidden></div>
   <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="theme"></button></header>
-  <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><span class="small" id="granted" role="status"></span></div><div class="box" id="taken" role="alert" hidden></div></div>
+  <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><p class="small">点「可以」：开着的那台它就能用，没有的机型它会新建一台。<span id="granted" role="status"></span></p></div><div class="box" id="taken" role="alert" hidden></div></div>
   <div id="accounts" role="group" aria-label="额度"></div>
   <div class="top"><h1 id="answer">正在读取…</h1><span id="when"></span><button type="button" class="bare" id="retitle" hidden>项目改名</button></div>
   <ul class="needs" id="needs" hidden></ul>
@@ -840,7 +840,7 @@ function board(all) {
 // what an AI may not simply take: on every page, until the user says yes or no
 const asks = d => d.asks || [];
 const wish = u => h("div", "ask", h("p", "", mark("bad"), ` ${u.by}申请用「${u.what}」`), h("p", "small", `为什么：${u.why}`),
-  h("p", "small", "点「可以」：开着的那台它就能用，没有的机型它会新建一台。"), ["yes", "no"].map(state =>
+  ["yes", "no"].map(state =>
     button({ yes: "可以", no: "不行" }[state], () => { $("granted").textContent = ""; act("ask", { ask: u.id, state }, "", $("granted")); }, "", "ask" + u.id + state)));
 // ---- the simulators, asked for on their own: their service may hang, and nothing else should wait
 const gb = n => (n / 2 ** 30).toFixed(1) + " GB";

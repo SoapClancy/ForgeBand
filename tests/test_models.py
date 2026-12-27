@@ -161,7 +161,7 @@ class Shown(unittest.TestCase):
             refresh({ ...data([q]), asks: [wish] });
             for (const where of ["#sims", "#/q", "#board"]) {
               go(where); same(id("asks").hidden, false);
-              says("wishes", "甲（一）申请用「iPhone SE」", "为什么：字会挤", "会新建一台");
+              says("wishes", "甲（一）申请用「iPhone SE」", "为什么：字会挤");
             }
             same(document.title, "(1) ForgeBand");
             says("few", "1");
