@@ -1,4 +1,6 @@
 """Tasks, versions, reviews, items."""
+import os
+import re
 import subprocess
 import sys
 import unittest
@@ -23,6 +25,28 @@ class Work(Case):
                         " JOIN candidates c ON c.id = m.candidate JOIN agents a ON"
                         " a.id = l.recipient WHERE m.job = 'review' AND c.version = ? AND"
                         " l.state != 'dropped' AND a.name LIKE ?", version, who or '%')[0]
+
+    def test_a_worktree_of_its_own_as_the_rules_say(self):
+        """The commands are taken from the rules. The folder everyone shares is not touched."""
+        rule = [x for x in self.a.run('rules').split('\n') if 'git worktree add' in x][0]
+        i, said = self.task(), re.findall('`([^`]+)`', rule)
+        for text in said[:2]:
+            text = text.replace('编号', str(i)).replace('分支', 'feature/mine').split(' ')
+            self.git(*text[1:]) if text[0] == 'git' else self.a.run(*text[1:])
+        mine = os.path.join(self.project, '.forgeband', 'tmp', str(i), 'work')
+        self.assertIn('工作目录：' + mine, self.a.run('task', 'show', i))
+        with open(os.path.join(mine, 'new'), 'w') as f:
+            f.write('x')
+        self.git('add', 'new', cwd=mine)
+        self.git('commit', '-qm', 'mine', cwd=mine)
+        self.assertEqual(self.git('status', '--short'), '')
+        self.assertFalse(os.path.exists(os.path.join(self.project, 'new')))
+        done = self.git('rev-parse', 'feature/mine').strip()
+        self.a.run('deliver', i, '--commit', done)
+        self.b.run('review', i, '--commit', done, '--ok')
+        self.a.run('task', 'close', i, '好了')
+        self.assertFalse(os.path.exists(mine))
+        self.assertEqual(self.git('rev-parse', 'feature/mine').strip(), done)
 
     def test_the_one_with_less_in_hand_reviews(self):
         """Nothing else tells the two apart: it used to be always whoever came first."""
