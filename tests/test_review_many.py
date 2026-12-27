@@ -27,6 +27,27 @@ class Clicks(test_many.Many):
         self.do('continue', project=old)      # whoever asks for it gets it
         self.assertEqual(self.paused()['old'], False)
 
+    def test_a_whole_project_is_stopped_and_goes_on_as_all_are(self):
+        """Who comes later is stopped too, and who was stopped alone before stays so."""
+        b = self.another('b')
+        self.do('stop', project=b, agents=[1])
+        self.chat('claude-2').run('join', cwd=b)
+        self.do('stop', project=b)
+        self.chat('claude-3').run('join', cwd=b)
+        paused = lambda: [a['paused'] for a in self.projects()['b']['agents']]
+        self.assertEqual(paused(), [True] * 3)
+        self.assertEqual([self.projects()[n]['apart'] for n in ('project', 'b')], [False, True])
+        self.do('continue', project=b, agents=[3])
+        self.do('stop')
+        self.assertEqual(paused(), [True] * 3)
+        self.do('continue')      # not this one: it was stopped by itself
+        self.assertEqual([self.paused(), paused()], [{'project': False, 'b': True}, [True] * 3])
+        self.do('continue', project=b)
+        self.assertEqual(paused(), [True, False, False])
+        self.do('stop')
+        self.do('continue')      # and that is over
+        self.assertEqual(paused(), [True, False, False])
+
     def test_after_a_restart_every_project_keeps_its_place(self):
         """Nobody has a letter, all had work in hand: one line for them, as for letters."""
         b, names = self.another('b'), []

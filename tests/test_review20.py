@@ -259,11 +259,11 @@ class Why(test_review_clean.Folder):
 
 class Page(test_page.Script):
     def test_only_the_line_of_each_project_when_there_are_many(self):
-        """What needs the user is said above. Five that unfold themselves leave room for one."""
+        """Five that unfold themselves leave room for one. The others are a tab each."""
         self.js("""
             const five = ["a", "b", "c", "d", "e"].map(n => proj(n, [A], { needs: ["点一下 claude-a"] }));
-            refresh(data(five)); same(id("projects").kids.map(k => k.open), [false, false, false, false, false]);
-            refresh(data(five.slice(0, 2))); same(id("projects").kids.map(k => k.open), [true, true]);""")
+            for (const n of [5, 2]) { refresh(data(five.slice(0, n)));
+                same([id("tabs").kids.length, document.querySelectorAll("table").length, id("needs").kids.length], [n, 1, 1]); }""")
 
 
 if __name__ == '__main__':

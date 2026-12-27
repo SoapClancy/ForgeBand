@@ -281,8 +281,9 @@ class Naming(Panel):
         self.assertIn('重名了', say(''))      # its own folder's name went to the other one meanwhile
         self.assertEqual(say('', there), '')
         self.assertIn('重名了', say(two))
-        for name in ('x' * 25, 'a\u202eb', 'a\x00b'):
-            self.assertIn('最多 24', say(name), repr(name))
+        self.assertIn('最多 24', say('x' * 25))
+        for name in ('a\u202eb', 'a\x00b'):
+            self.assertIn('看不见的字', say(name), repr(name))
         self.assertEqual(shown(), {self.project: '分账 App', there: two})
         self.assertEqual(self.do('send', '来', project=self.project)['done'], ['分账 App'])
         self.assertEqual(say(''), '')

@@ -169,13 +169,13 @@ const read1 = e => typeof e === "string" ? e : e.textContent;
 const w = (more, n) => Object.assign({ account: "claude", minutes: 300, used: 34, resets: NOW + 900, at: NOW, old: "（13:48 的数）" }, more);
 const show = (more, steps) => { refresh(data([proj("p", [agent(1, "claude-a", more)], { steps: steps || [] })])); };
 show({ quota: [w()] });
-same(read1(id("accounts")).includes("34%（13:48 的数）"), true);
+same(["34%", "（13:48 的数）"].map(x => read1(id("accounts")).includes(x)), [true, true]);
 show({ quota: [w({ old: "" })] });
 same(read1(id("accounts")).includes("34%"), true); same(read1(id("accounts")).includes("的数"), false);
 show({ quota: [w({ resets: null })] });
-same(read1(id("accounts")).includes("34%（13:48 的数），恢复时间未知"), true);
+same(["34%", "（13:48 的数）", "恢复时间未知"].map(x => read1(id("accounts")).includes(x)), [true, true, true]);
 show({}, [{ at: NOW, who: "claude-a", id: 1, title: "画图", what: "做完了", main: "这个版本还没进 main" }]);
-same(read1(id("projects")).includes("claude-a，这个版本还没进 main"), true);
+same(read1(id("project")).includes("claude-a，这个版本还没进 main"), true);
 for (const [reach, proven, words] of [[true, true, "写给它会叫醒它"], [true, false, "还没试过"], [false, false, "没在收信"]]) {
   if (!id("side").hidden) T.hide(); show({ reach, proven }); open("/p", 1);
   same(read1(id("talk")).includes(words), true);

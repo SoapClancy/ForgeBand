@@ -18,6 +18,7 @@ from .base import Stop, ago, now, one, rows, tx
 
 PORT = 4717
 NAMES = 'forgeband.localhost', '127.0.0.1', 'localhost'      # all of them are this computer
+APART = 'apart'      # this project was stopped by itself: all going on does not mean it
 KEY, RUN = secrets.token_urlsafe(24), secrets.token_hex(8)      # a page of an older RUN reloads
 
 
@@ -157,7 +158,7 @@ def snapshot(db, root):
     kept = {name: [i['title'] for i in rows(db, 'SELECT title FROM items WHERE %s DESC LIMIT 60'
                                             % which)] for name, which in KEPT.items()}
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
-            'together': bool(base.get(db, 'paused')),
+            'together': bool(base.get(db, 'paused')), 'apart': base.get(db, 'paused') == APART,
             'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
             'tasks': [job(db, t, moods) for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
@@ -295,8 +296,8 @@ def rename(db, agent, name):
 def retitle(db, root, roots, name):
     """Only on this page: the folder keeps its name, for agents too. Empty goes back to that."""
     name, own = ' '.join(unicodedata.normalize('NFKC', name).split()), names(roots)
-    if len(name) > 24 or not name.isprintable():
-        raise Stop('项目名最多 24 个字')
+    if len(name) > 24 or not name.replace('\u200d', '').isprintable():      # it joins emoji
+        raise Stop('项目名%s' % ('最多 24 个字' if len(name) > 24 else '里有看不见的字，去掉再试'))
     for r in set(roots) - {root}:
         other = own[r]
         with contextlib.suppress(Stop, OSError, sqlite3.Error), contextlib.closing(
@@ -321,17 +322,21 @@ def act(do, to, body):
                 with tx(db):
                     ids = [a['id'] for a in people.team(db)
                            if to.get('agents') is None or a['id'] in to['agents']]
-                    some = ids if to else None
-                    if do == 'name' and 'agents' not in to:
+                    every = 'agents' not in to      # in this project, whoever that is by then
+                    apart = every and to != {} or base.get(db, 'paused') == APART
+                    some = None if every else ids
+                    if do == 'name' and every:
                         retitle(db, root, roots, body)
-                    elif not ids and (do != 'continue' or to):
+                    elif not ids and (do != 'continue' or not every):
                         continue
                     elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'stop':
                         mail.pause(db, some)
-                    elif do == 'continue':
-                        mail.resume(db, some, alone=bool(to))      # not what was given up long ago
+                        if every and apart:
+                            base.put(db, 'paused', APART)
+                    elif do == 'continue' and (to or not apart):
+                        mail.resume(db, some, alone=not every)      # not what was given up long ago
                     elif do == 'name':
                         rename(db, one(db, 'SELECT * FROM agents WHERE id = ?', ids[0]), body)
                 if do == 'back':

@@ -250,7 +250,7 @@ def one(seen, group, claims, vendors):
         names = [' - '.join([' ＋ '.join(s[0] for s in short)] + short[0][1:])]
     each = [seen['load'][0].get(u, (0, 0)) for u in live]
     apps = sorted({a for u in group if u in there for a in there[u][2].values() if a})
-    return {'name': ' ＋ '.join(names), 'mood': mood, 'state': state, 'on': bool(live),
+    return {'name': ' ＋ '.join(names), 'mood': mood, 'state': state, 'on': len(live),
             'words': words + ['没登记'] * bool(live and not mine),
             'cpu': sum(x[0] for x in each), 'bytes': sum(x[1] for x in each),
             'crash': sorted(map(seen.get('called', os.path.basename), roots)) * (len(roots) > 1),
@@ -268,7 +268,7 @@ def judge(seen, uses, vendors):
         near = [g for g in groups if any(u in p and p & set(g) for p in pairs)]
         near[0].append(u) if near else groups.append([u])
     out = [one(seen, g, claims, vendors) for g in groups]
-    quiet, (each, whole) = sum(d['mood'] == 'wait' for d in out), seen['load']
+    quiet, (each, whole) = sum(d['on'] for d in out if d['mood'] == 'wait'), seen['load']
     needs = ['%s 上撞车了：%s 都在用' % (d['name'], ' 和 '.join(d['crash'])) for d in out if d['crash']]
     return {'devices': out, 'ok': bool(sims and seen['running']), 'needs': needs + [
         '%d 台模拟器两小时没动静，是不是忘了关' % quiet] * bool(quiet), 'off': sorted(

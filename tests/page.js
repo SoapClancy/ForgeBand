@@ -60,7 +60,11 @@ globalThis.world = null;       // what /data answers
 globalThis.answer = () => ({ done: ["p"], bad: [] });      // what /do answers
 globalThis.run = "{{RUN}}";      // which dashboard answers; the page is of this one
 globalThis.reloads = 0;
-globalThis.location = { reload() { globalThis.reloads++; } };
+globalThis.location = { hash: "", reload() { globalThis.reloads++; } };
+globalThis.history = { replaceState(a, b, to) { location.hash = to; } };
+globalThis.turned = [];
+globalThis.addEventListener = (t, f) => { if (t === "hashchange") turned.push(f); };
+globalThis.scrollTo = () => {};
 globalThis.fetch = async (url, o) => Object.assign(await answers(url, o), { headers: { get: () => globalThis.run } });
 const answers = async (url, o) => {
   if (url === "/data") return { ok: true, json: async () => JSON.parse(JSON.stringify(globalThis.world)) };
@@ -76,4 +80,5 @@ const id = x => document.getElementById(x), settle = () => drainMicrotasks();
 const T = {};
 function start(w) { globalThis.world = w; build(PAGE, body); (0, eval)(SCRIPT + "\n;Object.assign(globalThis.T0, { load, look, draw, show, hide, picked, only, toggle, keyOf, targets });"); settle(); return globalThis.T0; }
 globalThis.T0 = T;
+const go = hash => { location.hash = hash; turned.forEach(f => f()); settle(); };      // as a click on a tab does
 const refresh = w => { if (w) globalThis.world = w; T.load(); settle(); };

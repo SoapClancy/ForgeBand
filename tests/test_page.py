@@ -19,6 +19,7 @@ const task = { id: 7, title: "画图", parent: null, mood: "busy", owner: "claud
 const p = more => proj("p", [A, B], { tasks: [task], ...more }), q = proj("q", [C]);
 const pick = (path, i) => { T.toggle([JSON.stringify([path, i])]); settle(); };
 const open = (path, i) => { T.show({ project: path, agent: i }); settle(); };
+const answered = () => document.querySelectorAll(".tab").map(t => [t.textContent, t.title.includes("回你话了")]);
 const press = (box, key, code) => { box.fire("keydown", { key, keyCode: code || 0, shiftKey: false, isComposing: false }); settle(); };
 const click = x => { id(x).click(); settle(); };
 const same = (is, should) => { if (JSON.stringify(is) !== JSON.stringify(should)) throw new Error("是 " + JSON.stringify(is) + "，应该是 " + JSON.stringify(should) + "\\n" + new Error().stack); };
@@ -78,20 +79,21 @@ class Script(unittest.TestCase):
 
     def test_theme_and_title(self):
         self.js("""
-            same(id("theme").textContent, "切换浅色");
-            click("theme"); same(document.documentElement.dataset.theme, "light");
+            same(id("theme").title, "换成浅色");
+            click("theme"); same([id("theme").title, id("theme").textContent], ["换成深色", ""]); same(document.documentElement.dataset.theme, "light");
             same(JSON.parse(localStorage.getItem("theme")), "light");
             click("theme"); same(document.documentElement.dataset.theme, "dark");
-            refresh(data([q])); same(id("answer").textContent, "都忙完了，随时叫我们");
+            go("#/q"); same(id("answer").textContent, "都忙完了，随时叫我们");
             refresh(data([proj("q", [{...C, mood:"busy"}])]));
             same(id("answer").textContent, "大家在忙，你先歇会儿");""")
 
     def test_nobody_is_chosen_at_first(self):
         """Or a letter meant for one project would reach them all."""
         self.js("""
-            same([id("send").disabled, id("stop").textContent], [true, "全部停下"]);
+            same([id("send").disabled, id("stop").textContent, id("stopall").hidden], [true, "停下这个项目", false]);
             id("body").value = "别动数据库"; press(id("body"), "Enter"); same(posts, []);
-            pick("/q", 1); press(id("body"), "Enter");
+            pick("/q", 1); press(id("body"), "Enter"); same(posts, []);      // nor one of a project that is not on the page
+            go("#/q"); id("body").value = "别动数据库"; press(id("body"), "Enter");
             same(posts.map(x => x.to), [[{ project: "/q", agents: [1] }]]);""")
 
     def test_who_left_is_not_replaced_by_anybody_else(self):
@@ -116,19 +118,79 @@ class Script(unittest.TestCase):
 
     def test_a_new_name_for_a_project_or_a_chat(self):
         self.js("""
-            const heading = () => id("projects").querySelectorAll(".title")[0], call = () => heading().querySelector(".bare");
-            const folded = heading().parent.open;
-            call().click(); same([id("naming").open, id("called").value, heading().parent.open], [true, "p", folded]);
+            click("retitle"); same([id("naming").open, id("called").value], [true, "p"]);
             id("called").value = "分账"; refresh(); same(id("called").value, "分账");
             open("/p", 1); press(id("called"), "Escape"); same(id("side").hidden, false);      // it only closes the question
             answer = () => ({ done: [], bad: ["重名了"] });
-            id("called").fire("submit"); settle();
+            go("#/q"); id("called").fire("submit"); settle();
             same([id("naming").open, id("refused").textContent], [true, "重名了"]);
             answer = () => ({ done: ["p"], bad: [] });
             id("called").fire("submit"); settle(); same(id("naming").open, false);
-            same(posts.map(x => [x.do, x.to, x.body])[1], ["name", { project: "/p" }, "分账"]);
-            click("rename"); T.show({ project: "/p", agent: 2 }); id("called").value = "甲"; id("called").fire("submit"); settle();
-            same(posts[2].to, { project: "/p", agents: [1] });      // whom it was asked for""")
+            same(posts.map(x => [x.do, x.to, x.body])[1], ["name", { project: "/p" }, "分账"]);      // which it was asked for
+            go("#/p"); open("/p", 1); click("rename"); T.show({ project: "/p", agent: 2 }); id("called").value = "甲"; id("called").fire("submit"); settle();
+            same(posts[2].to, { project: "/p", agents: [1] });""")
+
+    def test_what_was_written_and_chosen_stays_with_its_project(self):
+        self.js("""
+            pick("/p", 1); id("body").value = "给 p 的"; open("/p", 2);
+            go("#/q");
+            same([id("side").hidden, id("body").value, id("send").disabled, id("stop").textContent], [true, "", true, "停下这个项目"]);
+            id("body").value = "给 q 的"; go("#sims"); same([id("write").hidden, id("project").hidden, id("accounts").hidden, id("sims").hidden], [true, true, true, false]);
+            go("#/p"); same([id("body").value, id("stop").textContent, id("sims").hidden], ["给 p 的", "让选中的停下", true]);
+            press(id("body"), "Enter"); same(posts.map(x => [x.to, x.body]), [[[{ project: "/p", agents: [1] }], "给 p 的"]]);
+            go("#/q"); same(id("body").value, "给 q 的"); go("#/p"); same(id("body").value, "");""")
+
+    def test_a_letter_that_is_under_way_when_the_page_is_turned(self):
+        self.js("""
+            pick("/p", 1); id("body").value = "只发一次"; id("body").fire("keydown", { key: "Enter" });
+            location.hash = "#/q"; T.draw(world, true); settle();
+            go("#/p"); same([posts.length, id("body").value], [1, ""]);""")
+
+    def test_the_address_says_which_page(self):
+        self.js("""
+            const on = () => document.querySelectorAll(".tab").filter(t => t.getAttribute("aria-current")).map(t => t.textContent);
+            same([location.hash, on()], ["#/p", ["p"]]);
+            go("#/q"); refresh(data([proj("a", [A]), p(), q])); same(on(), ["q"]);      // a new one before it moves nothing
+            location.hash = ""; T.draw(world, true); same([location.hash, on()], ["#/q", ["q"]]);      // the last one seen
+            const far = { ...proj("我的 项目#1%", [A]) };
+            refresh(data([far, q])); same(on(), ["q"]);
+            go(document.querySelectorAll(".tab")[0].getAttribute("href")); same([location.hash, on()], ["#/%E6%88%91%E7%9A%84%20%E9%A1%B9%E7%9B%AE#1%25", ["我的 项目#1%"]]);
+            refresh(data([q])); same(on(), ["q"]); refresh(data([q, far])); same(on(), ["我的 项目#1%"]);      // it could not be read for a moment
+            refresh(data([])); same([on(), id("write").hidden, id("answer").textContent.slice(0, 5)], [[], true, "还没有项目"]);
+            go("#sims"); same([on(), id("answer").textContent], [["模拟器"], "正在看模拟器…"]);""")
+
+    def test_what_needs_the_user_elsewhere_shows_on_its_tab(self):
+        self.js("""
+            refresh(data([p(), proj("q", [C], { needs: ["点一下 claude-c", "合并"] })]));
+            same([id("answer").textContent, id("needs").hidden, document.title], ["还有任务没完成", true, "(2) ForgeBand"]);
+            const t = document.querySelectorAll(".tab")[1]; same([t.textContent, t.title.startsWith("2 件事要你管")], ["q2", true]);
+            go("#/q"); same([id("answer").textContent, id("needs").textContent], ["有 2 件事要你管", "点一下 claude-c合并"]);
+            refresh({ ...data([p(), q]), wrong: "项目名单读不出来" });
+            for (const at of ["#/p", "#sims"]) { go(at); same(id("needs").textContent, "项目名单读不出来"); }""")
+
+    def test_stopping_one_project_or_all(self):
+        self.js("""
+            const off = (name, more) => proj(name, [agent(1, "x", { paused: true, mood: "off" })], { paused: true, together: true, ...more });
+            const there = () => ["stop", "continue", "stopall", "goall"].filter(x => !id(x).hidden);
+            same(there(), ["stop", "stopall"]); click("stop"); click("stopall");
+            same(posts.map(x => [x.do, x.to]), [["stop", { project: "/p" }], ["stop", {}]]);
+            refresh(data([off("p"), off("q")])); same([there(), id("answer").textContent], [["continue", "goall"], "都停下了，你点继续才会接着做"]);
+            click("continue"); click("goall");
+            same(posts.slice(2).map(x => [x.do, x.to]), [["continue", { project: "/p" }], ["continue", {}]]);
+            refresh(data([p(), off("q", { apart: true })])); same(there(), ["stop"]);      // that one goes on when asked itself
+            pick("/p", 1); refresh(data([p(), q])); same([there(), id("stop").textContent], [["stop"], "让选中的停下"]);
+            pick("/p", 1); refresh(data([p()])); same([there(), id("stop").textContent], [["stop"], "全部停下"]);""")
+
+    def test_the_list_of_limits_keeps_its_shape(self):
+        self.js("""
+            const w = (minutes, used, more) => ({ account: "claude", minutes, used, resets: NOW + 9000, at: NOW, ...more });
+            const rows = quota => { refresh(data([proj("p", [agent(1, "a", { quota })])])); return id("accounts").querySelectorAll(".gauge").map(r => r.kids.length + r.kids[0].textContent + r.kids[2].textContent); };
+            same(rows([w(10080, 28), w(300, 65)]), ["45 小时65%", "4每周28%"]);      // the short one first, however they come
+            same(rows([w(300, 100), w(10080, 28)]), ["45 小时100%", "4每周28%"]);
+            same(rows([w(300, 65, { resets: NOW - 5 }), w(10080, 28, { resets: null })]), ["45 小时—", "4每周28%"]);
+            const says = (d, words) => { refresh(data([proj("p", [agent(1, "a", { quota: [w(300, 28, { resets: d / 1000 })] })])], d / 1000 - 60)); same([words, id("accounts").textContent.includes(words)], [words, true]); };
+            says(new Date(2027, 1, 6, 9, 5).getTime(), "2月6日 周六 09:05 恢复");
+            const d = new Date(); d.setHours(23, 9, 0, 0); says(d.getTime(), "今天 23:09 恢复"); d.setDate(d.getDate() + 1); says(d.getTime(), "明天 23:09 恢复");""")
 
     def test_a_reply_that_did_not_get_out_stays(self):
         self.js("""
@@ -144,33 +206,32 @@ class Script(unittest.TestCase):
 
     def test_nobody_chosen_any_more_is_not_everybody(self):
         self.js("""
-            pick("/q", 1); same(id("stop").textContent, "让选中的停下");
-            refresh(data([p(), proj("q", [])]));
+            pick("/p", 1); same(id("stop").textContent, "让选中的停下");
+            refresh(data([proj("p", [B]), q]));
             same(id("said").textContent, "选的人里有 1 个已经不在了。");
             click("stop"); same(posts, []);
-            same(id("said").textContent, "选的人已经不在了。真要对全部，再点一次。");
-            click("stop"); same(posts.map(x => x.to), [{}]);""")
+            same(id("said").textContent, "选的人已经不在了。真要对整个项目，再点一次。");
+            click("stop"); same(posts.map(x => x.to), [{ project: "/p" }]);""")
 
     def test_chosen_anew_it_asks_nothing(self):
         self.js("""
-            pick("/q", 1); refresh(data([p(), proj("q", [])]));
+            pick("/p", 1); refresh(data([proj("p", [B]), q]));
             pick("/p", 2); click("stop"); same(posts.map(x => x.to), [[{ project: "/p", agents: [2] }]]);""")
 
     def test_a_project_that_is_busy_for_a_moment_keeps_who_was_chosen(self):
         self.js("""
-            pick("/q", 1);
-            refresh(data([p(), { path: "/q", name: "q", agents: [], needs: ["打不开"], broken: "x" }]));
-            click("stop"); same(posts.map(x => x.to), [[{ project: "/q", agents: [1] }]]);
-            refresh(data([p(), q])); same(id("stop").textContent, "让选中的停下");""")
+            go("#/q"); pick("/q", 1); id("body").value = "写了一半";
+            refresh(data([p(), { path: "/q", name: "q", agents: [], needs: ["打不开"], broken: "它说的原因" }]));
+            same([id("write").hidden, id("retitle").hidden, id("project").textContent], [true, true, "它说的原因"]);
+            refresh(data([p(), q])); same([id("stop").textContent, id("body").value], ["让选中的停下", "写了一半"]);""")
 
-    def test_what_did_not_get_everywhere_stays_in_the_box(self):
+    def test_what_did_not_arrive_stays_in_the_box(self):
         self.js("""
-            pick("/p", 1); pick("/q", 1); id("body").value = "别动数据库";
-            answer = () => ({ done: ["p"], bad: ["q（选的人都不在了）"], left: [{ project: "/q", agents: [1] }] });
-            world = data([p(), proj("q", [])]);
+            pick("/p", 1); id("body").value = "别动数据库";
+            answer = () => ({ done: [], bad: ["p（正被别的程序占着，过一会儿再点一次）"] });
             press(id("body"), "Enter");
-            same(id("said").textContent, "发出去了。没成功的：q（选的人都不在了）");
-            same(id("body").value, "别动数据库");""")
+            same(id("said").textContent, "没成功的：p（正被别的程序占着，过一会儿再点一次）");
+            same([id("body").value, id("stop").textContent], ["别动数据库", "让选中的停下"]);""")
 
     def test_while_something_is_selected_the_page_says_how_old_it_is(self):
         self.js("""
@@ -195,19 +256,22 @@ class Script(unittest.TestCase):
             refresh(data([p({ kept: { Requirements: [], TODO: ["待"], Done: [] } })]));      // no empty column
             same(document.querySelectorAll(".lists")[0].kids.length, 1);""")
 
-    def test_an_answer_shows_on_a_folded_project(self):
+    def test_an_answer_shows_on_the_tab(self):
         self.js("""
             refresh(data([p(), proj("q", [agent(1, "claude-c", { said: 9 })]), proj("r", [B])]));
-            same(id("projects").kids.map(b => [b.open, b.kids[0].textContent.includes("回你话了")]), [[false, false], [false, true], [false, false]]);
-            open("/q", 1); same(id("projects").kids[1].kids[0].textContent.includes("回你话了"), true);      // until it was read""")
+            same(answered(), [["p", false], ["q", true], ["r", false], ["模拟器", false]]);
+            go("#/q"); same(answered()[1], ["q", true]);
+            open("/q", 1); same(answered()[1], ["q", true]);      // until it was read
+            T.hide(); same(answered()[1], ["q", false]);""")
 
     def test_the_limit_of_one_model_belongs_to_one_chat_in_one_project(self):
         self.js("""
             const w = used => ({ account: "小王", minutes: 10080, used, resets: NOW + 9000, at: NOW });
+            const names = () => id("accounts").kids.map(k => k.kids[0].kids[0].textContent);
             refresh(data([proj("p", [agent(1, "小王", { quota: [w(99)] })]), proj("q", [agent(4, "小王", { quota: [w(98)] })])]));
-            const back = [...id("accounts").all()].filter(n => n.tag === "button");
-            same(id("accounts").kids.map(k => k.kids[0].textContent), ["claude", "小王（p）", "小王（q）"]);
-            back[1].click(); settle(); same(posts.map(x => [x.do, x.to]), [["back", { account: "小王", project: "/q" }]]);""")
+            same(names(), ["claude", "小王"]); same(id("accounts").textContent.includes("99%"), true);
+            go("#/q"); same(id("accounts").textContent.includes("99%"), false);
+            id("accounts").querySelectorAll("button")[0].click(); settle(); same(posts.map(x => [x.do, x.to]), [["back", { account: "小王", project: "/q" }]]);""")
 
 
 class Clicks(Panel):
@@ -253,7 +317,7 @@ SIMS = """
 const sim_ = (name, more) => ({ name, mood: "busy", state: "在用", words: ["甲（一）登记着：量内存"], on: true, cpu: 6.6, bytes: 3.5 * 2 ** 30, crash: [], facts: [["编号", [name]], ["系统", ["iOS 27.3"]], ["开着的应用", []]], ...more });
 const seen = (devices, more) => ({ ok: true, good: NOW, at: NOW, devices, needs: [], off: [], taken: [], all: { cpu: 91, memory: 44, bytes: 64 * 2 ** 30, busy: true, sims: [22.6, 14 * 2 ** 30] }, ...more });
 const looked = s => { globalThis.sims = s; T.look(); settle(); };
-start(data([q]));
+start(data([q])); go("#sims");
 const says = (where, ...parts) => parts.forEach(x => { if (!id(where).textContent.includes(x)) throw new Error("没有「" + x + "」：" + id(where).textContent); });
 """
 
@@ -265,21 +329,32 @@ class Sims(unittest.TestCase):
     def test_each_and_all_together(self):
         self.js(SIMS + """
             looked(seen([sim_("手机"), sim_("手表", { on: false, mood: "open", state: "登记着，还没开" })], { off: ["旧的一", "旧的二"] }));
-            says("sims", "91%", "共 64 GB", "很忙", "其中模拟器合计：CPU 23%，内存 14.0 GB", "手机", "在用；甲（一）登记着：量内存",
-                "CPU 7%，内存 3.5 GB", "登记着，还没开", "另有 2 台关着", "旧的一、旧的二", "iOS 27.3");
-            says("few", "模拟器 1 台开着，CPU 23%");
-            same([id("few").hidden, id("taken").hidden, id("needs").hidden], [false, true, true]);
+            says("sims", "91%", "共 64 GB，其中模拟器 14.0 GB", "很忙", "其中模拟器 23%", "手机", "在用", "甲（一）登记着：量内存",
+                "7%", "3.5 GB", "登记着，还没开", "关着的 2 台", "旧的一", "旧的二", "iOS 27.3");
+            same([id("few").textContent, id("answer").textContent], ["模拟器 1", "1 台模拟器开着"]);
+            same([id("taken").hidden, id("needs").hidden], [true, true]);
             looked(seen([]));
-            says("sims", "没有开着的模拟器");
-            same(id("few").hidden, true);""")
+            same([id("few").textContent, id("answer").textContent], ["模拟器 0", "模拟器都关着"]);""")
+
+    def test_those_that_are_off_stand_by_model(self):
+        self.js(SIMS + """
+            looked(seen([], { off: ["iPad Pro (12.9-inch) - ForgeBand 01", "iPhone 17 Pro Max - ForgeBand 01", "iPhone 17 Pro Max - ForgeBand 02", "iPhone 17 Pro Max - Claude", "iPhone Air"] }));
+            same(id("sims").querySelectorAll(".kind").map(r => [r.kids[0].textContent, r.kids[1].textContent, r.kids[2].kids.map(x => x.textContent)]), [
+                ["iPad Pro (12.9-inch)", "1 台", ["01"]], ["iPhone 17 Pro Max", "3 台", ["01", "02", "Claude"]], ["iPhone Air", "1 台", ["没编号"]]]);
+            same(id("sims").querySelectorAll(".role")[1].title, "iPhone 17 Pro Max - ForgeBand 01");""")
+
+    def test_other_things_in_use(self):
+        self.js(SIMS + """
+            refresh({ ...data([q]), uses: [{ name: "真机", agent: "甲", path: "/q", why: "装包", left: "还有 9 分钟" }] });
+            looked(seen([])); says("sims", "别的共用设备", "真机", "甲（q）在装包，还有 9 分钟");""")
 
     def test_what_the_user_has_to_see_to(self):
         self.js(SIMS + """
             looked(seen([sim_("手机", { crash: ["甲", "乙"] })], { needs: ["手机 上撞车了"] }));
-            says("needs", "手机 上撞车了");
+            says("needs", "手机 上撞车了"); same(id("few").textContent, "模拟器 11");      // one is on, one thing to see to
             same([id("answer").textContent, document.title], ["有 1 件事要你管", "(1) ForgeBand"]);
-            looked(seen([sim_("手机")]));
-            same([id("needs").hidden, document.title], [true, "ForgeBand"]);""")
+            go("#/q"); same([id("needs").hidden, document.title], [true, "(1) ForgeBand"]);
+            looked(seen([sim_("手机")])); same(document.title, "ForgeBand");""")
 
     def test_who_took_what_stays_until_it_is_read(self):
         """It is known by when it was, not by the words: those get a date after midnight."""
@@ -316,7 +391,7 @@ class Sims(unittest.TestCase):
     def test_nobody_answers(self):
         self.js(SIMS + """
             looked(seen([sim_("手机", { mood: "lost", state: "不知道有没有人在用" })], { ok: false, all: null }));
-            says("sims", "现在查不到模拟器的情况，上次查到是", "只有登记过的", "不知道有没有人在用");
+            says("answer", "现在查不到模拟器的情况"); says("sims", "上次查到是", "只有登记过的", "不知道有没有人在用");
             const was = id("sims").textContent;
             looked(null);
             same(id("sims").textContent, was);""")
