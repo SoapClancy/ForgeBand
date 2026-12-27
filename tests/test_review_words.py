@@ -47,6 +47,13 @@ class Chosen(test_page.Script):
             card.querySelectorAll("button").find(b => b.textContent === "放进发信框").click(); settle();
             same(location.hash, "#/p"); go("#/q"); same(id("choose").textContent, "选了 1 个");""")
 
+    def test_a_project_that_cannot_be_opened(self):
+        """What the server sends of it has no list of who has left. The words are still there."""
+        self.js("""
+            const bad = { name: "b", path: "/b", agents: [], needs: ["打不开"], broken: "x" };
+            refresh(data([bad, p()])); go("#prompts"); settle(); id("where").value = "/b"; id("where").fire("change"); settle();
+            same(id("texts").querySelectorAll("pre")[0].textContent.includes("-C /b join"), true);""")
+
     def test_it_starts_with_the_project_the_user_came_from(self):
         self.js("""go("#/q"); go("#prompts"); same(id("where").value, "/q");""")
 

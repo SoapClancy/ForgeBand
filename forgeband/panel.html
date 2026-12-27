@@ -902,7 +902,7 @@ async function prompts(d) {
   if (here !== "#prompts") return;
   options($("where"), [...d.projects.map(p => [p.path, p.name]), ["", "还没用过的项目…"]], wanted === null ? stored("tab", "") : wanted);
   const p = d.projects.find(p => p.path === $("where").value), folder = p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1");
-  const some = p ? [...p.gone.map(n => [n, n + "（已交班）"]), ...p.agents.map(a => [a.name, a.name + (a.roles.length ? "（" + a.roles.join("、") + "）" : "")])] : [];
+  const some = p ? [...(p.gone || []).map(n => [n, n + "（已交班）"]), ...p.agents.map(a => [a.name, a.name + (a.roles.length ? "（" + a.roles.join("、") + "）" : "")])] : [];
   $("folder").hidden = !!p; $("whoever").hidden = !some.length;
   options($("who"), some.length ? [["", "选一个"], ...some] : [], $("who").value);      // never somebody else instead
   $("texts").replaceChildren(...words.groups.map(g => h("section", "", h("h3", "", g.name), h("p", "small", g.about), g.texts.map(t => {
