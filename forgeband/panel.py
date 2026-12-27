@@ -13,7 +13,7 @@ import time
 import unicodedata
 import urllib.parse
 
-from . import base, board, device, mail, people, quota, view, work
+from . import base, board, device, mail, people, quota, view, waiting, work
 from .base import Stop, ago, now, one, rows, tx
 
 PORT = 4717
@@ -261,7 +261,7 @@ def data():
 
 nothing = {'ok': False, 'devices': [], 'needs': [], 'off': [], 'all': None}
 called = {}      # what the page last named each project
-looked, looking = dict(nothing, at=0, good=0, taken=[]), threading.Lock()
+looked, looking = dict(nothing, at=0, good=0, taken=[], waits=[]), threading.Lock()
 
 
 def phones():
@@ -270,7 +270,8 @@ def phones():
     with looking:
         if not looked['at'] or time.monotonic() - looked['since'] > 8:
             try:
-                looked.update(device.look(True, lambda p: called.get(p) or os.path.basename(p)))
+                name = lambda p: called.get(p) or os.path.basename(p)
+                looked.update(device.look(True, name), waits=waiting.told(name))
                 looked['good'] = looked['at'] if looked['ok'] else looked['good']
             except (OSError, sqlite3.Error):
                 looked.update(nothing, at=now())

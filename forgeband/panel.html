@@ -966,6 +966,7 @@ function phones(d) {
     a ? h("section", "gauges", h("h3", "", "整台电脑", a.busy ? h("span", "tag", "很忙，活在排队") : null),
       gauge("CPU", a.cpu, 75, 92, `其中模拟器 ${Math.round(a.sims[0])}%`), gauge("内存", a.memory, 75, 90, `共 ${Math.round(a.bytes / 2 ** 30)} GB，其中模拟器 ${gb(a.sims[1])}`)) : null,
     d.devices.length ? h("section", "", h("div", "sim", h("span"), h("h3", "", "开着的和登记着的"), h("span", "cpu", "CPU"), h("span", "bytes", "内存")), d.devices.map(sim)) : null,
+    d.waits.length ? list("在排队的", d.waits) : null,
     d.off.length ? part(`关着的 ${d.off.length} 台`, shelf(d.off)) : null,
     uses.length ? list("别的共用设备", uses.map(u => [u.name, h("span", "small", `${u.agent}（${where(u.path)}）在${u.why}，${u.left}`)])) : null,
     d.taken.length ? list("一天内谁接手了谁的", d.taken.map(said)) : null].filter(Boolean));

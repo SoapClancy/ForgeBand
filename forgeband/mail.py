@@ -348,6 +348,7 @@ def reason_to_stop(db, agent):
 
 def beat(db, root, me):
     """What every listener outside a sandbox does all the time. The dashboard is number 0."""
+    from . import waiting      # it needs this one first
     os.chdir('/')      # the folder it was started in goes when its task is closed
     old = one(db, 'SELECT beat FROM listeners WHERE agent = ? AND pid = ?', me, os.getpid())
     if old and abs(now() - old[0]) > 120:      # the computer slept: nobody is late
@@ -357,6 +358,7 @@ def beat(db, root, me):
     quota.refresh(db)
     device.serve(db)
     device.beat()
+    waiting.beat()
     pump(db, root, me)
 
 

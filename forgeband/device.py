@@ -35,10 +35,17 @@ ASKED = ('CREATE TABLE IF NOT EXISTS asked (id INTEGER PRIMARY KEY, at REAL, who
          ' root TEXT, what TEXT, why TEXT, state TEXT)')
 
 
+class Busy(Stop):
+    """Somebody else has it: `by` are their claims."""
+    def __init__(self, said, by):
+        super().__init__(said)
+        self.by = by
+
+
 def simulators():
     found = sims.listed()
     if not found:
-        raise Stop('问不到模拟器的情况（xcrun simctl list 没有结果）。先别动它们，请用户看看。')
+        raise Busy('问不到模拟器的情况（xcrun simctl list 没有结果）。先别动它们，请用户看看。', [])
     return found
 
 
@@ -186,7 +193,7 @@ def at_work(use, by=float('inf')):
         return True
 
 
-def tell(use, said):
+def tell(use, said, kind='info'):
     """Whoever claimed it hears about it, but not twice before it read that."""
     with suppress(OSError, sqlite3.Error, Stop), closing(base.open_box(use['root'], wait=3)) as db:
         old = people.taken(db, use['agent'])
@@ -194,7 +201,7 @@ def tell(use, said):
             to = old and people.heir(db, old)
             if to and not one(db, 'SELECT 1 FROM mailbox WHERE recipient = ? AND open AND body = ?',
                               to, said):
-                mail.post(db, None, [to], 'info', said)
+                mail.post(db, None, [to], kind, said)
 
 
 def renew(all_, found, running):
@@ -224,7 +231,7 @@ def beat():
                 renew(all_, sims.listed(10), sims.programs())
 
 
-def claim(db, agent, words, why, minutes=None, allowed=False, at=None):
+def claim(db, agent, words, why, minutes=None, allowed=False, at=None, quiet=False):
     """All of them or none. Raises Stop with the reason, or returns what to tell the agent."""
     if minutes is not None and not 0 < minutes <= LONGEST:
         raise Stop('一次最多 %d 分钟，不够到时再领' % LONGEST)
@@ -305,11 +312,12 @@ def claim(db, agent, words, why, minutes=None, allowed=False, at=None):
         if not busy:
             tell(u, '%s 过了时间，已经归 %s用了：别再用它，也别关它，要用重新领（现在占着哪些只看状态行）' % (
                 u['name'], me))
-        elif u['next'] == 'works':
+        elif u['next'] == 'works' and not quiet:
             tell(u, '%s 等着用 %s，它半小时没动静了。用完了就关掉、band device release；还要用就再领一次' % (
                 me, u['name']))
     if busy:
-        raise Stop('没领到，一个都没领：\n' + '\n'.join(busy) + '\n先做别的，别自己当它空着。')
+        raise Busy('没领到，一个都没领：\n%s\n先做别的，别自己当它空着。' % '\n'.join(busy),
+                   [u for u in lost if u['next'] != 'free'])
     rule = base.read(os.path.join(base.local(), 'device-rules')).strip()
     names = '、'.join(n if t == n else n + ' ' + t for t, n in want.items())
     more = [u['name'] for u in phones if u['who'] != who and '真机:' in ' '.join(want)]

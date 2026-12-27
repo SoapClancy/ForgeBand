@@ -5,7 +5,7 @@ import os
 import sqlite3
 import sys
 
-from . import base, board, clean, device, mail, people, quota, view, work
+from . import base, board, clean, device, mail, people, quota, view, waiting, work
 from .base import Stop, now, one, rows, tx
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -261,7 +261,7 @@ def sims():
     d = device.look()
     used = ['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in device.listed()] + [
         '｜'.join([s['name'], s['state']] + s['words']) for s in d['devices']]
-    return '\n'.join((used or ['没人占着什么']) + ['关着的模拟器，谁都能领，报型号就行：' + '、'.join(
+    return '\n'.join((used or ['没人占着什么']) + waiting.told() + ['关着的模拟器，谁都能领，报型号就行：' + '、'.join(
         name for _, name in d['off'])] * bool(d['off']))
 
 
@@ -269,9 +269,9 @@ def c_device(db, c):
     a = c.a
     if a.do in ('list', 'link'):
         return print(sims() if a.do == 'list' else device.link(db, c.me))
-    args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [
-        a.what, a.why] if a.do == 'ask' else [a.things, a.leave_on]
-    print(device.do(db, c.me, a.do, *args))
+    args = {'claim': ['things', 'why', 'minutes', 'user_ok', 'wait'], 'ask': ['what', 'why'],
+            'release': ['things', 'leave_on'], 'later': ['left']}[a.do]
+    print(device.do(db, c.me, a.do, *[getattr(a, x) for x in args]))
 
 
 def c_board(db, c):
@@ -455,7 +455,9 @@ def parser():
     cmd('list', '谁占着什么', under=d)
     cmd('claim', '先领再用，写型号或名字，一对就一起领', ('things', {'nargs': '+'}),
         ('--for', {'dest': 'why', 'required': True, 'metavar': '干什么'}),
-        ('--minutes', {'type': int}), ('--user-ok', flag), under=d)
+        ('--minutes', {'type': int}), ('--user-ok', flag),
+        ('--wait', dict(flag, help='都有人用就排队，领到了写信叫你')), under=d)
+    cmd('later', '有人等你占着的：大约还要几分钟', ('left', {'type': int, 'metavar': '几分钟'}), under=d)
     cmd('ask', '向用户申请：没有的机型或系统，或开着没人登记的', ('what', {}),
         ('--for', {'dest': 'why', 'required': True, 'metavar': '为什么'}), under=d)
     cmd('link', '手机和手表模拟器连不上怎么办', under=d)
