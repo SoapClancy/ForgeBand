@@ -28,7 +28,7 @@ def cards(db, agent, root):
         db, agent['id']) if r in people.role_cards()))
 
 
-def status(db, agent, as_name):
+def status(db, agent, as_name, over=False):
     if agent['left_at'] or agent['successor']:
         return '你是 %s，已经交班，什么都不用做。' % agent['name']
     ok = mail.reachable(db, agent)
@@ -42,8 +42,9 @@ def status(db, agent, as_name):
         for u in device.held(db, agent)) + tail
     todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
-    return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (todo, agent['name'], mail.unread(db, agent[
-        'id'], "('ask', 'user', 'test', 'info')"), '通' if ok else '不通', hint, tail)
+    seen = "('info')" if over and ok else "('ask', 'user', 'test', 'info')"      # others wake it
+    return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (todo, agent['name'], mail.unread(
+        db, agent['id'], seen), '通' if ok else '不通', hint, tail)
 
 
 def text_of(value):
@@ -79,6 +80,7 @@ def c_join(db, c):
         c.a.takeover = people.replaceable(db, c.a.takeover)['name']
     i, c.as_name, first = people.join(db, new=c.a.new, as_name=c.as_name, cwd=os.getcwd())
     c.me = one(db, 'SELECT * FROM agents WHERE id = ?', i)
+    people.says(db, i, 'busy')
     print('你是 %s，%s 家的。' % (c.me['name'], c.me['provider']))
     if c.as_name and first:
         print('工具认不出这个聊天，所以以后每条命令都要带：--as %s\n末尾 4 位数字只有你知道，别写给别人。' % c.as_name)
@@ -167,6 +169,17 @@ def c_inbox(db, c):
         print('你手上的：' + '；'.join('任务 %d %s' % (t['id'], view.short(t['title'])) for t in mine))
     if any(m['kind'] in ('ask', 'user') for m in list(old) + list(new)):
         print('做完：band done 编号；对方等结果的，改用 band send --re 编号 "…" 回它。审查和交付会自动算处理完。')
+
+
+def c_end(db, c):
+    if not mail.finish(db, c.me):
+        print('先别收工，还有没读的信。办完再 band end。')
+        return c_inbox(db, c)
+    left = ['信 %d' % m['id'] for m in rows(db, "SELECT id FROM mailbox WHERE recipient = ? AND open"
+            " AND NOT fresh", c.me['id'])] + ['任务 %d' % t['id'] for t in rows(
+                db, "SELECT id FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id'])]
+    print('收工了，结束这一轮。' + ('没办完的：%s' % '、'.join(left) if left else ''))
+    c.over = True
 
 
 def c_send(db, c):
@@ -395,6 +408,7 @@ def parser():
     cmd('inbox', '收信')
     cmd('send', '发信', ('body', text), ('--to', {}), ('--re', num), ('--task', num),
         ('--info', dict(flag, help='只是知会，不叫醒对方')))
+    cmd('end', '收工：这一轮的最后一条命令。有没读的信就先给你')
     cmd('done', '信处理完了', ('ids', {'type': int, 'nargs': '+'}))
     cmd('wait', '在等一件要很久的事', ('what', {}), ('minutes', num))
     cmd('watch', '在后台听信', ('--tick', {'type': float, 'default': 5, 'help': '测试用'}))
@@ -440,6 +454,7 @@ def parser():
 
 class Call:
     me = as_name = None
+    over = False
     root = ''
 
 
@@ -492,6 +507,8 @@ def main(argv):
             c.me = people.must(db, c.as_name)
         if c.me:
             db.execute('UPDATE agents SET seen = ? WHERE id = ?', (now(), c.me['id']))
+            if verb not in READING and verb != 'watch':      # those may run without the chat
+                people.says(db, c.me['id'], 'busy')
             quota.refresh(db)
             people.changed(db, c.me)
         wrote = globals()['c_' + c.a.cmd](db, c) or []
@@ -507,5 +524,5 @@ def main(argv):
     if db is not None and c.me is not None:
         with contextlib.suppress(sqlite3.Error):
             fresh = one(db, 'SELECT * FROM agents WHERE id = ?', c.me['id'])
-            print(status(db, fresh, c.as_name))
+            print(status(db, fresh, c.as_name, c.over))
     return code

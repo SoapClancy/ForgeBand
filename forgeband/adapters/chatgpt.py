@@ -1,5 +1,4 @@
 """ChatGPT in the Codex app and command line."""
-import calendar
 import contextlib
 import functools
 import glob
@@ -7,7 +6,8 @@ import json
 import os
 import subprocess
 import tempfile
-import time
+
+from .generic import stamp
 
 PROVIDER = 'chatgpt'
 ACCOUNT = 'chatgpt'
@@ -26,8 +26,7 @@ def session(env):
 
 
 def child(env):
-    top = env.get('CODEX_SESSION_ID')
-    return bool(top) and top != env.get('CODEX_THREAD_ID')
+    return env.get('CODEX_SESSION_ID') not in (None, '', env.get('CODEX_THREAD_ID'))
 
 
 def binary():
@@ -64,8 +63,7 @@ def records(pattern):
 
 
 def life(session):
-    found = records('rollout-*%s.jsonl*' % glob.escape(session))
-    return found[0][0] if found else None
+    return next((at for at, _ in records('rollout-*%s.jsonl*' % glob.escape(session))), None)
 
 
 def tail(path, *keys):
@@ -80,31 +78,26 @@ def tail(path, *keys):
                 yield json.loads(line)
 
 
-def stamp(d):      # with the fraction: a turn may die within a second of its last numbers
-    whole, _, part = d['timestamp'].rstrip('Z').partition('.')
-    return calendar.timegm(time.strptime(whole, '%Y-%m-%dT%H:%M:%S')) + float('0.' + part)
-
-
 def turns(path):
-    """(when, died at the limit), newest first, for the beginning and the end of its turns."""
+    """(runs, when, died at the limit), newest first, for the beginning and end of its turns."""
     for d in tail(path, b'"turn_context"', b'"task_complete"'):
         if d['type'] == 'turn_context' or d['payload'].get('type') == 'task_complete':
-            yield stamp(d), (d['payload'].get('error') or {}).get(
+            yield d['type'] == 'turn_context', stamp(d), (d['payload'].get('error') or {}).get(
                 'codex_error_info') == 'usage_limit_exceeded'
 
 
-def turn(session):
+def last(session):
     found = records('rollout-*%s.jsonl' % glob.escape(session))
-    for d in tail(found[0][1], b'"task_started"', b'"task_complete"') if found else ():
-        if d['type'] == 'event_msg' and d['payload']['type'] in ('task_started', 'task_complete'):
-            return d['payload']['type'] == 'task_started', stamp(d)
-    return None
+    return next(turns(found[0][1]), ()) if found else ()
+
+
+def turn(session):
+    return last(session)[:2] or None
 
 
 def cut(session):
     """Did its last turn die, and none has begun since?"""
-    found = records('rollout-*%s.jsonl' % glob.escape(session))
-    return bool(found) and next(turns(found[0][1]), (0, False))[1]
+    return last(session)[2:] == (True,)
 
 
 def quota(session):
@@ -118,7 +111,7 @@ def newest(found):
     for changed, path in found:
         if best and changed < best['at']:
             break
-        deaths.update(at for at, died in turns(path) if died)
+        deaths.update(at for _, at, died in turns(path) if died)
         for d in tail(path, b'"token_count"'):
             limits = d['payload'].get('rate_limits') or {}
             if limits.get('limit_id') != 'codex' or not limits.get('primary'):
@@ -142,13 +135,12 @@ def newest(found):
 
 
 def about(session, brief=False):
-    found = records('rollout-*%s.jsonl' % glob.escape(session))
     out = {}
-    if found:
-        for d in tail(found[0][1], b'"turn_context"'):
+    for _, path in records('rollout-*%s.jsonl' % glob.escape(session))[:1]:
+        for d in tail(path, b'"turn_context"'):
             out.update(model=d['payload'].get('model'), effort=d['payload'].get('effort'))
             break
-        for d in tail(found[0][1], b'"token_count"'):
+        for d in tail(path, b'"token_count"'):
             info = d['payload'].get('info') or {}
             if info.get('model_context_window'):
                 used = info['last_token_usage']['total_tokens']

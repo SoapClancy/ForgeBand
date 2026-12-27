@@ -98,11 +98,22 @@ def inbox(db, me_id):
             db.execute('UPDATE letters SET state = ?, read = ?, handled = ? WHERE message = ? AND'
                        ' recipient = ?', ('handled' if quiet else 'read', now(),
                                           now() if quiet else None, m['id'], me_id))
-            if m['kind'] == 'test' and m['state'] == 'notified':
-                db.execute('UPDATE agents SET wake_ok = ? WHERE id = ?', (now(), me_id))
+        rung = db.execute("DELETE FROM meta WHERE key = 'rung-%d'" % me_id).rowcount
         db.execute('UPDATE agents SET wake_claim = NULL, wake_sent = NULL, wake_count = 0,'
-                   ' wake_error = NULL WHERE id = ?', (me_id,))
+                   ' wake_error = NULL, wake_ok = CASE WHEN ? THEN ? ELSE wake_ok END WHERE id = ?',
+                   (bool(rung and fresh), now(), me_id))
     return unfinished, fresh
+
+
+def finish(db, me):
+    """Its turn ends, unless there is a letter to read. Whoever writes to it at this moment comes
+    either before this, and is seen here, or after it, and sees that it has to be woken."""
+    with tx(db):
+        stopped = paused(db, me) or quota.until(db, me)
+        if not stopped and unread(db, me['id'], "('ask', 'user')"):
+            return False
+        people.says(db, me['id'], 'free')
+        return True
 
 
 def unread(db, me_id, kinds=WAKES):
@@ -184,6 +195,7 @@ def resume(db, ids=None, by=None, alone=True):
     for a in going:
         db.execute('UPDATE agents SET paused = 0 WHERE id = ?', (a['id'],))
         base.put(db, 'awake-%d' % a['id'], str(now()))      # it was not late while it was stopped
+        db.execute("DELETE FROM meta WHERE key = 'turn-%d'" % a['id'])      # that may have ended it
     if ids is None or all(a['paused'] is not None for a in people.team(db)):      # nobody is left
         db.execute("DELETE FROM meta WHERE key = 'paused'")
     if not base.get(db, 'paused'):
@@ -195,7 +207,7 @@ def resume(db, ids=None, by=None, alone=True):
 
 
 def wake_text(root):
-    return '运行 %s inbox ，按里面说的做，做完就结束这一轮。' % command(root)
+    return '运行 {0} inbox ，按里面说的做，最后运行 {0} end 收工。'.format(command(root))
 
 
 def command(root=None, as_name=None):
@@ -213,8 +225,8 @@ def due(db, agent):
             or quota.until(db, agent):
         return False
     if unread(db, agent['id']):
-        if not agent['wake_sent']:
-            return True
+        if not agent['wake_sent']:      # not while it works, if somebody can still do it later
+            return not people.turn(db, agent)[0] or not reachable(db, agent)
         waited = now() - max(agent['wake_sent'], people.awake(db, agent['id']))
         return waited >= AGAIN and people.idle(db, agent) >= people.IDLE
     if agent['wake_sent'] and 0 <= now() - agent['wake_sent'] < AGAIN:
@@ -266,6 +278,8 @@ def _woken(db, agent_id, error, claim=None):
 
 
 def mark_notified(db, agent_id):
+    if people.turn(db, one(db, 'SELECT * FROM agents WHERE id = ?', agent_id))[0] is False:
+        base.put(db, 'rung-%d' % agent_id, str(now()))      # if it reads now, waking it works
     if not db.execute("UPDATE letters SET state = 'notified', notified = ? WHERE recipient = ?"
                       " AND state = 'stored'", (now(), agent_id)).rowcount:
         db.execute("UPDATE letters SET nudges = nudges + 1 WHERE recipient = ? AND"
@@ -408,6 +422,7 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
                 why = reason_to_stop(db, agent)
                 if why:
                     say(why)
+                    sys.stdout.flush()
                     return not (agent['successor'] or agent['left_at'])
                 trouble = 0
             except (sqlite3.Error, Stop) as e:
@@ -418,5 +433,6 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
             sys.stdout.flush()
             time.sleep(tick)
     finally:
-        with contextlib.suppress(sqlite3.Error):
+        with contextlib.suppress(sqlite3.Error, Stop):
             db.execute('DELETE FROM listeners WHERE agent = ? AND pid = ?', (agent_id, os.getpid()))
+            pump(db, root, agent_id)      # nobody may be left to do later what was put off

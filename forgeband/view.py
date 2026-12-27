@@ -31,7 +31,7 @@ def agent_view(db, a):
                       if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
             'reach': mail.reachable(db, a), 'waiting': a['waiting'] if people.expected(a) else None,
             'paused': mail.paused(db, a), 'held': quota.until(db, a),
-            'tight': bool(quota.advice(db, a)), 'quota': quota.known(db, a),
+            'tight': bool(quota.advice(db, a, remind=False)), 'quota': quota.known(db, a),
             'stuck': bool((doing or owes) and quiet >= people.IDLE and not people.expected(a))}
 
 
@@ -46,16 +46,18 @@ def needs_user(db, team):
     deaf = [v for v in busy if v['unread'] and v['agent']['wake_count'] < mail.TRIES
             and not v['reach'] and v['quiet'] >= people.IDLE]
     if deaf:      # after the computer was restarted that is all of them
-        out.append('点一下 %s：有信没读，但%s收不到' % (
+        out.append('点一下 %s：有信没读，没有程序能叫醒%s' % (
             '、'.join(v['agent']['name'] for v in deaf), '它' if len(deaf) == 1 else '它们'))
     tried = [v for v in busy if v['unread'] and v['agent']['wake_count'] >= mail.TRIES]
     for a in (v['agent'] for v in tried):
         out.append('点一下 %s：叫了 %d 次没反应%s' % (
             a['name'], a['wake_count'], '（%s）' % short(a['wake_error']) if a['wake_error'] else ''))
-    idle = [v['agent'] for v in busy if v['stuck'] and v not in deaf + tried]
-    if idle:
-        out.append('看一下 %s：手上有事，%s没动，可能在等你点允许' % (
-            '、'.join(a['name'] for a in idle), ago(now() - max(map(people.moved, idle)))))
+    for over, words in ((True, '停下 %s了，手上的事没做完'), (False, '%s没动静，可能在等你点允许')):
+        idle = [v for v in busy if v['stuck'] and v not in deaf + tried and
+                (v['busy'] is False) == over]
+        if idle:
+            out.append('看一下 %s：' % '、'.join(v['agent']['name'] for v in idle)
+                       + words % ago(now() - max(v['since'] for v in idle)))
     for i in rows(db, "SELECT i.* FROM items i LEFT JOIN tasks t ON t.id = i.task WHERE"
                       " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"
                       " coalesce(t.risk, 'high') = 'high')"):
@@ -85,10 +87,12 @@ def team_line(v):
     if v['held']:
         parts.append('额度用完，预计 %s 回来' % base.clock(v['held']))
     else:
-        parts.append('额度' + ('、'.join('%s已用 %d%%' % (quota.span(r['minutes']), r['used']) for r
-                                       in v['quota'] if (r['resets'] or now()) >= now()) or '未知'))
+        parts.append('额度' + ('、'.join('%s已用 %d%%%s' % (
+            quota.span(r['minutes']), r['used'], quota.old(r)) for r in v['quota']
+            if (r['resets'] or now()) >= now()) or '未知'))
         parts += ['别给它大任务'] if v['tight'] else []
-    parts.append('%s前动过' % ago(v['quiet']))
+    parts.append('在干活' if v['busy'] else ('空闲 %s了' if v['busy'] is False else
+                                         '说不准，%s没动静') % ago(now() - v['since']))
     parts.append('收信' + ('通' if v['reach'] else '不通'))
     return '｜'.join(parts)
 
@@ -177,16 +181,18 @@ def message(db, m):
     if m['kind'] == 'user':
         head += '｜用户在面板上等回话：band send --re %d "…"' % m['id']
     if m['job']:
-        c = one(db, 'SELECT version FROM candidates WHERE id = ?', m['candidate'])
+        c = one(db, 'SELECT * FROM candidates WHERE id = ?', m['candidate'])
         head += '｜' + {'review': '请审任务 %d，版本 %s', 'fix': '任务 %d 要修改（%s）',
-                       'close': '任务 %d 通过了，请收尾（%s）'}[m['job']] % (m['task'], c and c[0])
+                       'close': '任务 %d 通过了，请收尾（%s）'}[m['job']] % (m['task'], c and c['version'])
         head += '｜详情 band task show %d' % m['task']
     elif m['task']:
         head += '｜关于任务 %d' % m['task']
     if m['reply_to']:
         head += '｜回复信 %d' % m['reply_to']
     # what it quotes must not look like a letter of its own, least of all like one from the user
-    return head + ('\n' + re.sub('(?m)^(?=信 *\\d+ *｜)', '> ', m['body']) if m['body'] else '')
+    more = m['job'] == 'review' and c and work.since_review(db, m['recipient'], c)
+    return head + ''.join('\n' + re.sub('(?m)^(?=信 *\\d+ *｜)', '> ', x)
+                          for x in (m['body'], more) if x)
 
 
 def already_done(db, me_id, m):

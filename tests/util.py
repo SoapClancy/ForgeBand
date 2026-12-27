@@ -1,4 +1,5 @@
 """Shared by the tests: a throwaway project, a clock that can be moved, and fake chats."""
+import json
 import os
 import shutil
 import signal
@@ -35,6 +36,9 @@ def wake(session, text):
 def life(session):
     path = os.path.join(FILES, session)
     return float(open(path).read()) if os.path.exists(path) else None
+def turn(session):
+    path = os.path.join(FILES, 'turn-' + session)
+    return tuple(json.load(open(path))) if os.path.exists(path) else None
 def quota(session):
     path = os.path.join(FILES, 'quota')
     return json.load(open(path)) if os.path.exists(path) else None
@@ -144,6 +148,13 @@ class Case(unittest.TestCase):
         """The fake vendor's wake-ups 'refuse' or 'hang', or a turn was 'cut' off at a limit."""
         with open(os.path.join(self.files, what), 'w'):
             pass
+
+    def app(self, chat, runs, t=None):
+        """The vendor writes down that a turn of this chat began, or that it ended, at time t."""
+        path = os.path.join(self.files, 'turn-' + chat.env['ACME_CHAT'])
+        with open(path + '.new', 'w') as f:
+            json.dump([runs, t or self.t], f)
+        os.replace(path + '.new', path)
 
     def active(self, chat, t=None):
         """Pretend the vendor's own record of this chat changed at time t."""

@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from pathlib import Path
 from unittest.mock import patch
 from contextlib import closing
@@ -31,7 +32,7 @@ class ReviewQuota(Case):
         with patch.dict(os.environ, self.env), patch.object(cg, 'HOME', str(home)), \
                 patch.object(cg, 'can_wake', return_value=True), \
                 patch.object(cg, 'wake', return_value=(True, 'ok')) as wake, \
-                patch.object(cg.time, 'monotonic', return_value=10), closing(self.db()) as db:
+                patch.object(time, 'monotonic', return_value=10), closing(self.db()) as db:
             add('00.100')
             quota.refresh(db)
             add('00.900' if mode == 'same' else '01.000', True)

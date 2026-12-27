@@ -1,13 +1,14 @@
 """Claude Code and the Claude desktop app."""
-import calendar
 import glob
 import json
 import os
-import time
+
+from .generic import stamp
 
 PROVIDER = 'claude'
 ACCOUNT = 'claude'
 SKILLS = '~/.claude/skills'
+MANUAL_QUOTA = True
 SIZE = ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
 
 NOTES = """收信：用 Bash 工具的 run_in_background 运行 `band watch`。有信它就结束，应用会接着跑这个聊天。
@@ -55,11 +56,6 @@ def tail(session, size=400000):
             yield json.loads(line)
         except ValueError:
             continue
-
-
-def stamp(d):
-    whole, _, part = d['timestamp'].rstrip('Z').partition('.')
-    return calendar.timegm(time.strptime(whole, '%Y-%m-%dT%H:%M:%S')) + float('0.' + part)
 
 
 def turn(session):

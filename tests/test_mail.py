@@ -19,6 +19,7 @@ class Mail(Case):
         self.x = self.chat('acme-1').join()
         self.a.run('inbox')
         self.x.run('inbox')
+        self.x.run('end')      # it does not work now: nobody has to put anything off
         self.sent = 0
         self.sent = self.pokes()
 
@@ -322,6 +323,7 @@ class Listening(Mail):
 
     def test_first_letter_proves_that_waking_works(self):
         c = self.chat('claude-2', CLAUDE_PID=str(os.getpid())).join()
+        c.run('end')      # in the middle of a turn it would prove nothing
         self.assertIsNone(self.one('SELECT wake_ok FROM agents WHERE name = ?', c.name)[0])
         self.assertIn('1 封新信', ends(c.start('watch', '--tick', '0.05')))
         self.assertIn('试信', c.run('inbox'))
