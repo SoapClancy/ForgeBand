@@ -44,8 +44,9 @@ def fetched(d):
         os.path.ismount(x) or (work.git(x, 'config', 'remote.origin.mirror')[1] != 'true'
             or os.path.isdir(x + '/logs')) and (changed(x) or (0, '') != work.git(x, 'rev-list',
             '-n1', '--all', '--reflog', 'HEAD', '--not', '--tags', '--remotes', '--alternate-refs')
-            or work.git(x, 'log', '-g', '-1', '-E', '--grep-reflog=' + MADE)[1]) for x in {d} | {
-            {'objects', 'refs'} <= set(below) and work.git(
+            or work.git(x, 'log', '-g', '-1', '-E', '--grep-reflog=' + MADE)[1])
+        or os.path.exists(work.git(x, 'rev-parse', '--absolute-git-dir')[1] + '/locked')
+        for x in {d} | {{'objects', 'refs'} <= set(below) and work.git(
                 g, 'rev-parse', '--show-toplevel')[1] or g for g, below, names in os.walk(d)
             if '.git' in below + names or os.path.ismount(g)
             or {'objects', 'refs'} <= set(below) and not g.endswith('/.git')})

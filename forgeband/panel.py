@@ -51,7 +51,7 @@ def mood(db, v, still):
     if v['waiting']:
         return 'wait', '在等：' + view.short(v['waiting'], 40)
     if v['stuck']:
-        return 'bad', '手上有事，但 %s没动过' % ago(still)
+        return 'bad', '手上有事，%s没动' % ago(still)
     if still < (people.IDLE if v['doing'] else 120):
         return 'busy', '在干活'
     if v['doing']:
