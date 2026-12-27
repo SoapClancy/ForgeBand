@@ -216,6 +216,8 @@ class Writing(Panel):
         self.key = self.ask('/')[2].split('"X-Band": "', 1)[1].split('"', 1)[0]
 
     def act(self, do, body='', key=None, **to):
+        if do in ('send', 'stop', 'continue'):
+            to.setdefault('project', self.project)
         status, _, out = self.ask('/do', 'POST', json.dumps(
             {'do': do, 'to': to, 'body': body}).encode(), X_Band=self.key if key is None else key)
         return status, json.loads(out)

@@ -354,9 +354,10 @@ class Shown(Panel):
         for side in ('-wal', '-shm'):
             with contextlib.suppress(OSError):
                 os.remove(os.path.join(self.tmp, 'two', '.forgeband', 'band.db' + side))
-        out = self.act('stop')
-        self.assertEqual(out['done'], ['project', 'three'])
-        self.assertIn('two', out['bad'][0])
+        two, three = (os.path.join(self.tmp, name) for name in ('two', 'three'))
+        out = [self.act('stop', project=p) for p in (two, three)]
+        self.assertEqual([o['done'] for o in out], [[], ['three']])
+        self.assertIn('two', out[0]['bad'][0])
         self.assertIn('叫停', self.x.run('task', 'next', code=2,
                                        cwd=os.path.join(self.tmp, 'three')))
         self.assertIn('要你决定', self.project_data(1)['needs'][0])
@@ -376,7 +377,7 @@ class Shown(Panel):
         self.x.run('task', 'add', '画图')
         self.x.run('task', 'claim', 1)
         self.later(1)
-        self.act('stop')
+        self.act('stop', project=self.project)
         self.later(400)
         self.assertIn('还没停', self.words())      # a long command may still be running
         self.x.run('end')
@@ -389,7 +390,7 @@ class Shown(Panel):
     def test_only_one_goes_on(self):
         self.x.run('task', 'add', '画图')
         self.x.run('task', 'claim', 1)
-        self.act('stop')
+        self.act('stop', project=self.project)
         before = len(self.woken())
         self.act('continue', agents=[2], project=self.project)
         until(lambda: len(self.woken()) == before + 1)
