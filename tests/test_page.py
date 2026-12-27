@@ -22,6 +22,7 @@ const open = (path, i) => { T.show({ project: path, agent: i }); settle(); };
 const answered = () => document.querySelectorAll(".tab").map(t => [t.textContent, t.title.includes("回你话了")]);
 const press = (box, key, code) => { box.fire("keydown", { key, keyCode: code || 0, shiftKey: false, isComposing: false }); settle(); };
 const click = x => { id(x).click(); settle(); };
+const ways = () => id("ways").querySelectorAll("button").map(b => b.dataset.key), way = k => { id("ways").querySelectorAll("button").find(b => b.dataset.key === k).click(); settle(); };
 const same = (is, should) => { if (JSON.stringify(is) !== JSON.stringify(should)) throw new Error("是 " + JSON.stringify(is) + "，应该是 " + JSON.stringify(should) + "\\n" + new Error().stack); };
 document.documentElement = {dataset:{}};
 globalThis.matchMedia = () => ({matches:true, addEventListener(){}});
@@ -90,7 +91,7 @@ class Script(unittest.TestCase):
     def test_nobody_is_chosen_at_first(self):
         """Or a letter meant for one project would reach them all."""
         self.js("""
-            same([id("send").disabled, id("stop").textContent, id("stopall").hidden], [true, "停下这个项目", false]);
+            same([id("send").disabled, id("stop").textContent, id("stop").hidden], [true, "停下", false]);
             id("body").value = "别动数据库"; press(id("body"), "Enter"); same(posts, []);
             pick("/q", 1); press(id("body"), "Enter"); same(posts, []);      // nor one of a project that is not on the page
             go("#/q"); id("body").value = "别动数据库"; press(id("body"), "Enter");
@@ -134,9 +135,9 @@ class Script(unittest.TestCase):
         self.js("""
             pick("/p", 1); id("body").value = "给 p 的"; open("/p", 2);
             go("#/q");
-            same([id("side").hidden, id("body").value, id("send").disabled, id("stop").textContent], [true, "", true, "停下这个项目"]);
+            same([id("side").hidden, id("body").value, id("send").disabled, id("choose").textContent], [true, "", true, "选人"]);
             id("body").value = "给 q 的"; go("#sims"); same([id("write").hidden, id("project").hidden, id("accounts").hidden, id("sims").hidden], [true, true, true, false]);
-            go("#/p"); same([id("body").value, id("stop").textContent, id("sims").hidden], ["给 p 的", "让选中的停下", true]);
+            go("#/p"); same([id("body").value, id("choose").textContent, id("sims").hidden], ["给 p 的", "选了 1 个", true]);
             press(id("body"), "Enter"); same(posts.map(x => [x.to, x.body]), [[[{ project: "/p", agents: [1] }], "给 p 的"]]);
             go("#/q"); same(id("body").value, "给 q 的"); go("#/p"); same(id("body").value, "");""")
 
@@ -171,15 +172,29 @@ class Script(unittest.TestCase):
     def test_stopping_one_project_or_all(self):
         self.js("""
             const off = (name, more) => proj(name, [agent(1, "x", { paused: true, mood: "off" })], { paused: true, together: true, ...more });
-            const there = () => ["stop", "continue", "stopall", "goall"].filter(x => !id(x).hidden);
-            same(there(), ["stop", "stopall"]); click("stop"); click("stopall");
-            same(posts.map(x => [x.do, x.to]), [["stop", { project: "/p" }], ["stop", {}]]);
-            refresh(data([off("p"), off("q")])); same([there(), id("answer").textContent], [["continue", "goall"], "都停下了，你点继续才会接着做"]);
-            click("continue"); click("goall");
-            same(posts.slice(2).map(x => [x.do, x.to]), [["continue", { project: "/p" }], ["continue", {}]]);
+            const there = () => ["stop", "continue"].filter(x => !id(x).hidden), asks = () => [id("asking").open, id("sure").hidden, ways()];
+            same(there(), ["stop"]); click("stop"); same([asks(), posts], [[true, true, ["here", "all"]], []]);
+            way("here"); same([id("question").textContent, asks(), document.activeElement === id("never"), posts], ["停下p？", [true, false, []], true, []]);
+            click("sure"); same([id("asking").open, posts.map(x => [x.do, x.to])], [false, [["stop", { project: "/p" }]]]);
+            click("stop"); way("all"); same(["claude-a", "claude-b", "claude-c"].map(n => id("ways").textContent.includes(n)), [true, true, true]);
+            click("never"); same([id("asking").open, posts.length], [false, 1]);
+            click("stop"); way("all"); click("sure"); same([posts.length, posts[1].do, posts[1].to], [2, "stop", {}]);
+            refresh(data([off("p"), off("q")])); same([there(), id("answer").textContent], [["continue"], "都停下了，你点继续才会接着做"]);
+            click("continue"); same(asks(), [true, true, ["here", "all"]]); way("all");      // going on needs no warning
+            click("continue"); way("here"); same([id("asking").open, posts.slice(2).map(x => [x.do, x.to])], [false, [["continue", {}], ["continue", { project: "/p" }]]]);
             refresh(data([p(), off("q", { apart: true })])); same(there(), ["stop"]);      // that one goes on when asked itself
-            pick("/p", 1); refresh(data([p(), q])); same([there(), id("stop").textContent], [["stop"], "让选中的停下"]);
-            pick("/p", 1); refresh(data([p()])); same([there(), id("stop").textContent], [["stop"], "全部停下"]);""")
+            click("stop"); same([ways(), id("sure").hidden], [[], false]); click("never");      // one way only: the warning at once
+            pick("/p", 1); refresh(data([p(), q])); click("stop"); same(ways(), ["some", "here", "all"]);
+            way("some"); same(id("ways").textContent.includes("claude-b"), false); click("sure"); same(posts[4].to, [{ project: "/p", agents: [1] }]);""")
+
+    def test_nobody_is_stopped_whom_the_warning_did_not_name(self):
+        self.js("""
+            click("stop"); way("all"); refresh(data([p(), q, proj("r", [agent(1, "claude-neu")])]));
+            click("sure"); same([posts, id("asking").open, id("ways").textContent.includes("claude-neu"), id("ways").textContent.includes("名单变了")], [[], true, true, true]);
+            click("sure"); same(posts.map(x => x.to), [{}]);
+            click("stop"); way("here"); refresh(data([proj("p", [A]), q])); click("sure"); same(posts.length, 2);      // fewer is no surprise
+            click("stop"); way("here"); refresh(data([proj("p", [agent(1, "claude-a", { paused: true })], { paused: true, together: true }), q]));
+            click("sure"); same([posts.length, id("asking").open, id("said").textContent], [2, false, "它们已经停了。"]);""")
 
     def test_the_list_of_limits_keeps_its_shape(self):
         self.js("""
@@ -206,24 +221,29 @@ class Script(unittest.TestCase):
 
     def test_nobody_chosen_any_more_is_not_everybody(self):
         self.js("""
-            pick("/p", 1); same(id("stop").textContent, "让选中的停下");
+            pick("/p", 1); click("stop"); same(ways()[0], "some"); click("never");
             refresh(data([proj("p", [B]), q]));
             same(id("said").textContent, "选的人里有 1 个已经不在了。");
-            click("stop"); same(posts, []);
-            same(id("said").textContent, "选的人已经不在了。真要对整个项目，再点一次。");
-            click("stop"); same(posts.map(x => x.to), [{ project: "/p" }]);""")
+            click("stop"); same([posts, ways()], [[], ["here", "all"]]); way("here"); same(posts, []);
+            click("sure"); same(posts.map(x => x.to), [{ project: "/p" }]);""")
+
+    def test_going_on_asks_when_who_was_chosen_is_gone(self):
+        self.js("""
+            const off = i => agent(i, "x" + i, { paused: true, mood: "off" }), held = { paused: true, together: true };
+            refresh(data([proj("p", [off(1), off(2)], held)])); pick("/p", 1); refresh(data([proj("p", [off(2)], held)]));
+            click("continue"); same([posts, ways()], [[], ["here"]]); way("here"); same(posts.map(x => x.to), [{ project: "/p" }]);""")
 
     def test_chosen_anew_it_asks_nothing(self):
         self.js("""
             pick("/p", 1); refresh(data([proj("p", [B]), q]));
-            pick("/p", 2); click("stop"); same(posts.map(x => x.to), [[{ project: "/p", agents: [2] }]]);""")
+            pick("/p", 2); click("stop"); way("some"); click("sure"); same(posts.map(x => x.to), [[{ project: "/p", agents: [2] }]]);""")
 
     def test_a_project_that_is_busy_for_a_moment_keeps_who_was_chosen(self):
         self.js("""
             go("#/q"); pick("/q", 1); id("body").value = "写了一半";
             refresh(data([p(), { path: "/q", name: "q", agents: [], needs: ["打不开"], broken: "它说的原因" }]));
             same([id("write").hidden, id("retitle").hidden, id("project").textContent], [true, true, "它说的原因"]);
-            refresh(data([p(), q])); same([id("stop").textContent, id("body").value], ["让选中的停下", "写了一半"]);""")
+            refresh(data([p(), q])); same([id("choose").textContent, id("body").value], ["选了 1 个", "写了一半"]);""")
 
     def test_what_did_not_arrive_stays_in_the_box(self):
         self.js("""
@@ -231,7 +251,7 @@ class Script(unittest.TestCase):
             answer = () => ({ done: [], bad: ["p（正被别的程序占着，过一会儿再点一次）"] });
             press(id("body"), "Enter");
             same(id("said").textContent, "没成功的：p（正被别的程序占着，过一会儿再点一次）");
-            same([id("body").value, id("stop").textContent], ["别动数据库", "让选中的停下"]);""")
+            same([id("body").value, id("choose").textContent], ["别动数据库", "选了 1 个"]);""")
 
     def test_while_something_is_selected_the_page_says_how_old_it_is(self):
         self.js("""

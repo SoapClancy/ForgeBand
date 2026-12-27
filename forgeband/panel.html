@@ -186,9 +186,14 @@ summary.sim:hover { background: var(--hover); }
 #side .head { display: flex; align-items: flex-start; gap: 2px; padding: 18px 14px 0 24px; }
 #side .head h2 { margin-right: auto; padding: 2px 8px 0 0; }
 #side .head h2:focus { outline: none; }
-#naming { width: min(400px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 24px; background: var(--page); color: var(--ink); box-shadow: var(--lift); padding: 20px; }
-#naming::backdrop { background: rgb(0 0 0 / .35); }
-#naming div { display: flex; justify-content: flex-end; gap: 6px; }
+dialog { width: min(400px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 24px; background: var(--page); color: var(--ink); box-shadow: var(--lift); padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / .35); }
+dialog .end { display: flex; justify-content: flex-end; gap: 6px; }
+dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
+#ways { max-height: 50vh; overflow: auto; margin-bottom: 14px; }
+#ways button { display: block; width: 100%; text-align: left; border-radius: 16px; padding: 10px 16px; margin-bottom: 8px; }
+#ways p { margin: 0 4px 10px; } #ways .small { display: block; }
+#sure { background: var(--bad); border-color: var(--bad); color: var(--page); }
 #naming input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 999px; background: var(--page); padding: 8px 16px; }
 #naming p { margin: 8px 4px 16px; }
 #facts { padding: 10px 24px 18px; font-size: 14px; }
@@ -271,8 +276,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   <div class="foot">
     <button type="button" class="bare" id="choose" aria-expanded="false" aria-controls="whom">选人</button>
     <span class="small" id="said" role="status"></span>
-    <button type="button" class="bare" id="stopall">停下所有项目</button><button type="button" class="bare" id="goall">继续所有项目</button>
-    <button type="button" class="bare" id="stop">全部停下</button><button type="button" class="bare" id="continue">全部继续</button>
+    <button type="button" class="bare" id="stop">停下</button><button type="button" class="bare" id="continue">继续</button>
     <button class="go" id="send" type="submit" aria-label="发送"></button>
   </div>
 </form></div>
@@ -291,8 +295,10 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <dialog id="naming" aria-label="改名"><form>
   <input id="called" aria-label="新名字" maxlength="24" autocomplete="off" spellcheck="false">
   <p class="small" id="refused" role="status"></p>
-  <div><button type="button" class="bare" id="keep">取消</button><button type="submit">改好了</button></div>
+  <div class="end"><button type="button" class="bare" id="keep">取消</button><button type="submit">改好了</button></div>
 </form></dialog>
+<dialog id="asking" aria-labelledby="question"><h2 id="question"></h2><div id="ways"></div>
+  <div class="end"><button type="button" class="bare" id="never">取消</button><button type="button" id="sure">确认停下</button></div></dialog>
 <script nonce="{{KEY}}">
 "use strict";
 const $ = id => document.getElementById(id);
@@ -407,7 +413,7 @@ function toggle(keys) {
 const mine = () => [...picked].filter(k => JSON.parse(k)[0] === here);      // the others wait until their project is on the page
 const targets = () => mine().length ? [{ project: here, agents: mine().map(k => JSON.parse(k)[1]) }] : [];
 function choices(d, p) {
-  const team = p ? p.agents : [], keys = team.map(a => keyOf(p, a)), others = d.projects.filter(o => o !== p);
+  const team = p ? p.agents : [], keys = team.map(a => keyOf(p, a));
   const left = p && !p.broken ? mine().filter(k => !keys.includes(k)) : [];
   left.forEach(k => picked.delete(k));      // never somebody else instead
   const n = mine().length, on = ks => ks.every(k => picked.has(k)), some = n ? team.filter(a => picked.has(keyOf(p, a))) : team;
@@ -420,12 +426,7 @@ function choices(d, p) {
   $("whom").replaceChildren(h("div", "pills", open && team.length > 1 ? [pill("所有 AI", on(keys), () => toggle(keys), "all"),
     roles.map(([r, ks]) => pill(r, on(ks), () => toggle(ks), "role" + r)), h("span", "bar")] : null,
     (open ? team : some).map(a => pill([mark(a.mood), a.name], picked.has(keyOf(p, a)), () => toggle([keyOf(p, a)]), "to" + a.id))));
-  const [stop, go] = n ? ["让选中的停下", "让选中的继续"] : others.length ? ["停下这个项目", "继续这个项目"] : ["全部停下", "全部继续"];
-  $("stop").textContent = stop; $("continue").textContent = go;
-  $("stop").hidden = some.every(a => a.paused);      // only what would change something
-  $("continue").hidden = !some.some(a => a.paused) || !n && !p.together;
-  $("stopall").hidden = n > 0 || others.every(o => o.agents.every(a => a.paused));
-  $("goall").hidden = n > 0 || !others.some(o => o.together && !o.apart);
+  for (const what of ["stop", "continue"]) $(what).hidden = !ways(what).length;
   $("send").disabled = !n;
   $("body").placeholder = n ? "写给选中的 " + n + " 个 AI…" : "先点选发给谁，可以选几个";
 }
@@ -604,7 +605,7 @@ async function get(url, wait) {      // what a newer dashboard says, this page m
   const r = await fetch(url, { signal: AbortSignal.timeout(wait) });
   if (r.headers.get("X-Run") === "{{RUN}}") return r;
   stash(); drafts.set(here, $("body").value);
-  if (![...drafts.values()].some(x => x.trim()) && !$("naming").open) location.reload();
+  if (![...drafts.values()].some(x => x.trim()) && !$("naming").open && !$("asking").open) location.reload();
   throw NEWER;
 }
 const drafts = new Map(), whom = () => shown && JSON.stringify([shown.project, shown.agent || shown.remark]);      // half a reply to each
@@ -786,14 +787,45 @@ $("write").querySelector("form").addEventListener("submit", e => {
   e.preventDefault();
   if (mine().length) all(targets(), $("said"));
 });
-const whole = what => {      // nobody chosen: the button says that it means the project
-  if (!lost) return act(what, mine().length ? targets() : { project: here }, "", $("said"));
-  lost = false; $("said").textContent = "选的人已经不在了。真要对整个项目，再点一次。";
-};
-$("stop").addEventListener("click", () => whole("stop"));
-$("continue").addEventListener("click", () => whole("continue"));
-$("stopall").addEventListener("click", () => act("stop", {}, "", $("said")));
-$("goall").addEventListener("click", () => act("continue", {}, "", $("said")));
+// ---- stopping and going on: first which of them, and before anything stops, who that is
+function ways(what) {      // only what would change something
+  const p = last.projects.find(p => p.path === here), stop = what === "stop", held = a => !a.paused === stop;
+  if (!p) return [];
+  const way = (id, name, to, ps, pick = held) => ({ id, name, to, who: ps.map(o => [o, o.agents.filter(pick)]).filter(w => w[1].length) });
+  const goes = o => stop ? o.agents.some(held) : o.together && !o.apart;
+  return [way("some", "选中的 " + mine().length + " 个", targets(), [p], a => held(a) && picked.has(keyOf(p, a))),
+    stop || p.together ? way("here", "这个项目：" + p.name, { project: here }, [p]) : null,
+    last.projects.some(o => o !== p && goes(o)) ? way("all", "所有项目", {}, last.projects.filter(goes)) : null].filter(w => w && w.who.length);
+}
+let warned = null;      // whom the user was told of: nobody else is stopped with them
+const keysOf = way => way.who.flatMap(([p, some]) => some.map(a => keyOf(p, a)));
+const count = way => keysOf(way).length + " 个 AI" + (busy => busy ? "，" + busy + " 个在干活" : "")(way.who.flatMap(w => w[1]).filter(a => a.mood === "busy").length);
+function question(words, ...kids) {
+  $("question").textContent = words; $("ways").replaceChildren(...kids); $("sure").hidden = !warned;
+  if (!$("asking").open) $("asking").showModal();
+}
+function warn(way, news) {
+  warned = way;
+  question("停下" + (way.id === "some" ? "选中的" : way.id === "all" ? "所有项目" : way.who[0][0].name) + "？", h("p", news ? "need" : "", (news || "") + "会停下 " + count(way) + "："),
+    ...way.who.map(([p, some]) => h("p", "", h("b", "", p.name), h("span", "small", some.map(a => a.name + (a.mood === "busy" ? "（在干活）" : "")).join("、")))),
+    h("p", "small", "正在干的那一步做完才会停。之后你点「继续」，它们才会接着做。"));
+  $("never").focus();      // a second Enter must not do it
+}
+function ask(what) {
+  const some = ways(what), take = way => what === "stop" ? warn(way) : ($("asking").close(), act(what, way.to, "", $("said")));
+  warned = null;
+  if (some.length === 1 && !lost) return take(some[0]);
+  lost = false;
+  question(what === "stop" ? "停下哪些？" : "继续哪些？", ...some.map(way => button([way.name, h("span", "small", count(way))], () => take(way), "", way.id)));
+}
+for (const what of ["stop", "continue"]) $(what).addEventListener("click", () => ask(what));
+$("never").addEventListener("click", () => $("asking").close());
+$("sure").addEventListener("click", () => {
+  const way = ways("stop").find(w => w.id === warned.id), known = keysOf(warned);
+  if (way && !keysOf(way).every(k => known.includes(k))) return warn(way, "刚刚名单变了，再看一眼。");
+  $("asking").close();
+  way ? act("stop", way.to, "", $("said")) : $("said").textContent = "它们已经停了。";
+});
 $("choose").addEventListener("click", () => { $("choose").setAttribute("aria-expanded", $("choose").getAttribute("aria-expanded") !== "true"); draw(last, true); });
 const it = () => ({ project: shown.project, agents: [shown.agent] });
 const decide = state => single({ remark: shown.remark, state }, $("told"), "board", !!state);
@@ -821,7 +853,7 @@ $("naming").addEventListener("submit", async e => {
 $("leave").addEventListener("click", hide);
 $("back").addEventListener("click", () => { const to = trail.pop(); show(to, true); });
 document.addEventListener("keydown", e => {
-  if (e.key !== "Escape" || !shown || $("naming").open || e.isComposing || e.keyCode === 229) return;
+  if (e.key !== "Escape" || !shown || $("naming").open || $("asking").open || e.isComposing || e.keyCode === 229) return;
   hide();
 });
 // ---- the board: whoever uses ForgeBand may say what it is like, the user decides
