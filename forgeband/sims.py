@@ -38,7 +38,8 @@ def listed(timeout=30):
         return ({s['udid']: {'kind': kinds.get(s.get('deviceTypeIdentifier'), ''),
                              'udid': s['udid'], 'name': s['name'], 'on': s['state'] != 'Shutdown',
                              'system': kind.split('.')[-1].replace('-', ' ', 1).replace('-', '.')}
-                 for kind, some in d['devices'].items() for s in some},
+                 for kind, some in d['devices'].items() for s in some
+                 if s.get('isAvailable', True)},      # its system is gone: nobody can open it
                 [{p['phone']['udid'], p['watch']['udid']} for p in d['pairs'].values()])
     except (ValueError, KeyError, TypeError, AttributeError):
         return None

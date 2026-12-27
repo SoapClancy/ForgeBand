@@ -102,7 +102,7 @@ def linked(there, pairs, mine, new=None):
                    '再把两边的应用退出重开。还连不上，或要传文件：band device link' % ((
                        there[u[0]]['name'], script, ' '.join(u))) for u in (sorted(
                            p, key=lambda u: 'watch' in there[u]['system'].lower())
-                               for p in pairs if p <= mine and (new is None or p & new)))
+                               for p in pairs if p <= mine & set(there) and (not new or p & new)))
 
 
 def link(db, agent):
@@ -113,13 +113,14 @@ def link(db, agent):
 
 def pick(models, there, pairs, near, free):
     """One of each model. First a phone and a watch that belong together, also with what it has or
-    wants already (`near`); then as `free` ranks them; then the newer system, and no half of a
-    pair somebody may need as a whole."""
+    wants already (`near`); then as `free` ranks them; then none whose other half somebody
+    uses, the newer system, and no half of a pair somebody may need as a whole."""
     some = [c for c in itertools.product(*[[u for u in m if free(u) is not None] for m in models])
             if len(set(c)) == len(c)]
     if some:
         return min(some, key=lambda c: (
-            -sum(p <= near | set(c) and bool(p & set(c)) for p in pairs), sum(map(free, c)), [
+            -sum(p <= near | set(c) and bool(p & set(c)) for p in pairs), sum(map(free, c)), sum(
+                free(u) is None for p in pairs if p & set(c) for u in p & set(there) - set(c)), [
                 [-int(n) for n in re.findall(r'\d+', there[u]['system'])] + [0] for u in c],
             sum(bool(p & set(c)) for p in pairs), [there[u]['name'] for u in c]))
     busy = [u for m in models for u in m if free(u) is None]      # and by whom comes next
@@ -259,6 +260,7 @@ def claim(db, agent, words, why, minutes=None, allowed=False, at=None):
                 free = lambda u: (0 if uses[u]['who'] == who else 2 if stand(
                     uses[u], running, dark) == 'free' else None) if u in uses else (
                         1 if not there[u]['on'] else 3 if allowed else None)
+                models = [[u for u in m if u not in want] for m in models]
                 want.update((u, there[u]['name']) for u in pick(models, there, pairs, set(want) | {
                     t for t in uses if uses[t]['who'] == who}, free))
             lost = [dict(u, next=stand(u, running, dark)) for u in every
