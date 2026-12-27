@@ -305,8 +305,7 @@ def c_task(db, c):
         else:
             with contextlib.suppress(sqlite3.Error):      # the next one that is closed does it
                 clean.words(db)
-        for line in clean.files(db, c.root, a.id, here) + clean.size(c.root) + \
-                clean.handover(c.root, c.me):
+        for line in clean.files(db, c.root, a.id, here) + clean.size(c.root):
             print(line)
 
 

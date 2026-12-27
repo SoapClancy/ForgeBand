@@ -495,21 +495,14 @@ class Closing(Case):
         self.a.env['PATH'] = tools + ':' + os.environ['PATH']
         self.assertIn('有 11 GB 了，告诉用户。最大的：build 8.6 GB', self.close())
 
-    def test_a_long_chat_is_told_how_a_new_one_goes_on(self):
-        def tokens(n):
-            path = os.path.join(self.folder('.claude/projects/p'), 'claude-1.jsonl')
-            with open(path, 'w') as f:
-                f.write(json.dumps({'type': 'assistant', 'message': {
-                    'model': 'm', 'usage': {'input_tokens': n}}}) + '\n')
-        self.a.run('task', 'add', '写字')
-        self.a.run('task', 'claim', 2)
-        tokens(90000)
-        self.assertNotIn('--takeover', self.close())
-        tokens(240000)
-        out = self.a.run('task', 'drop', 2, '不做')
-        self.assertIn('24 万 token', out)
-        self.assertIn('band join --takeover %s' % self.a.name, out)
-        self.assertLess(len(out.splitlines()), 12)
+    def test_a_long_chat_is_no_reason_to_ask_the_user_for_a_new_one(self):
+        """The apps shorten a long chat by themselves. The user was asked again and again."""
+        with open(os.path.join(self.folder('.claude/projects/p'), 'claude-1.jsonl'), 'w') as f:
+            f.write(json.dumps({'type': 'assistant', 'message': {
+                'model': 'm', 'usage': {'input_tokens': 900000}}}) + '\n')
+        out = self.close()
+        self.assertNotIn('问用户', out)
+        self.assertNotIn('--takeover', out)
 
 
 class Words(Case):

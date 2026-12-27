@@ -5,12 +5,11 @@ import shlex
 import shutil
 import subprocess
 
-from . import base, mail, people, work
+from . import base, work
 from .base import now, rows, tx
 
 DAYS = 30              # after this long only the summary of a closed task stays
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
-LONG = 200000          # tokens in a chat whose limit is unknown that make each word expensive
 # Where a build puts what it fetches, and the file beside that: SwiftPM and Xcode, CMake
 BUILT = {'checkouts': ['workspace-state.json'], '_deps': ['CMakeCache.txt'],
          'repositories': ['workspace-state.json', 'manifests/manifest.db']}      # or its cache
@@ -168,15 +167,3 @@ def words(db):
     with tx(db):
         for text in (OLD % ((now() - DAYS * 86400,) * 4)).split(';'):
             db.execute(text)
-
-
-def handover(root, me):
-    """What to say when a chat has become long: a new one goes on for a fraction of the tokens."""
-    about = me['session'] and people.adapter(me).ask('about', me['session'].split(':', 1)[1]) or {}
-    used, share = about.get('context_tokens') or 0, about.get('context') or 0
-    if used < LONG and share < 50:
-        return []
-    return ['这个聊天很长了（上下文 %s），每一句都要全部重读。问用户：要不要开一个新聊天接着做，省额度。'
-            % ('%d%%' % share if share else '%d 万 token' % (used // 10000)),
-            '不换就照旧，以后不用再问。说好，你先 band leave "做到哪、下一步、没提交的在哪"，再请用户贴：',
-            '  在 %s 里运行 %s join --takeover %s，接着做。' % (root, mail.command(), me['name'])]
