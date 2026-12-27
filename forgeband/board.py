@@ -86,15 +86,16 @@ def say(db, agent, body, other=False, at=None):
     with closing(shared()) as board, tx(board):
         like = [(difflib.SequenceMatcher(None, plain(body), plain(r['body']), False).ratio(), r)
                 for r in rows(board, 'SELECT * FROM remarks')]
-        like = sorted([x for x in like if x[0] == 1 or x[0] >= ALIKE and not other],
-                      key=lambda x: -x[0])[:3]
+        same = [x for x in like if x[0] == 1 and x[1]['state'] != 'done']      # or it came back
+        like = same or sorted([x for x in like if x[0] >= ALIKE and not other],
+                              key=lambda x: -x[0])[:3]
         if like:
             raise Stop('已经有差不多的：\n%s\n一样就投票：band board vote 编号%s' % ('\n'.join(
                 '%d｜%s｜%s' % (r['id'], r['body'], STATES[r['state']]) for _, r in like), (
-                    '' if like[0][0] == 1 else '。真的是另一回事，就加 --other 再发')))
-        n = board.execute('INSERT INTO remarks (at, who, name, root, body) VALUES (?, ?, ?, ?, ?)', (
-            at or now(), device.me_as(db, agent), agent['name'], base.get(db, 'root'),
-            body)).lastrowid
+                    '' if same else '。真的是另一回事，或做完了又犯，就加 --other 再发')))
+        n = board.execute('INSERT INTO remarks (at, who, name, root, body) VALUES (?, ?, ?, ?,'
+                          ' ?)', (at or now(), device.me_as(db, agent), agent['name'],
+                                  base.get(db, 'root'), body)).lastrowid
     return '第 %d 条写上去了，署了你的名字。用户会看到' % n
 
 

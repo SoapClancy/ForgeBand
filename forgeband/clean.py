@@ -11,6 +11,7 @@ from .base import now, rows, tx
 
 DAYS = 30              # after this long only the summary of a closed task stays
 WEEK, HEAVY = 7, 200 * 1024 ** 2      # days in the trash; bytes: a build, not somebody's notes
+GONE = '太大，直接删了'
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
 # Where a build puts what it fetches, and the file beside that: SwiftPM and Xcode, CMake
 BUILT = {'checkouts': ['workspace-state.json'], '_deps': ['CMakeCache.txt'],
@@ -74,25 +75,32 @@ def only_here(d, version):
 
 
 def aside(path, trash):
-    """Not in Git, and nobody may have looked: a list, a log. Only what is big is gone at once."""
+    """Not in Git, and nobody may have looked: a list, a log. Only what is big is GONE at once."""
+    if base.real(trash) != trash:
+        return '没进 Git。本来要挪到 %s，但那里有链接，通到别处，没动' % trash
     size = sum(os.lstat(os.path.join(d, n)).st_size for d, _, names in os.walk(path) for n in (
         names)) if os.path.isdir(path) else os.lstat(path).st_size
     if 0 < size <= HEAVY and not os.path.islink(path):
         os.makedirs(trash, exist_ok=True)
-        os.rename(path, os.path.join(trash, os.path.basename(path)))
-        os.utime(trash, (now(), now()))
-    else:
-        shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+        to = first = os.path.join(trash, os.path.basename(path))
+        while os.path.lexists(to):      # never over what waits there already
+            to = '%s-%d' % (first, int(to[len(first) + 1:] or 1) + 1)
+        os.rename(path, to)
+        return os.utime(trash, (now(), now()))
+    shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+    return GONE if size > HEAVY else None
 
 
 def empty(trash):
-    for name in os.listdir(trash) if os.path.isdir(trash) else ():
-        if os.path.getmtime(os.path.join(trash, name)) < now() - WEEK * 86400:
-            shutil.rmtree(os.path.join(trash, name), ignore_errors=True)
+    """Only what this tool put there: it goes by the number of a task. Never through a link."""
+    for name in os.listdir(trash) if os.path.isdir(trash) and base.real(trash) == trash else ():
+        path = os.path.join(trash, name)
+        if name.isdigit() and os.lstat(path).st_mtime < now() - WEEK * 86400:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def remove(path, busy, version, trash):
-    """Clear one thing away. Returns why it is still there, or None."""
+    """Clear one thing away. Returns why it is still there, None, or GONE."""
     if os.path.islink(path) or not os.path.isdir(path):
         return aside(path, trash)
     if any((w + os.sep).startswith(base.real(path) + os.sep) for w in busy):
@@ -115,7 +123,7 @@ def files(db, root, i, here):
     """Clean up after task i. Returns what the agent has to know."""
     os.chdir(root)      # Git does nothing in a folder that is gone
     tmp = os.path.join(base.real(root), base.BOX, 'tmp')
-    top, kept, live = os.path.join(tmp, str(i)), [], work.live(db, i)
+    top, kept, gone, live = os.path.join(tmp, str(i)), [], [], work.live(db, i)
     trash = os.path.join(base.real(root), base.BOX, 'trash')
     empty(trash)
     trash = os.path.join(trash, str(i))
@@ -141,11 +149,12 @@ def files(db, root, i, here):
             except (OSError, base.Stop) as e:
                 why = '没删成：%s' % e
             if why:
-                kept.append('- %s：%s' % (path, why))
+                (gone if why == GONE else kept).append('- %s：%s' % (path, why))
         with base.contextlib.suppress(OSError):      # something is left, or was just written there
             os.rmdir(top)
     out = ['这些没删，看看要不要：'] + kept if kept else []
-    if os.path.isdir(trash):
+    out += ['没进 Git，又超过 %d MB 的：' % (HEAVY >> 20)] + gone if gone else []
+    if os.path.isdir(trash) and base.real(trash) == trash:
         out.append('没进 Git 的挪到了 %s，%d 天后删：%s。还要用的现在搬走。' % (
             trash, WEEK, '、'.join(sorted(os.listdir(trash))[:9])))
     other = sorted(set(os.listdir(tmp) if os.path.isdir(tmp) else ())

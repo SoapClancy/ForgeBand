@@ -74,6 +74,7 @@ class Closing(Case):
         out = self.close()
         self.assertIsNone(self.left())
         self.assertIn('7 天后删：logs、清单.md。', out)
+        self.assertIn('- %s：太大，直接删了' % os.path.join(self.top, 'build'), out)
         self.assertEqual(sorted(os.listdir(self.trash('1'))), ['logs', '清单.md'])
         for n, there in ((2, True), (3, False)):
             self.later(4 * 86400)
@@ -82,6 +83,13 @@ class Closing(Case):
             self.a.run('task', 'drop', n, '不用了')
             self.assertEqual(os.path.exists(self.trash('1', '清单.md')), there)
         self.assertEqual(self.git('status', '--porcelain'), '')
+
+    def test_a_trash_that_leads_elsewhere_is_left_alone(self):
+        there = self.folder('elsewhere')
+        os.symlink(there, self.trash())
+        self.put('清单.md')
+        self.assertIn('有链接', self.close())
+        self.assertEqual((self.left(), os.listdir(there)), (['清单.md'], []))
 
     def test_what_exists_only_there_stays(self):
         changed, new, lost = self.tree('changed'), self.tree('new'), self.tree('lost', '--detach')
