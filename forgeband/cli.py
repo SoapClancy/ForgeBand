@@ -37,10 +37,9 @@ def status(db, agent, as_name):
         tail = '规则有新版 %s，运行 band rules' % base.VERSION
     hint = '' if ok else '（没人能替你收信）' if people.adapter(agent).PUSH else \
         '（在后台运行 %s watch）' % mail.command(base.get(db, 'root'), as_name)
-    back = one(db, "SELECT max(value LIKE '[\"rel%') FROM meta WHERE key LIKE ?",
-               'device-%%-%d' % agent['id'])[0]      # given back, but not done yet
-    tail = ''.join('占着 %s，%s｜' % (u['name'], '正托人放掉：再领、收到「领到了」才用' if back else device.left(u) + (
-        '：再领一次或放掉' if u['until'] < now() + 300 else '')) for u in device.held(db, agent)) + tail
+    tail = ''.join('占着 %s，%s｜' % (u['name'], '正托人放掉：再领、收到「领到了」才用' if device.given_back(
+        db, agent, u) else device.left(u) + ('：再领一次或放掉' if u['until'] < now() + 300 else ''))
+        for u in device.held(db, agent)) + tail
     todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
     return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (
@@ -178,7 +177,7 @@ def c_send(db, c):
     if not body:
         raise Stop('信是空的')
     with tx(db):
-        to = c.a.to
+        to, m = c.a.to, None
         if c.a.re:
             m = one(db, 'SELECT * FROM messages WHERE id = ?', c.a.re)
             if not m:
@@ -195,8 +194,8 @@ def c_send(db, c):
         ids = mail.recipients(db, c.me['id'], to)
         if c.me['id'] in ids:
             raise Stop('不能发给自己')
-        n = mail.post(db, c.me['id'], ids, 'info' if c.a.info else 'ask', body, task=c.a.task,
-                      reply_to=c.a.re)
+        n = mail.post(db, c.me['id'], ids, 'info' if c.a.info else 'ask', body,
+                      task=c.a.task or m and m['task'], reply_to=c.a.re)
     print('信 %d 已存好，给 %s' % (n, '、'.join(people.name_of(db, i) for i in ids)))
     return [] if c.a.info else ids
 
@@ -298,7 +297,8 @@ def c_task(db, c):
         if trouble:
             print('但是团队数据库没备份成：%s。请告诉用户。' % trouble)
         else:
-            clean.words(db)
+            with contextlib.suppress(sqlite3.Error):      # the next one that is closed does it
+                clean.words(db)
         for line in clean.files(db, c.root, a.id, here) + clean.size(c.root) + \
                 clean.handover(c.root, c.me):
             print(line)
@@ -468,8 +468,9 @@ def main(argv):
         from . import panel
         root, there, _ = base.find_root(folder or os.getcwd())
         if there:      # its chats may all be in a sandbox, where they cannot put it on the list
-            with contextlib.suppress(OSError, sqlite3.Error), \
+            with contextlib.suppress(OSError, sqlite3.Error, Stop), \
                     contextlib.closing(base.machine()) as shared:
+                base.open_box(root).close()      # but not a copy, or the real one gets no letters
                 base.register(shared, root)
         panel.serve()
         return 0
@@ -478,6 +479,9 @@ def main(argv):
     try:
         joins = c.a.cmd == 'join'
         c.root, exists, git = base.find_root(folder or os.getcwd())
+        if joins and exists and not git and c.a.here and base.real(folder or os.getcwd()) != c.root:
+            raise Stop('这里还不是 Git 项目，上层的 %s 里已经有一个团队。要给这里单独建一个，先 git init 再 band join --here；'
+                       '要加入上层那个，去掉 --here' % c.root)
         if joins and exists and git and c.a.here:
             c.root, exists = git, os.path.isdir(os.path.join(git, base.BOX))
         c.is_git, above = bool(git), exists and git and len(git) > len(c.root)

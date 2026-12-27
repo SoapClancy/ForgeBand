@@ -1,6 +1,7 @@
 """What a closed task leaves behind. Files are deleted only in .forgeband/tmp/<number of the task>,
 and only what exists elsewhere too or was never kept in Git. Everything else stays and is named."""
 import os
+import shlex
 import shutil
 import subprocess
 
@@ -9,7 +10,7 @@ from .base import now, rows, tx
 
 DAYS = 30              # after this long only the summary of a closed task stays
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
-LONG = 100000          # tokens in a chat that makes every further word expensive
+LONG = 200000          # tokens in a chat whose limit is unknown that make each word expensive
 # Where a build puts what it fetches, and the file beside that: SwiftPM and Xcode, CMake
 BUILT = {'checkouts': ['workspace-state.json'], '_deps': ['CMakeCache.txt'],
          'repositories': ['workspace-state.json', 'manifests/manifest.db']}      # or its cache
@@ -83,7 +84,9 @@ def remove(path, busy, version):
         entry = work.git(d, 'rev-parse', '--absolute-git-dir')[1]      # deleted last, or not at all
         if not os.access(os.path.dirname(entry), os.W_OK) or work.git(
                 os.path.dirname(entry), 'worktree', 'remove', d)[0] and os.path.isdir(entry):
-            return 'Git 不肯删 %s（锁着、有子模块，或沙盒里写不了 .git）' % os.path.basename(d)
+            why = '锁着，解锁再删' if os.path.exists(entry + '/locked') else '有子模块，先看它里面有没有' \
+                '别处没有的提交' if os.path.isdir(entry + '/modules') else '沙盒里写不了 .git，或在用'
+            return 'Git 不肯删 %s：%s' % (os.path.basename(d), why)
     return shutil.rmtree(path) if os.path.isdir(path) else None
 
 
@@ -93,12 +96,14 @@ def files(db, root, i, here):
     tmp = os.path.join(base.real(root), base.BOX, 'tmp')
     top, kept, live = os.path.join(tmp, str(i)), [], work.live(db, i)
     active = rows(db, "SELECT id, workdir FROM tasks WHERE state NOT IN ('closed', 'dropped')")
-    # By the place in tmp: the project may have been moved since
-    busy = [base.real(os.path.join(tmp, str(t[1]).split('/.forgeband/tmp/')[-1])) for t in active]
+    # Where it was, and by the place in tmp: the project may have been moved since
+    busy = [base.real(w) for t in active for w in (
+        t[1] or tmp + '/none', os.path.join(tmp, str(t[1]).split('/.forgeband/tmp/')[-1]))]
     busy += [base.real(top) for _ in rows(db, '''SELECT max(id), state FROM letters JOIN messages
         ON id = message WHERE task = ?1 AND (job = 'review' AND (read OR handled) OR state = 'read'
-        AND recipient IS NOT (SELECT owner FROM tasks WHERE id = ?1)) GROUP BY recipient, job
-        HAVING state != 'handled' ''', i)]      # somebody else was asked, began, and is not done
+        AND recipient IS NOT (SELECT owner FROM tasks WHERE id = ?1)) AND recipient IN (SELECT id
+        FROM agents WHERE left_at IS NULL) GROUP BY recipient, job HAVING state != 'handled'
+        ''', i)]      # somebody else was asked, began, is not done, and still there
     if os.path.isdir(top) and base.real(top) != top:
         kept.append('- %s：它或它上面有链接，通到别处，没动' % top)
     elif os.path.isdir(top):
@@ -118,7 +123,7 @@ def files(db, root, i, here):
                    - {os.path.relpath(w, base.real(tmp)).split(os.sep)[0] for w in busy})
     if other:
         out.append('%s 里还有没关闭的任务都不用的：%s。没人在里面做了就问用户：删，还是搬出 tmp 留着。' % (tmp, '、'.join(other[:9])))
-    return out if os.path.isdir(here) else out + ['你刚才所在的文件夹删掉了，先 cd %s' % root]
+    return out if os.path.isdir(here) else out + ['你刚才所在的文件夹删掉了，先 cd %s' % shlex.quote(root)]
 
 
 def size(root):
@@ -141,12 +146,15 @@ OLD = """CREATE TEMP VIEW old AS SELECT id FROM tasks t WHERE state IN ('closed'
     AND (x.parent = t.id OR x.id = t.parent));
 CREATE TEMP VIEW gone AS SELECT id FROM items WHERE state = 'closed' AND by_user = 0
   AND closed < %f AND replaced_by IS NULL;
-UPDATE tasks SET body = NULL WHERE id IN old; UPDATE candidates SET note = NULL WHERE task IN old;
-UPDATE reviews SET body = NULL WHERE candidate IN (SELECT id FROM candidates WHERE task IN old);
-UPDATE messages SET body = NULL WHERE task IN old AND id NOT IN (SELECT message FROM letters WHERE
-  state IN ('stored', 'notified') OR state = 'read' AND messages.kind != 'info');
+UPDATE tasks SET body = NULL WHERE body IS NOT NULL AND id IN old;
+UPDATE candidates SET note = NULL WHERE note IS NOT NULL AND task IN old;
+UPDATE reviews SET body = NULL WHERE body IS NOT NULL AND candidate IN (SELECT id FROM candidates
+  WHERE task IN old);
+UPDATE messages SET body = NULL WHERE body IS NOT NULL AND task IN old AND NOT EXISTS (SELECT 1
+  FROM letters WHERE message = messages.id AND (state IN ('stored', 'notified')
+  OR state = 'read' AND messages.kind != 'info'));
 DELETE FROM says WHERE (task IN old OR item IN gone) AND created < %f;
-UPDATE items SET body = NULL WHERE id IN gone; DROP VIEW old; DROP VIEW gone;
+UPDATE items SET body = NULL WHERE body IS NOT NULL AND id IN gone; DROP VIEW old; DROP VIEW gone;
 DELETE FROM events WHERE at < %f AND body NOT LIKE '交班：%%'"""
 
 

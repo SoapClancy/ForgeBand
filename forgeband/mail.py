@@ -168,13 +168,16 @@ def pause(db, ids=None):
         people.name_of(db, i) for i in ids)))
 
 
-def resume(db, ids=None, by=None):
+def resume(db, ids=None, by=None, alone=True):
     """Go on. Whoever was stopped in the middle of something is told, nobody else is woken. If
-    everyone was stopped and only some go on, the others stay stopped."""
+    everyone was stopped and only some go on, the others stay stopped. So do those who had been
+    stopped alone before that, unless alone."""
+    stay = [] if alone or not base.get(db, 'paused') else [
+        a['id'] for a in rows(db, 'SELECT id FROM agents WHERE paused')]
     db.execute('UPDATE agents SET paused = coalesce(paused, ?)', (base.get(db, 'paused'),))
     db.execute("DELETE FROM meta WHERE key = 'paused'")
     for a in rows(db, 'SELECT * FROM agents'):      # also who left: it may come back
-        if a['paused'] and (ids is None or a['id'] in ids):
+        if a['paused'] and (ids is None or a['id'] in ids) and a['id'] not in stay:
             db.execute('UPDATE agents SET paused = NULL WHERE id = ?', (a['id'],))
             if a['id'] != by and not a['left_at'] and busy(db, a['id']):
                 post(db, None, [a['id']], 'ask', '用户点了「继续」：接着做手上的事。')

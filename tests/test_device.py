@@ -32,7 +32,7 @@ class Shared(Case):
         self.sims()
         with open(os.path.join(self.tool, 'forgeband', 'device.py'), 'a') as f:      # not our phone
             f.write("\n\neverything = working\n\n\ndef working():\n    return '\\n'.join("
-                    "p for p in everything().split('\\n') if '=00008' not in p)\n")
+                    "p for p in everything().split('\\n') if '00008' not in p)\n")
         self.other = self.folder('other')
         self.git('init', '-q', cwd=self.other)
         self.a, self.b = self.chat('claude-1').join(), self.chat('claude-2')
@@ -433,9 +433,35 @@ class Shared(Case):
         use = {'thing': '真机:小明的IPHONE', 'name': 'x', 'until': 0}
         for args, free in (('xcodebuild test -destination platform=iOS,id=00008150-001A', False),
                            ('xcrun devicectl device install app --device 00008150-001A a.app', False),
+                           ('fb-idb install -u 00008150-001A a.app', False),
+                           ('ios-deploy -d 00008150-001A', False),
                            ('some app --launch-time-ticks=1700008150', True)):
             self.assertIs(device.over(use, args), free, args)
             self.assertIs(device.over(dict(use, thing='应用:FOO'), args), True)
+
+    def test_a_phone_that_is_just_called_iphone(self):
+        """Nobody claimed it. Other projects build and test in simulators: that is not its work."""
+        from forgeband import device
+        use, other = {'thing': '真机:IPHONE', 'name': '真机:iPhone'}, [{'name': '真机:watch'}]
+        for args, used, beside in (
+                ('xcodebuild test -destination platform=iOS Simulator,name=iPhone 17 Pro', 0, 0),
+                ('clang -isysroot /X/iPhoneOS27.3.sdk -DIPHONEOS_DEPLOYMENT_TARGET=26', 0, 0),
+                ('xcodebuild test -destination platform=iOS,name=iPhone', 1, 1),
+                ('xcodebuild test -destination platform=iOS,id=00008150-001A', 1, 0)):      # the watch?
+            self.assertEqual(device.runs(use, 'x\n' + args, []), used, args)
+            self.assertEqual(device.runs(use, args + '\nx', other), beside, args)
+
+    def test_only_what_is_given_back_is_called_so(self):
+        x = self.chat('acme-1').join()
+        self.claim(x, '真机:手表')
+        self.claim(x, '真机:手机')
+        shared = os.path.join(self.tmp, 'local', 'machine.db')
+        os.chmod(shared, 0o444)
+        x.run('device', 'release', '真机:手表')
+        out = x.run('state')
+        self.assertIn('占着 真机:手表，正托人放掉', out)
+        self.assertIn('占着 真机:手机，还有', out)
+        os.chmod(shared, 0o644)
 
     def test_two_that_an_older_version_let_have_one_thing(self):
         shared = sqlite3.connect(os.path.join(self.tmp, 'local', 'machine.db'))

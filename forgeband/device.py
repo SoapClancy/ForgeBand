@@ -91,13 +91,23 @@ def find(word, sims, provider):
     return fits[0]['udid'], fits[0]['name']
 
 
-def over(use, running):
-    """Its time was up long ago and no program works with it any more."""
+def runs(use, running, phones=None):
+    """Whether a program has it in its command line. If nobody claimed it, phones are those that
+    somebody did, and it has to be named as a device there: many a phone is just called iPhone."""
     kind, _, name = key(use['thing']).partition(':')      # a build has no name to look for
     names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
-        [key(use['name'])] if SIM.match(kind) else ['ID00008', 'DEVICE00008'] * (kind == '真机'))
-    return now() >= max(use['until'], base.woke()) + WAIT and running != '' and not any(
-        n in key(running) for n in names)
+        [key(use['name'])] if SIM.match(kind) else [])
+    if kind == '真机':
+        names = names if phones is None else [x + name for x in ('NAME', 'DEVICE') if name[1:]]
+        names += [x + '00008' for x in ('ID', 'DEVICE', '-D', '-U') if not phones]
+        running = '\n'.join(p for p in running.split('\n') if 'Simulator' not in p)
+    return any(n in key(running) for n in names)
+
+
+def over(use, running):
+    """Its time was up long ago and no program works with it any more."""
+    late = now() >= max(use['until'], base.woke()) + WAIT
+    return late and running != '' and not runs(use, running)
 
 
 def claim(db, agent, words, why, minutes, asked=False, at=None):
@@ -108,7 +118,8 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
     with closing(shared()) as all_:      # first: a sandbox may not ask about simulators either
         sims = simulators() if any(not OTHER.match(key(w)) for w in words) else {}
         want = dict(find(w, sims, agent['provider']) for w in words)
-        running = ' ' if asked else working() if one(      # ' ': the user knows it is no work
+        # ' ': the user knows that it is no work
+        running = ' ' if asked else working() if any(':' in t for t in want) or one(
             all_, 'SELECT 1 FROM uses WHERE until < ?', now()) else ''
         a = one(db, 'SELECT * FROM agents WHERE id = ?', agent['id'])      # as it is after all that
         if a['left_at'] or a['successor'] or mail.paused(db, a) or quota.until(db, a):
@@ -127,8 +138,11 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
             busy = ['%s：%s 在用（%s，%s）%s' % (u['name'], u['agent'], os.path.basename(u['root']), left(
                 u), '。用户同意也还不行：请用户叫它放掉' * asked if now() < max(u['until'], base.woke()) + WAIT
                     else '。像是还有程序在用：用户说可以再加 --user-ok') for u in lost if not over(u, running)]
-            busy += ['%s：开着，但没人登记，可能是没用 ForgeBand 的聊天开的：用户说可以再加 --user-ok' % n
-                     for t, n in want.items() if t not in uses and not asked and is_on(sims, t)]
+            phones = [u for u in every if u['thing'][:3] == '真机:' and key(u['thing']) not in want]
+            busy += ['%s：%s，但没人登记，可能是没用 ForgeBand 的聊天开的：用户说可以再加 --user-ok' % (
+                n, '开着' if is_on(sims, t) else '像是还有程序在用') for t, n in want.items()
+                     if t not in uses and not asked and (is_on(sims, t) or ':' in t and runs(
+                         {'thing': t, 'name': n}, running, phones))]
             if busy:
                 raise Stop('没领到，一个都没领：\n' + '\n'.join(busy) + '\n先做别的，别自己当它空着。')
             all_.executemany('DELETE FROM uses WHERE thing = ?', [(u['thing'],) for u in lost])
@@ -147,8 +161,10 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
                     mail.post(d, None, [people.heir(d, old)], 'info', said)
     rule = base.read(os.path.join(base.local(), 'device-rules')).strip()
     names = '、'.join(n if t == n else n + ' ' + t for t, n in want.items())
+    more = [u['name'] for u in phones if u['who'] != who and '真机:' in ' '.join(want)]
     return '领到了，用到 %s：%s\n状态行里还写着占着它才算。用完先关掉你开的，再 band device release；不够就再领一次。%s' % (
-        base.clock(now() + minutes * 60), names, '\n用之前先看规矩：' + rule if rule else '')
+        base.clock(now() + minutes * 60), names, '\n用之前先看规矩：' + rule if rule else '') + (
+        '\n别人占着的真机：%s。要是同一台，就放掉别用' % '、'.join(more) if more else '')
 
 
 def release(db, agent, words, leave_on=False, here=False, at=None):
@@ -191,6 +207,14 @@ def held(db, agent, here=False):
         return [u for u in seen('SELECT * FROM uses WHERE who = ? ORDER BY until', me_as(db, agent))
                 if not here or u['root'] == base.get(db, 'root')]
     return []
+
+
+def given_back(db, agent, u):
+    """It asked somebody outside of its sandbox to release this, and nobody did so far."""
+    asked = [json.loads(r['value']) for r in rows(
+        db, 'SELECT value FROM meta WHERE key LIKE ?', 'device-%%-%d' % agent['id'])]
+    return any(what == 'release' and (not args[0] or {key(u['thing']), key(u['name'])} & {
+        key(w) for w in args[0]}) for what, args in asked)
 
 
 def left(u):

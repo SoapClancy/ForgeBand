@@ -180,8 +180,10 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   main { padding: 18px 16px 300px; }
   h1 { font-size: 23px; margin-top: 24px; }
   .gist { margin: 0; flex-basis: 100%; }
-  .title { flex-wrap: wrap; }
-  thead, .needs .where, .map > h3, .map > .node, .waits, .wires, .step .who { display: none; }
+  .title, .needs li { flex-wrap: wrap; }
+  .needs li > :nth-child(2) { flex: 1; }
+  .needs .where { flex-basis: 100%; margin: -8px 0 0 21px; }
+  thead, .map > h3, .map > .node, .waits, .wires, .step .who { display: none; }
   table, tbody { display: block; }
   tr { display: grid; grid-template-columns: 30px 1fr auto; gap: 0 6px; padding: 9px 6px; border-radius: 10px; }
   td, td:first-child, td:last-child { display: block; width: auto; padding: 1px 0; }
@@ -355,7 +357,7 @@ function choices(d) {
   }));
   const who = picked.size ? "让选中的" : "全部", some = there.flatMap(p => p.agents.filter(a => !picked.size || picked.has(keyOf(p, a))));
   $("stop").hidden = some.every(a => a.paused);      // only what would change something
-  $("continue").hidden = !some.some(a => a.paused);
+  $("continue").hidden = !some.some(a => a.paused) || !picked.size && !d.projects.some(p => p.together);
   $("stop").textContent = who + "停下";
   $("continue").textContent = who + "继续";
   $("send").disabled = !picked.size;
@@ -607,7 +609,8 @@ async function act(what, to, body, where) {
     const d = await r.json();
     const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。", name: "改好了。" }[what];
     where.textContent = d.error || (d.done.length ? good : "") + (d.bad.length ? (what === "name" ? "" : "没成功的：") + d.bad.join("、") : "");
-    return !d.error && d.done.length > 0;
+    if (d.left) { picked.clear(); d.left.forEach(t => t.agents.forEach(id => picked.add(JSON.stringify([t.project, id])))); }      // once more, only to these
+    return !d.error && d.done.length > 0 && !d.left;
   } catch (e) {
     where.textContent = "没成功：面板断开了。";
     return false;

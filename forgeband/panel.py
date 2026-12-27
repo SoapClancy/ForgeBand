@@ -121,7 +121,8 @@ def snapshot(db, root):
     kept = {}
     for i in rows(db, "SELECT * FROM items WHERE state != 'closed' ORDER BY id DESC LIMIT 60"):
         kept.setdefault(work.label(work.KIND, i['kind']), []).append(i['title'])
-    return {'path': root, 'paused': bool(base.get(db, 'paused')),
+    return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
+            'together': bool(base.get(db, 'paused')),
             'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
             'tasks': [job(db, t) for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
@@ -236,7 +237,7 @@ def act(do, to, body):
     """Do what the user clicked in every project it is meant for. Returns where it worked, and
     where it did not: one broken project must not keep the others from hearing it."""
     out, (roots, wrong) = [], base.projects()
-    bad = [wrong] if wrong else []
+    bad = [wrong] if wrong and not to.get('project') else []
     for root, name in names(roots).items():
         if to.get('project') not in (None, root):
             continue
@@ -247,15 +248,15 @@ def act(do, to, body):
                            if to.get('agent') in (None, a['name'])
                            and (to.get('agents') is None or a['id'] in to['agents'])
                            and (not to.get('role') or to['role'] in people.roles_of(db, a['id']))]
-                    some = ids if {'agent', 'agents', 'role'} & set(to) else None
-                    if not ids and (do != 'continue' or some is not None):
+                    some = ids if to else None
+                    if not ids and (do != 'continue' or to):
                         continue
                     if do == 'send':
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'stop':
                         mail.pause(db, some)
                     elif do == 'continue':
-                        mail.resume(db, some)
+                        mail.resume(db, some, alone=bool(to))      # not what was given up long ago
                     elif do == 'name':
                         rename(db, one(db, 'SELECT * FROM agents WHERE id = ?', ids[0]), body)
                 if do == 'back':
@@ -336,10 +337,11 @@ class Page(http.server.BaseHTTPRequestHandler):
                 return self.reply(400, {'error': '还没写内容'})
             got = [act(ask['do'], t, body) for t in to]
             done, bad = (list(dict.fromkeys(x for g in got for x in g[i])) for i in (0, 1))
+            left = [t for t, g in zip(to, got) if done and g[1] and not g[0]]      # to try again
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             return self.reply(400, {'error': '看不懂这个请求：%s' % e})
-        return self.reply(200, {'done': done, 'bad': bad} if done or bad else {
-            'error': '没有这样的收件人'})
+        return self.reply(200, dict({'left': left} if left else {}, done=done, bad=bad)
+                          if done or bad else {'error': '没有这样的收件人'})
 
 
 clicked = threading.Event()

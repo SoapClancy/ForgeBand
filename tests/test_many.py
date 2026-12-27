@@ -325,6 +325,30 @@ class Many(Panel, Several):
         self.assertEqual(out['done'], ['project', 'c'])
         self.assertEqual(out['bad'], ['b（正被别的程序占着，过一会儿再点一次）'])
 
+    def test_a_letter_goes_again_only_where_it_did_not_arrive(self):
+        """The page keeps the text, and of those who were chosen the ones who did not get it."""
+        roots = [self.another(name) for name in ('b', 'c')]
+        self.hold('import sqlite3, sys; d = sqlite3.connect(sys.argv[1], isolation_level=None);'
+                  " d.execute('BEGIN IMMEDIATE')", os.path.join(roots[0], '.forgeband', 'band.db'))
+        to = [{'project': r, 'agents': [1, 99]} for r in roots]      # 99 left meanwhile
+        out = json.loads(self.ask('/do', 'POST', json.dumps(
+            {'do': 'send', 'to': to, 'body': 'x'}).encode(), X_Band=self.key)[2])
+        self.assertEqual([out['done'], out['left']], [['c'], to[:1]])
+
+    def test_who_was_stopped_alone_stays_so(self):
+        """As the page does it: chosen one by one, and then everybody stops and goes on."""
+        old = self.another('old')
+        self.do('stop', project=old, agents=[1])
+        paused = lambda: {p['name']: (p['paused'], p['together'])
+                          for p in json.loads(self.ask()[2])['projects']}
+        self.assertEqual(paused(), {'project': (False, False), 'old': (True, False)})
+        self.do('stop')
+        self.assertEqual(paused(), {'project': (True, True), 'old': (True, True)})
+        self.do('continue')
+        self.assertEqual(paused(), {'project': (False, False), 'old': (True, False)})
+        self.do('continue', project=old, agents=[1])
+        self.assertEqual(paused()['old'], (False, False))
+
     def test_the_list_of_projects_is_damaged_or_lost(self):
         self.another('b')
         shared = os.path.join(self.tmp, 'local', 'machine.db')
