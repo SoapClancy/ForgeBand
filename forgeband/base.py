@@ -306,7 +306,7 @@ def backup(db, root, keep=10):
         os.makedirs(folder, exist_ok=True)
         with contextlib.closing(sqlite3.connect(part)) as copy:
             db.backup(copy)
-            found = copy.execute('PRAGMA quick_check').fetchone()[0]
+            found = copy.execute('PRAGMA integrity_check').fetchone()[0]
         if found != 'ok':
             return '数据库里有坏的地方（%s），这次没有备份，以前的都留着' % found
         os.replace(part, os.path.join(folder, name))
@@ -351,7 +351,7 @@ def failed(root, e):
     if re.search('malformed|not a database', text):
         with contextlib.suppress(sqlite3.Error), \
                 contextlib.closing(raw(os.path.join(box, 'band.db'), 3)) as db:
-            if one(db, 'PRAGMA quick_check')[0] == 'ok':      # then it is the other one
+            if one(db, 'PRAGMA integrity_check')[0] == 'ok':      # then it is the other one
                 return Stop('团队数据库是好的，坏的是几个项目共用的 %s（%s）。请用户把它挪走，会自己重建；'
                             '占着设备的要重新登记。' % (os.path.join(local(), 'machine.db'), e))
         return broken(root, e)
@@ -360,7 +360,7 @@ def failed(root, e):
         return Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
     why = '正被别的程序占着，过一会儿再试。' if 'locked' in text else '硬盘可能满了或断开了：先腾出地方、接好，再试。' \
         if re.search('full|disk I/O|No space', text) else ''
-    return Stop('出错了：%s（%s）。%s' % (e, type(e).__name__, why and why + '记录没有坏，不用恢复备份。'))
+    return Stop('出错了：%s（%s）。%s' % (e, type(e).__name__, why and why + '记录多半没坏，先别恢复备份。'))
 
 
 def private(folder):
