@@ -26,7 +26,7 @@ def agent_view(db, a):
                    " IN ('ask', 'user')", a['id'])[0]
     busy, since = people.turn(db, a)
     return {'agent': a, 'quiet': quiet, 'doing': doing, 'owes': owes, 'busy': busy, 'since': since,
-            'proven': bool(a['wake_ok']),
+            'proven': bool(a['wake_ok']), 'alone': people.apart(db, a['id']),
             'roles': [people.role_cards()[r][0] for r in people.roles_of(db, a['id'])
                       if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
             'reach': mail.reachable(db, a), 'waiting': a['waiting'] if people.expected(a) else None,
@@ -43,8 +43,8 @@ def needs_user(db, team):
     if since > 3 * 86400 and busy:      # one line for all: other projects need the room
         out.append('要不要接着做：%s没人动了，%d 个聊天手上还有事，可能在等你点一下。不做了就停下它' % (ago(since), len(busy)))
         busy = []
-    deaf = [v for v in busy if v['unread'] and v['agent']['wake_count'] < mail.TRIES and not (
-        v['reach'] or people.apart(db, v['agent']['id'])) and v['quiet'] >= people.IDLE]
+    deaf = [v for v in busy if v['unread'] and v['agent']['wake_count'] < mail.TRIES
+            and not (v['reach'] or v['alone']) and v['quiet'] >= people.IDLE]
     if deaf:      # after the computer was restarted that is all of them
         out.append('点一下 %s：有信没读，但%s收不到' % (
             '、'.join(v['agent']['name'] for v in deaf), '它' if len(deaf) == 1 else '它们'))
@@ -93,8 +93,7 @@ def team_line(v):
         parts += ['别给它大任务'] if v['tight'] else []
     parts.append('在干活' if v['busy'] else ('空闲 %s了' if v['busy'] is False else
                                          '说不准，%s没动静') % ago(now() - v['since']))
-    parts.append('收信' + ('通' if v['reach'] else '不通'))
-    return '｜'.join(parts)
+    return '｜'.join(parts + ['收信' + ('通' if v['reach'] else '不通')] * (not v['alone']))
 
 
 def task_line(db, t):

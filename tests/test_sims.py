@@ -368,6 +368,15 @@ class Kept(test_device.Shared):
         self.opened((PHONE_2, 5), (WATCH_2, 6))
         self.beat()
         self.assertEqual(self.until(), self.t + 1200)
+        self.assertIn('领到了', self.x.run('device', 'claim', PHONE_2, '--for', '接着测'))
+
+    def test_opened_by_the_user_before_its_next_turn(self):
+        self.x.run('end')
+        self.later(1900)
+        self.opened((PHONE_2, 5), (WATCH_2, 6))
+        self.later(60)
+        self.app(self.x, True)
+        self.assertIn('没人登记', self.x.run('device', 'claim', PHONE_2, '--for', '接着测', code=2))
 
     def test_only_the_watch_was_opened_late(self):
         self.x.run('end')
@@ -463,11 +472,11 @@ class Alone(test_device.Shared):
     def test_it_hears_only_of_simulators(self):
         for word in ('只领关着的', NAMES[PHONE_2] + '｜', '关着的模拟器：', NAMES[WATCH_2]):
             self.assertIn(word, self.out)
-        for word in ('每轮开始', 'watch', '你还没有角色', '没有任务', 'band deliver'):
+        for word in ('做任务', 'watch', '你还没有角色', '没有任务', 'band deliver'):
             self.assertNotIn(word, self.out + self.b.run('state').split('\n')[-2])
         self.assertLess(len(self.out), 1100)
-        self.assertNotIn('每轮开始', self.b.run('rules'))
-        self.assertIn('每轮开始', self.b.run('role', '开发'))      # now it takes part in everything
+        self.assertNotIn('做任务', self.b.run('rules'))
+        self.assertIn('做任务', self.b.run('role', '开发'))      # now it takes part in everything
 
     def test_it_claims_like_everybody(self):
         self.assertIn('没人登记', self.b.run('device', 'claim', PHONE_2, '--for', '看一眼', code=2))

@@ -80,7 +80,7 @@ class Shared(Case):
         self.assertIn(PHONE, self.claim(self.a, NAMES[PHONE]))
         out = self.claim(self.b, NAMES[WATCH], PHONE, code=2)
         self.assertIn('%s 在用（project，还有 20 分钟）' % self.a.name, out)
-        self.assertNotIn('Watch', self.a.run('device', 'list'))
+        self.assertNotIn('Watch', self.a.run('device', 'list').split('关着的')[0])
         self.a.run('device', 'release')
         self.claim(self.b, NAMES[WATCH], PHONE)
         out = self.a.run('device', 'list')
@@ -211,7 +211,7 @@ class Shared(Case):
         self.claim(c, PHONE, WATCH)
         c.run('leave', '走了')      # in this project only
         self.assertIn('应用:Foo', c.run('device', 'list'))
-        self.assertNotIn('iPhone', c.run('device', 'list'))
+        self.assertNotIn('iPhone', c.run('device', 'list').split('关着的')[0])
 
     def test_one_thing_however_it_is_typed(self):
         self.claim(self.a, '应用：Foo')
@@ -270,7 +270,7 @@ class Shared(Case):
         self.sims()
         self.outside(self.a)
         until(lambda: not self.waiting())
-        self.assertNotIn('Acme', self.a.run('device', 'list'))
+        self.assertNotIn('Acme', self.a.run('device', 'list').split('关着的')[0])
 
     def test_who_left_gets_nothing_any_more(self):
         x = self.chat('acme-1')

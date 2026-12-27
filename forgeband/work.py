@@ -311,13 +311,16 @@ def ask(db, i, first=None):
 
 
 def since_review(db, me_id, candidate):
-    """For who is asked again: the version it saw last, what changed since, what it must confirm."""
+    """For who is asked: the version it saw last, what changed since, what it has to confirm."""
     i, version = candidate['task'], candidate['version']
+    pending = ['#%d' % r['id'] for r in rows(db, "SELECT * FROM items WHERE task = ? AND"
+               " state = 'fixed' AND kind = 'issue'", i) if confirmer(db, r) in (me_id, None)]
+    pending = ['等你确认：' + '、'.join(pending)] if pending else []
     old = one(db, 'SELECT version FROM candidates c JOIN reviews r ON c.id = r.candidate'
                   ' WHERE c.task = ? AND r.reviewer = ? AND c.id < ? ORDER BY r.id DESC LIMIT 1',
               i, me_id, candidate['id'])
     if not old or not old[0]:
-        return ''
+        return '\n'.join(pending)
     out, code = ['你上次审的是 ' + old[0]], 1
     with contextlib.suppress(Stop):
         if version and not db.in_transaction:
@@ -326,9 +329,7 @@ def since_review(db, me_id, candidate):
     if not code:
         files = text.splitlines()
         out.append('改动 %d 个文件：%s' % (len(files), '、'.join(files[:5] + ['…'] * (len(files) > 5))))
-    pending = ['#%d' % r['id'] for r in rows(db, "SELECT * FROM items WHERE task = ? AND"
-               " state = 'fixed' AND kind = 'issue'", i) if people.heir(db, r['raiser']) == me_id]
-    return '\n'.join(out + (['等你确认：' + '、'.join(pending)] if pending else []))
+    return '\n'.join(out + pending)
 
 
 def chase(db):
@@ -518,7 +519,8 @@ def confirmer(db, row):
     the task, if that chat is no longer there, or is an author in the place of who raised it."""
     who, i = people.heir(db, row['raiser']), row['task']
     a = one(db, 'SELECT * FROM agents WHERE id = ?', who)
-    if who != row['raiser'] and i and wrote(db, who, i) or mail.gone(db, a) or mail.parked(a):
+    if who != row['raiser'] and i and wrote(db, who, i) or mail.gone(db, a) or mail.parked(
+            a) or people.apart(db, who):
         return None
     return who
 

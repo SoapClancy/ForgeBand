@@ -256,9 +256,9 @@ def c_usage(db, c):
 
 def sims():
     d = device.look()
-    return '\n'.join(['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in device.listed()]
-                     + ['｜'.join([s['name'], s['state']] + s['words']) for s in d['devices']] + [
-        '关着的模拟器：' + '、'.join(d['off'])] * bool(d['off'])) or '没人占着什么'
+    used = ['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in device.listed()] + [
+        '｜'.join([s['name'], s['state']] + s['words']) for s in d['devices']]
+    return '\n'.join((used or ['没人占着什么']) + ['关着的模拟器：' + '、'.join(d['off'])] * bool(d['off']))
 
 
 def c_device(db, c):

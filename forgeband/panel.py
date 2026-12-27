@@ -54,7 +54,8 @@ def mood(v):
         return 'bad' if v['stuck'] else 'lost', '说不准，%s没动静' % ago(now() - v['since'])
     if v['doing'] or v['owes']:
         return 'bad' if v['stuck'] else 'off', '歇着，任务做到一半' if v['doing'] else '歇着，还有消息没处理完'
-    return 'idle', '空闲，' + ('没在收信' if not v['reach'] else '叫得醒' if v['proven'] else '还没试过叫醒')
+    return 'idle', '空闲' + ('' if v['alone'] else '，没在收信' if not v['reach'] else
+                           '，叫得醒' if v['proven'] else '，还没试过叫醒')
 
 
 @functools.lru_cache(maxsize=300)
@@ -134,7 +135,7 @@ def snapshot(db, root):
         agents.append({
             'id': a['id'], 'name': a['name'], 'provider': a['provider'], 'roles': v['roles'],
             'mood': colour, 'words': words, 'quiet': round(still), 'paused': bool(v['paused']),
-            'reach': v['reach'], 'proven': v['proven'], 'unread': v['unread'],
+            'reach': v['reach'], 'proven': v['proven'], 'unread': v['unread'], 'alone': v['alone'],
             'woken': a['wake_count'], 'account': quota.account(a), 'joined': a['joined'],
             'said': one(db, 'SELECT coalesce(max(id), 0) FROM messages WHERE %s' % ANSWER,
                         a['id'])[0],

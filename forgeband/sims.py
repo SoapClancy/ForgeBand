@@ -97,11 +97,15 @@ def moved(found, running):
 
 
 def opened(found, running):
-    """{simulator: since when it is up, or the other one of its pair}."""
-    out = {u: running[pid].since for u, (pid, _, _) in inside(running).items()}
-    for pair in (found or ({}, []))[1]:
-        for u in pair - set(out) if pair & set(out) else ():
-            out[u] = max(out[o] for o in pair & set(out))
+    """{simulator: since when it is up, or a test of now has been waiting for it}. If only the other
+    one of its pair is up, that one counts."""
+    (some, pairs), out = found or ({}, []), {}
+    waits = [(running[pid].since, x) for pid, x in tests(some, running).items()]
+    up = {u: running[pid].since for u, (pid, _, _) in inside(running).items()}
+    for u in some:
+        near = {u}.union(*(p for p in pairs if u in p))
+        at = [up[o] for o in ({u} if u in up else near) if o in up]
+        out[u] = min([max(at, default=0)] + [t for t, x in waits if x & near])
     return out
 
 

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 import unicodedata
 from contextlib import closing, suppress
 
@@ -122,15 +123,19 @@ def over(use, running):
     return stand(use, running) == 'free'
 
 
-def at_work(use):
-    """Whoever claimed it is in the middle of a turn, or nobody can tell why not."""
+def at_work(use, by=float('inf')):
+    """Whoever claimed it is in the middle of a turn that began by then, or nobody can tell."""
     if not os.path.isdir(os.path.join(use['root'], base.BOX)):
         return False      # the whole project is gone
     try:
         with closing(base.open_box(use['root'], wait=3)) as db:
             old = people.taken(db, use['agent'])
             a = old and one(db, 'SELECT * FROM agents WHERE id = ?', people.heir(db, old))
-            return bool(a and not a['left_at'] and people.turn(db, a)[0])
+            busy, since = people.turn(db, a) if a and not a['left_at'] else (False, 0)
+            app = busy and a['session'] and people.mark(
+                a['adapter'], a['session'], time.monotonic() // 2)
+            # what it says itself is as new as its last command
+            return bool(busy) and min(since, app[1] if app and app[0] else since) <= by
     except (OSError, sqlite3.Error, Stop):
         return True
 
@@ -151,8 +156,8 @@ def renew(all_, found, running):
     that may be something else by now."""
     moved, opened = sims.moved(found, running), sims.opened(found, running)
     for u in rows(all_, 'SELECT * FROM uses'):
-        me = u['thing'], u['who'], u['until']
-        if opened.get(u['thing'], 0) > end(u) and not at_work(u):
+        me, at = (u['thing'], u['who'], u['until']), opened.get(u['thing'], 0)
+        if at > u['until'] + WAIT and not at_work(u, at):
             # the user may have opened it, or an AI without this tool: nobody has claimed that
             all_.execute('DELETE FROM uses WHERE (thing, who, until) = (?, ?, ?)', me)
             tell(u, '%s 到点没续，后来又被别人打开了，可能是用户自己：它不再归你，别用也别关' % u['name'])
@@ -190,8 +195,8 @@ def claim(db, agent, words, why, minutes=None, asked=False, at=None):
             raise Stop('用户叫停了，额度到线了，或你已经交班：没领。能接着做了，要用再领。')
         with tx(all_):
             every, dark = rows(all_, 'SELECT * FROM uses'), ()      # old versions wrote some twice
-            if not asked and any(SIM.match(u['thing']) and u['thing'] in want and u['who'] != who
-                                 and now() >= end(u) for u in every):
+            if not asked and any(SIM.match(u['thing']) and u['thing'] in want
+                                 and now() >= u['until'] + WAIT for u in every):
                 seen_ = sims.listed(5), sims.programs()      # now that nobody can change anything
                 renew(all_, *seen_)
                 dark, running = sims.unsure(*seen_, want), look_()

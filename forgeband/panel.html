@@ -540,7 +540,8 @@ const NEWER = new Error("newer");
 async function get(url, wait) {      // what a newer dashboard says, this page may not understand: it loads itself again
   const r = await fetch(url, { signal: AbortSignal.timeout(wait) });
   if (r.headers.get("X-Run") === "{{RUN}}") return r;
-  if (![$("body").value, $("line").value, ...drafts.values()].some(x => x.trim()) && $("naming").hidden) location.reload();
+  stash();
+  if (![$("body").value, ...drafts.values()].some(x => x.trim()) && $("naming").hidden) location.reload();
   throw NEWER;
 }
 const drafts = new Map(), whom = () => JSON.stringify([shown.project, shown.agent]);      // half a reply to each
@@ -603,7 +604,7 @@ function agent(p, a) {
   return [h("div", "now", mark(a.mood), a.words),
     facts([["角色", rolesOf(a).join("、")], ["模型", runs(a)], ["上下文", a.about.context !== undefined ? meter("", a.about.context, "", 60, 85) : a.about.context_tokens ? big(a.about.context_tokens) + " token" : ""],
       ["负责的", p.tasks.filter(t => t.owner === a.name).map(t => link(p, t, (a.doing.find(d => d.title === t.title) || {}).since))], ["等它审的", p.tasks.filter(t => t.waits.includes(a.name)).map(t => link(p, t))]]),
-    fold("more", "more", h("summary", "chevron", "更多 "), facts([["项目", p.name], ["加入", clock(a.joined)], ["收信", (a.reach ? "通" : "不通") + (a.proven ? "" : "，还没试过")],
+    fold("more", "more", h("summary", "chevron", "更多 "), facts([["项目", p.name], ["加入", clock(a.joined)], ["收信", a.alone ? "只用模拟器，运行 band 时才看信" : (a.reach ? "通" : "不通") + (a.proven ? "" : "，还没试过")],
       ["一共用了", a.about.tokens ? big(a.about.tokens) + " token" : ""], ["变过的", full && full.changes ? full.changes.length ? full.changes.map(c => h("div", "", clock(c.at) + "　" + c.body)) : "角色和模型都没变过" : ""]]), false)];
 }
 function event(key, sign, what, who, when, text) {      // one line; the whole text one click away
