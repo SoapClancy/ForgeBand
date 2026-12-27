@@ -75,7 +75,7 @@ const answers = async (url, o) => {
 const NOW = 1800000000;
 const agent = (id, name, more) => Object.assign({ id, name, provider: "claude", roles: ["开发"], mood: "idle", words: "空闲，叫得醒", quiet: 5, paused: false, reach: true, proven: true, unread: 0, woken: 0, account: "claude", joined: NOW, said: 0, about: {}, quota: [], doing: [] }, more);
 const proj = (name, agents, more) => Object.assign({ path: "/" + name, name, paused: false, together: false, needs: [], agents, kept: {}, tasks: [], sent: [], disputes: [], steps: [] }, more);
-const data = (projects, now) => ({ now: now || NOW, version: "0", projects, wrong: null, uses: [] });
+const data = (projects, now) => ({ now: now || NOW, version: "0", projects, wrong: null, uses: [], board: [] });
 const id = x => document.getElementById(x), settle = () => drainMicrotasks();
 const T = {};
 function start(w) { globalThis.world = w; build(PAGE, body); (0, eval)(SCRIPT + "\n;Object.assign(globalThis.T0, { load, look, draw, show, hide, picked, only, toggle, keyOf, targets });"); settle(); return globalThis.T0; }

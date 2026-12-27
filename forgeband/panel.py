@@ -13,7 +13,7 @@ import time
 import unicodedata
 import urllib.parse
 
-from . import base, device, mail, people, quota, view, work
+from . import base, board, device, mail, people, quota, view, work
 from .base import Stop, ago, now, one, rows, tx
 
 PORT = 4717
@@ -245,10 +245,11 @@ def data():
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
                 '这个项目的记录打不开，要你决定怎么办'], 'broken': str(base.failed(root, e))})
     try:
-        uses = device.listed()
+        uses, said = device.listed(), board.everything(called)
     except (OSError, sqlite3.Error):
-        uses = []
-    return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses}
+        uses, said = [], []
+    return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses,
+            'board': said}
 
 
 nothing = {'ok': False, 'devices': [], 'needs': [], 'off': [], 'all': None}
@@ -288,9 +289,10 @@ def rename(db, agent, name):
     db.execute('UPDATE agents SET name = ? WHERE id = ?', (name, agent['id']))
     db.execute('UPDATE OR REPLACE readings SET account = ? WHERE account = ?', (name, old))
     base.note(db, None, '把 %s 改名为 %s' % (old, name))
-    with contextlib.suppress(OSError, sqlite3.Error), contextlib.closing(base.machine()) as shared:
+    with contextlib.suppress(OSError, sqlite3.Error), contextlib.closing(board.shared()) as shared:
         shared.execute('UPDATE uses SET agent = ? WHERE agent = ? AND root = ?',
                        (name, old, base.get(db, 'root')))
+        board.renamed(shared, old, name, base.get(db, 'root'))
 
 
 def retitle(db, root, roots, name):
@@ -408,6 +410,11 @@ class Page(http.server.BaseHTTPRequestHandler):
         try:
             ask = json.loads(self.rfile.read(size))
             body = (ask.get('body') or '').strip()
+            if ask['do'] == 'board':
+                told = board.decide(int(ask['to']['remark']), body, ask['to'].get('state'))
+                clicked.set()
+                return self.reply(200, {'done': told or ['留言板'], 'bad': [] if told else [
+                    '做 ForgeBand 的项目里现在没有 AI，还没人收到']})
             if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name'):
                 raise ValueError(ask['do'])
             to = ask.get('to') or {}
@@ -427,6 +434,8 @@ class Page(http.server.BaseHTTPRequestHandler):
             left = [t for t, g in zip(to, got) if done and g[1] and not g[0]]      # to try again
         except (ValueError, LookupError, TypeError, AttributeError) as e:
             return self.reply(400, {'error': '看不懂这个请求：%s' % e})
+        except (Stop, sqlite3.Error, OSError) as e:      # of the board; projects say it themselves
+            return self.reply(200, {'error': '没记下来：%s' % e})
         return self.reply(200, dict({'left': left} if left else {}, done=done, bad=bad)
                           if done or bad else {'error': '没有这样的收件人'})
 

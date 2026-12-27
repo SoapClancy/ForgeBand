@@ -121,7 +121,7 @@ class Seen(unittest.TestCase):
             self.assertIn(state, by[name]['state'])
             self.assertEqual(got['needs'], ['1 台模拟器两小时没动静，是不是忘了关'] * (mood == 'wait'))
             self.assertEqual('没登记' in by[name]['words'], not uses)
-            self.assertEqual(got['off'], ['Apple Watch Ultra 4 - Claude', 'iPhone 17 - Claude - 2'])
+            self.assertEqual([x for _, x in got['off']], ['Apple Watch Ultra 4 - Claude', 'iPhone 17 - Claude - 2'])
 
     def test_who_uses_it(self):
         up = {**booted(A, 5, T - 9000), **test(9, T - 600)}
@@ -176,12 +176,16 @@ class Seen(unittest.TestCase):
         for said, good in (('', 0), ('{', 0), ('[]', 0), ('{"devices": {"x": [{}]}}', 0),
                            ('{"devices": {"x": [3]}}', 0), ('{"devices": 3}', 0),
                            (json.dumps({'devices': {'a.b.iOS-27-3': [one]}}), 0),      # half of it
-                           (json.dumps({'devices': {'a.b.iOS-27-3': [one]}, 'pairs': {}}), 1)):
+                           (json.dumps({'devices': {'a.b.iOS-27-3': [one]}, 'pairs': {}}), 1),
+                           (json.dumps({'devices': {'a.b.iOS-27-3': [dict(
+                               one, deviceTypeIdentifier='t')]}, 'pairs': {}, 'devicetypes': [
+                                   {'identifier': 't', 'name': 'iPhone 17'}]}), 2)):
             with open(path, 'w') as f:
                 f.write("#!/bin/sh\nprintf '%%s' '%s'\n" % said)
             os.chmod(path, 0o755)
             self.assertEqual(sims.listed(), good and ({A: {
-                'udid': A, 'name': 'x', 'on': True, 'system': 'iOS 27.3'}}, []) or None, said)
+                'udid': A, 'name': 'x', 'on': True, 'system': 'iOS 27.3',
+                'kind': 'iPhone 17' if good == 2 else ''}}, []) or None, said)
 
     def test_whose_project_it_is(self):
         folder = os.path.realpath(tempfile.mkdtemp())

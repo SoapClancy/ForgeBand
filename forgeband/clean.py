@@ -1,5 +1,6 @@
-"""What a closed task leaves behind. Files are deleted only in .forgeband/tmp/<number of the task>,
-and only what exists elsewhere too or was never kept in Git. Everything else stays and is named."""
+"""What a closed task leaves behind. Files are cleared only in .forgeband/tmp/<number of the task>,
+and only what exists elsewhere too or was never kept in Git. That may still be wanted, so what is
+not big waits in .forgeband/trash for a week. Everything else stays and is named."""
 import os
 import shlex
 import shutil
@@ -9,6 +10,7 @@ from . import base, work
 from .base import now, rows, tx
 
 DAYS = 30              # after this long only the summary of a closed task stays
+WEEK, HEAVY = 7, 200 * 1024 ** 2      # days in the trash; bytes: a build, not somebody's notes
 BIG = 10 * 1024 ** 2   # kB: a project folder that needs a word to the user
 # Where a build puts what it fetches, and the file beside that: SwiftPM and Xcode, CMake
 BUILT = {'checkouts': ['workspace-state.json'], '_deps': ['CMakeCache.txt'],
@@ -71,10 +73,28 @@ def only_here(d, version):
     return changed(d) or ('有不在任何分支上的提交' if failed or lost else None)
 
 
-def remove(path, busy, version):
-    """Delete one thing. Returns why it is still there, or None."""
+def aside(path, trash):
+    """Not in Git, and nobody may have looked: a list, a log. Only what is big is gone at once."""
+    size = sum(os.lstat(os.path.join(d, n)).st_size for d, _, names in os.walk(path) for n in (
+        names)) if os.path.isdir(path) else os.lstat(path).st_size
+    if 0 < size <= HEAVY and not os.path.islink(path):
+        os.makedirs(trash, exist_ok=True)
+        os.rename(path, os.path.join(trash, os.path.basename(path)))
+        os.utime(trash, (now(), now()))
+    else:
+        shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.remove(path)
+
+
+def empty(trash):
+    for name in os.listdir(trash) if os.path.isdir(trash) else ():
+        if os.path.getmtime(os.path.join(trash, name)) < now() - WEEK * 86400:
+            shutil.rmtree(os.path.join(trash, name), ignore_errors=True)
+
+
+def remove(path, busy, version, trash):
+    """Clear one thing away. Returns why it is still there, or None."""
     if os.path.islink(path) or not os.path.isdir(path):
-        return os.remove(path)
+        return aside(path, trash)
     if any((w + os.sep).startswith(base.real(path) + os.sep) for w in busy):
         return '别的任务在用，或有人还没审完、在等回话，别动'
     found = checkouts(path)
@@ -88,7 +108,7 @@ def remove(path, busy, version):
             why = '锁着，解锁再删' if 'locked' in inside else '有子模块，先看它里面有没有别处没有的提交' if (
                 'modules' in inside) else '沙盒里写不了 .git，或在用'
             return 'Git 不肯删 %s：%s' % (os.path.basename(d), why)
-    return shutil.rmtree(path) if os.path.isdir(path) else None
+    return aside(path, trash) if os.path.isdir(path) else None
 
 
 def files(db, root, i, here):
@@ -96,6 +116,9 @@ def files(db, root, i, here):
     os.chdir(root)      # Git does nothing in a folder that is gone
     tmp = os.path.join(base.real(root), base.BOX, 'tmp')
     top, kept, live = os.path.join(tmp, str(i)), [], work.live(db, i)
+    trash = os.path.join(base.real(root), base.BOX, 'trash')
+    empty(trash)
+    trash = os.path.join(trash, str(i))
     active = rows(db, "SELECT id, workdir FROM tasks WHERE state NOT IN ('closed', 'dropped')")
     # Where it was, and by the place in tmp: the project may have been moved since
     busy = [base.real(w) for t in active for w in (
@@ -114,7 +137,7 @@ def files(db, root, i, here):
         whole = base.real(top) in busy or top in checkouts(top) or set(BUILT) & set(os.listdir(top))
         for path in [top] if whole else [os.path.join(top, n) for n in sorted(os.listdir(top))]:
             try:
-                why = remove(path, busy, live and live['version'])
+                why = remove(path, busy, live and live['version'], trash)
             except (OSError, base.Stop) as e:
                 why = '没删成：%s' % e
             if why:
@@ -122,6 +145,9 @@ def files(db, root, i, here):
         with base.contextlib.suppress(OSError):      # something is left, or was just written there
             os.rmdir(top)
     out = ['这些没删，看看要不要：'] + kept if kept else []
+    if os.path.isdir(trash):
+        out.append('没进 Git 的挪到了 %s，%d 天后删：%s。还要用的现在搬走。' % (
+            trash, WEEK, '、'.join(sorted(os.listdir(trash))[:9])))
     other = sorted(set(os.listdir(tmp) if os.path.isdir(tmp) else ())
                    - {str(t['id']) for t in active} - {str(i), '.DS_Store'}
                    - {os.path.relpath(w, base.real(tmp)).split(os.sep)[0] for w in busy})

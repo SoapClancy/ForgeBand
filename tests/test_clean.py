@@ -37,6 +37,9 @@ class Closing(Case):
         self.a.run('deliver', 1)
         return self.a.run(*more, 'task', 'close', 1, '画好了', cwd=cwd, code=code)
 
+    def trash(self, *path):
+        return os.path.join(self.project, '.forgeband', 'trash', *path)
+
     def left(self):
         return sorted(os.listdir(self.top)) if os.path.isdir(self.top) else None
 
@@ -59,6 +62,26 @@ class Closing(Case):
         self.assertEqual(self.git('log', '-1', '--format=%s', 'code'), 'on its branch')
         self.assertEqual(len(self.git('worktree', 'list').splitlines()), 1)
         self.assertEqual(self.git('rev-parse', 'main'), self.first)      # not through the link
+
+    def test_what_was_never_in_git_waits_for_a_week(self):
+        """Somebody closes the task and only then thinks of the list."""
+        self.tree('code')
+        self.put('清单.md', text='还差三处')
+        self.put('logs', 'run.txt')
+        os.mkdir(os.path.join(self.top, 'empty'))
+        with open(self.put('build'), 'wb') as f:
+            f.truncate(201 * 1024 ** 2)      # too much to keep, and takes no room here
+        out = self.close()
+        self.assertIsNone(self.left())
+        self.assertIn('7 天后删：logs、清单.md。', out)
+        self.assertEqual(sorted(os.listdir(self.trash('1'))), ['logs', '清单.md'])
+        for n, there in ((2, True), (3, False)):
+            self.later(4 * 86400)
+            self.a.run('task', 'add', '下一件', '--risk', '低')
+            self.a.run('task', 'claim', n)
+            self.a.run('task', 'drop', n, '不用了')
+            self.assertEqual(os.path.exists(self.trash('1', '清单.md')), there)
+        self.assertEqual(self.git('status', '--porcelain'), '')
 
     def test_what_exists_only_there_stays(self):
         changed, new, lost = self.tree('changed'), self.tree('new'), self.tree('lost', '--detach')
@@ -466,10 +489,11 @@ class Closing(Case):
         with open(os.path.join(self.project, '.git', 'info', 'exclude'), 'a') as f:
             f.write('cache\n')
         self.put('code', 'cache', 'mod', 'f')
-        self.locked(os.path.join(code, 'cache', 'mod'))
-        out = self.close()
-        self.assertIn('没删成', out)
+        os.chmod(os.path.join(code, 'cache', 'mod'), 0o555)
+        out, rest = self.close(), self.trash('1', 'code', 'cache', 'mod')
+        self.addCleanup(os.chmod, rest, 0o755)
         self.assertNotIn('Git 不肯删', out)
+        self.assertEqual((self.left(), os.listdir(rest)), (None, ['f']))
         self.assertEqual(len(self.git('worktree', 'list').splitlines()), 1)
 
     def test_the_folder_itself_may_not_go(self):

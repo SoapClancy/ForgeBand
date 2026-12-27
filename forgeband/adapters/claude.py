@@ -12,7 +12,7 @@ MANUAL_QUOTA = True
 SIZE = ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
 
 NOTES = """收信：用 Bash 工具的 run_in_background 运行 `band watch`。有信它就结束，应用会接着跑这个聊天。
-额度：认领任务前和交付后，各用 get_usage 工具读一次并登记：`band usage 5h:已用:恢复时间 7d:已用:恢复时间`。
+额度：别处读不到，网页上的数全靠你们登记。认领任务前、交付后、状态行提醒时，用 get_usage 工具读一次再登记：`band usage 5h:已用:恢复时间 7d:已用:恢复时间`。
 你用的模型在每周里另有一条的，再加一条 `模型7d:已用:恢复时间`。
 别的 Claude 聊天收不到信时：用 SendMessage 发一句「运行 {band} inbox」，收件人编号在 `band who`。
 派子任务时写明：只许看 `band state`，不要运行别的 band 命令。工具分不清子任务和你。"""

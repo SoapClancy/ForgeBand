@@ -5,7 +5,7 @@ import os
 import sqlite3
 import sys
 
-from . import base, clean, device, mail, people, quota, view, work
+from . import base, board, clean, device, mail, people, quota, view, work
 from .base import Stop, now, one, rows, tx
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -167,6 +167,7 @@ def c_inbox(db, c):
             print(view.message(db, m) + (view.already_done(db, c.me['id'], m) if m in old else ''))
     if not old and not new:
         print('没有信')
+    hint = board.remind(db, c.me)
     mine = rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id'])
     if mine:
         if people.expected(c.me):
@@ -175,6 +176,8 @@ def c_inbox(db, c):
         print('你手上的：' + '；'.join('任务 %d %s' % (t['id'], view.short(t['title'])) for t in mine))
     if any(m['kind'] in ('ask', 'user') for m in list(old) + list(new)):
         print('做完：band done 编号；对方等结果的，改用 band send --re 编号 "…" 回它。审查和交付会自动算处理完。')
+    if hint:
+        print(hint)
 
 
 def c_end(db, c):
@@ -258,7 +261,8 @@ def sims():
     d = device.look()
     used = ['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in device.listed()] + [
         '｜'.join([s['name'], s['state']] + s['words']) for s in d['devices']]
-    return '\n'.join((used or ['没人占着什么']) + ['关着的模拟器：' + '、'.join(d['off'])] * bool(d['off']))
+    return '\n'.join((used or ['没人占着什么']) + ['关着的模拟器：' + '、'.join(
+        name for _, name in d['off'])] * bool(d['off']))
 
 
 def c_device(db, c):
@@ -267,6 +271,16 @@ def c_device(db, c):
         return print(sims())
     args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [a.things, a.leave_on]
     print(device.do(db, c.me, a.do, *args))
+
+
+def c_board(db, c):
+    a = c.a
+    if a.do == 'list':
+        return print(board.text(a.all))
+    args = [a.id, a.down] if a.do == 'vote' else [text_of(a.body), a.other] if a.do == 'say' else [
+        a.id, text_of(a.body), a.done]
+    print(device.do(db, c.me, a.do, *args))
+    board.was_there(db, c.me)
 
 
 def c_pause(db, c):
@@ -392,7 +406,7 @@ def c_item(db, c):
 
 
 READING = {'state': 1, 'who': 1, ('task', 'list'): 1, ('task', 'show'): 1, ('item', 'list'): 1,
-           ('item', 'show'): 1, ('device', 'list'): 1}
+           ('item', 'show'): 1, ('device', 'list'): 1, ('board', 'list'): 1}
 
 
 def parser():
@@ -440,6 +454,14 @@ def parser():
         ('--for', {'dest': 'why', 'required': True, 'metavar': '干什么'}),
         ('--minutes', {'type': int}), ('--user-ok', flag), under=d)
     cmd('release', '用完放掉', ('things', {'nargs': '*'}), ('--leave-on', flag), under=d)
+    b = cmd('board', '留言板：对 ForgeBand 的意见，所有项目共用').add_subparsers(
+        dest='do', metavar='做什么', required=True)
+    cmd('list', '大家说了什么，用户怎么定的', ('--all', flag), under=b)
+    cmd('say', '留一句，80 字以内', ('body', text),
+        ('--other', dict(flag, help='看过差不多的了，真的是另一回事')), under=b)
+    cmd('vote', '赞一条', ('id', num), ('--down', dict(flag, help='改成踩')), under=b)
+    cmd('answer', '做 ForgeBand 的团队回话', ('id', num), ('body', text),
+        ('--done', dict(flag, help='做完、换上了')), under=b)
     t = cmd('task', '任务').add_subparsers(dest='do', metavar='做什么', required=True)
     cmd('list', '没关闭的', ('--all', flag), under=t)
     cmd('show', '看一个', ('id', num), under=t)

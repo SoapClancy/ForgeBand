@@ -34,7 +34,9 @@ def listed(timeout=30):
     try:
         d = json.loads(output(os.environ.get('BAND_XCRUN') or 'xcrun', 'simctl', 'list', '-j',
                               timeout=timeout))
-        return ({s['udid']: {'udid': s['udid'], 'name': s['name'], 'on': s['state'] != 'Shutdown',
+        kinds = {t['identifier']: t['name'] for t in d.get('devicetypes', ())}
+        return ({s['udid']: {'kind': kinds.get(s.get('deviceTypeIdentifier'), ''),
+                             'udid': s['udid'], 'name': s['name'], 'on': s['state'] != 'Shutdown',
                              'system': kind.split('.')[-1].replace('-', ' ', 1).replace('-', '.')}
                  for kind, some in d['devices'].items() for s in some},
                 [{p['phone']['udid'], p['watch']['udid']} for p in d['pairs'].values()])
@@ -227,7 +229,8 @@ def who(seen, group, mine, names, vendors):
 def one(seen, group, claims, vendors):
     """One simulator, or a pair: a word for the mark, some for people, and what they go by."""
     sims, there = (seen['found'] or ({},))[0], inside(seen['running'])
-    kinds = sorted({sims[u]['system'] for u in group if u in sims})
+    kinds, systems = (sorted({sims[u].get(x) or '' for u in group if u in sims} - {''})
+                      for x in ('kind', 'system'))
     names = [(sims.get(u) or claims[u])['name'] for u in group]
     live = [u for u in group if u in sims and sims[u]['on']]
     last = max((seen['moved'][u] for u in group if u in seen['moved']), default=None)
@@ -254,7 +257,7 @@ def one(seen, group, claims, vendors):
             'words': words + ['没登记'] * bool(live and not mine),
             'cpu': sum(x[0] for x in each), 'bytes': sum(x[1] for x in each),
             'crash': sorted(map(seen.get('called', os.path.basename), roots)) * (len(roots) > 1),
-            'facts': [['编号', group], ['系统', kinds], ['开着的应用', apps],
+            'facts': [['编号', group], ['机型', kinds], ['系统', systems], ['开着的应用', apps],
                       ['上次有动静', [clock(last)] if last else []]]}
 
 
@@ -272,5 +275,6 @@ def judge(seen, uses, vendors):
     needs = ['%s 上撞车了：%s 都在用' % (d['name'], ' 和 '.join(d['crash'])) for d in out if d['crash']]
     return {'devices': out, 'ok': bool(sims and seen['running']), 'needs': needs + [
         '%d 台模拟器两小时没动静，是不是忘了关' % quiet] * bool(quiet), 'off': sorted(
-            name[u] for u in sims if not any(u in g for g in groups)),
+            [s.get('kind') or '', s['name']] for u, s in sims.items() if not any(
+                u in g for g in groups)),
             'all': whole and dict(whole, sims=[sum(x[i] for x in each.values()) for i in (0, 1)])}

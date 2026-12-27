@@ -181,7 +181,7 @@ def paused(db, agent):
 def pause(db, ids=None):
     """The user stops everyone, or only some. Nothing starts again by itself."""
     if ids is None:
-        base.put(db, 'paused', str(now()))
+        base.put(db, 'paused', base.get(db, 'paused') or str(now()))      # or 'apart', see panel.py
         db.execute('UPDATE agents SET paused = NULL WHERE paused = 0')
     for i in ids or ():
         db.execute('UPDATE agents SET paused = ? WHERE id = ?', (now(), i))

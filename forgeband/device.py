@@ -360,7 +360,7 @@ def serve(db, of=''):
         for r in rows(db, waiting):
             _, at, i = r['key'].split('-')
             agent = one(db, 'SELECT * FROM agents WHERE id = ?', i)
-            gone, kind = not agent or agent['left_at'] or agent['successor'], 'ask'
+            gone, kind, what = not agent or agent['left_at'] or agent['successor'], 'ask', None
             try:
                 what, args = json.loads(r['value'])
                 said = DO[what](db, agent, *args, at=float(at))
@@ -372,6 +372,7 @@ def serve(db, of=''):
             with tx(db):
                 db.execute('DELETE FROM meta WHERE key = ?', (r['key'],))
                 if not gone:
-                    mail.post(db, None, [agent['id']], kind, '你要的设备：' + (
+                    head = '留言板：' if what in ('say', 'vote', 'answer') else '你要的设备：'
+                    mail.post(db, None, [agent['id']], kind, head + (
                         said.encode('utf-8', 'replace').decode()))
     return one(db, waiting)

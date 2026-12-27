@@ -259,7 +259,7 @@ class Script(unittest.TestCase):
     def test_an_answer_shows_on_the_tab(self):
         self.js("""
             refresh(data([p(), proj("q", [agent(1, "claude-c", { said: 9 })]), proj("r", [B])]));
-            same(answered(), [["p", false], ["q", true], ["r", false], ["模拟器", false]]);
+            same(answered(), [["p", false], ["q", true], ["r", false], ["留言板", false], ["模拟器", false]]);
             go("#/q"); same(answered()[1], ["q", true]);
             open("/q", 1); same(answered()[1], ["q", true]);      // until it was read
             T.hide(); same(answered()[1], ["q", false]);""")
@@ -328,7 +328,7 @@ class Sims(unittest.TestCase):
 
     def test_each_and_all_together(self):
         self.js(SIMS + """
-            looked(seen([sim_("手机"), sim_("手表", { on: false, mood: "open", state: "登记着，还没开" })], { off: ["旧的一", "旧的二"] }));
+            looked(seen([sim_("手机"), sim_("手表", { on: false, mood: "open", state: "登记着，还没开" })], { off: [["", "旧的一"], ["", "旧的二"]] }));
             says("sims", "91%", "共 64 GB，其中模拟器 14.0 GB", "很忙", "其中模拟器 23%", "手机", "在用", "甲（一）登记着：量内存",
                 "7%", "3.5 GB", "登记着，还没开", "关着的 2 台", "旧的一", "旧的二", "iOS 27.3");
             same([id("few").textContent, id("answer").textContent], ["模拟器 1", "1 台模拟器开着"]);
@@ -338,10 +338,11 @@ class Sims(unittest.TestCase):
 
     def test_those_that_are_off_stand_by_model(self):
         self.js(SIMS + """
-            looked(seen([], { off: ["iPad Pro (12.9-inch) - ForgeBand 01", "iPhone 17 Pro Max - ForgeBand 01", "iPhone 17 Pro Max - ForgeBand 02", "iPhone 17 Pro Max - Claude", "iPhone Air"] }));
+            looked(seen([], { off: [["", "iPad Pro - ForgeBand 01"], ["iPhone 17", "iPhone 17"], ["iPhone 17", "iPhone 17 Pro 测试"], ["iPhone 17 Pro Max", "iPhone 17 Pro Max - Claude"],
+                ["iPhone 17 Pro Max", "iPhone 17 Pro Max - ForgeBand 01"], ["iPhone 17 Pro Max", "小明试用"], ["iPhone Air", "iPhone Air：备用"]] }));
             same(id("sims").querySelectorAll(".kind").map(r => [r.kids[0].textContent, r.kids[1].textContent, r.kids[2].kids.map(x => x.textContent)]), [
-                ["iPad Pro (12.9-inch)", "1 台", ["01"]], ["iPhone 17 Pro Max", "3 台", ["01", "02", "Claude"]], ["iPhone Air", "1 台", ["没编号"]]]);
-            same(id("sims").querySelectorAll(".role")[1].title, "iPhone 17 Pro Max - ForgeBand 01");""")
+                ["iPad Pro", "1 台", ["01"]], ["iPhone 17", "2 台", ["没改名", "iPhone 17 Pro 测试"]], ["iPhone 17 Pro Max", "3 台", ["Claude", "01", "小明试用"]], ["iPhone Air", "1 台", ["备用"]]]);
+            same(id("sims").querySelectorAll(".role")[4].title, "iPhone 17 Pro Max - ForgeBand 01");""")
 
     def test_other_things_in_use(self):
         self.js(SIMS + """

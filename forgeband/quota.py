@@ -14,6 +14,7 @@ from .base import Stop, now, one, rows, tx
 WARN, FULL = (80, 90), (90, 97)      # percent used: windows under a day, longer ones
 AFTER = 300                          # wait this long after the published reset
 TURN = 600                           # the first chat after a reset has this long to prove it works
+ASK = 900                            # where only a chat can look it up: how old it may get
 
 
 def account(agent):
@@ -136,7 +137,7 @@ def advice(db, agent, remind=True):
                ' --stop "在做什么、下一步、没提交的在哪"，再 band end' % base.clock(stop)
     readings, hint = known(db, agent), ''
     at = max([r['at'] for r in readings] or [0])
-    if remind and people.adapter(agent).MANUAL_QUOTA and now() - at > 3600:
+    if remind and people.adapter(agent).MANUAL_QUOTA and now() - at > ASK:
         with suppress(sqlite3.Error):      # in a sandbox it may not write: then not this time
             if at or db.execute('INSERT OR IGNORE INTO meta VALUES (?, 1)', (
                     'quota-hint-%d' % agent['id'],)).rowcount:

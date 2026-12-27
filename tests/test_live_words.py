@@ -30,9 +30,9 @@ class Words(Case):
             db.execute("DELETE FROM meta WHERE key = 'quota-hint-1'")
             self.assertIn('登记', quota.advice(db, a))
             self.assertFalse(quota.advice(db, a))
-            quota.keep(db, [(quota.account(a), 300, 25, self.t+900, self.t-3601)])
-            self.assertIn(base.clock(self.t-3601), quota.advice(db, a))
-            quota.keep(db, [(quota.account(a), 300, 26, self.t+900, self.t-3600)])
+            quota.keep(db, [(quota.account(a), 300, 25, self.t+900, self.t-901)])
+            self.assertIn(base.clock(self.t-901), quota.advice(db, a))
+            quota.keep(db, [(quota.account(a), 300, 26, self.t+900, self.t-900)])
             self.assertFalse(quota.advice(db, a))
 
     def test_summary(self):
