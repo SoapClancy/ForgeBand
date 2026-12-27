@@ -156,7 +156,7 @@ class Waking(Mail):
 
     def test_each_window_counts_on_its_own(self):
         week = self.t + 90000
-        self.quota((300, 95, self.t + 3600), (10080, 97, week))
+        self.quota((300, 95, self.t + 3600), (10080, 98, week))
         self.letter()
         self.later(4000)
         self.a.run('inbox')
@@ -166,7 +166,7 @@ class Waking(Mail):
         self.assertEqual(self.pokes(), 1)
 
     def test_nearly_empty_is_not_empty(self):
-        self.quota((300, 89, self.t + 3600), (10080, 96, self.t + 90000))
+        self.quota((300, 94, self.t + 3600), (10080, 97, self.t + 90000))
         self.letter()
         self.assertEqual(self.pokes(), 1)
 

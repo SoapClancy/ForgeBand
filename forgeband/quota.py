@@ -167,10 +167,10 @@ def advice(db, agent, remind=True):
                     'quota-hint-%d' % agent['id'],)).rowcount:
                 hint = '额度%s，先用 band usage 登记。' % (
                     '是 %s 登记的' % base.clock(at) if at else '还没登记')
-    high, free = tight(db, agent), passed(db, agent)
+    high = tight(db, agent)
     return hint + ('额度快用完（%s 已用 %d%%），%s' % (
         span(high[-1]['minutes']), high[-1]['used'], '用户放行了：照常干，到 %d%% 再停' % LAST
-        if free else '别接大任务') if high else '')
+        if passed(db, agent) else '别接大任务') if high else '')
 
 
 def parse(agent, text):
