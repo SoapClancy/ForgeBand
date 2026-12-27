@@ -204,9 +204,9 @@ class Names(Case):
 
     def test_every_vendor_may_use_git(self):
         """The user: no AI is kept from it. A sandbox is a reason to ask, not to leave it undone."""
-        out = self.chat('chatgpt-1').run('join')
+        out = self.chat('chatgpt-1').run('join').replace('\n', '')
         self.assertIn('自己写的代码自己管 Git：开自己的 worktree 和分支、添加、提交', out)
-        self.assertIn('用户在这个聊天里同意了合并或\n推送，也照样申请', out)
+        self.assertIn('用户在这个聊天里同意了合并或推送，也照样申请', out)
 
 
 class NoSessionNumber(Case):
