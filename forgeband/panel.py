@@ -162,6 +162,9 @@ def snapshot(db, root):
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
             'together': bool(base.get(db, 'paused')),
             'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
+            'gone': [r['name'] for r in rows(      # somebody may take over from them
+                db, 'SELECT name FROM agents WHERE successor IS NULL AND left_at > ?'
+                    ' ORDER BY left_at DESC LIMIT 5', now() - 7 * 86400)],
             'tasks': [job(db, t, moods) for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
                 dict({k: s[k] for k in ('at', 'who', 'id', 'title', 'what')},

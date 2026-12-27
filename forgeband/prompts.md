@@ -116,7 +116,7 @@ ForgeBand 换新版了，以后都用 `{band}`。先停掉你自己开的旧的�
 
 ## 重装 skill | 终端
 用在：想让以后新开的聊天，听到「用 ForgeBand」就用这个版本。第一次安装也是这一条。
-for d in ~/.claude ~/.codex; do mkdir -p $d/skills/forgeband && sed "s#[{]band[}]#{工具}#g" {文件夹}/skill/SKILL.md > $d/skills/forgeband/SKILL.md; done
+python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text = (tool / "skill/SKILL.md").read_text("utf-8").replace("{" + "band}", shlex.quote(str(tool / "band"))); [((d / "skills/forgeband").mkdir(parents=True, exist_ok=True), (d / "skills/forgeband/SKILL.md").write_text(text, "utf-8")) for d in (pathlib.Path.home() / ".claude", pathlib.Path.home() / ".codex")]; print("装好了")' {文件夹}
 
 ## 重开这个网页 | 终端
 用在：网页打不开了。运行以后那个终端窗口要一直开着。

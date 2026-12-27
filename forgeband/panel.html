@@ -277,7 +277,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   <div class="project" id="prompts" hidden>
     <div class="box" id="fill">
       <label>哪个项目 <select id="where"></select></label><input id="folder" aria-label="项目文件夹" placeholder="项目文件夹的完整路径，例如 /Users/…/我的项目" autocomplete="off" spellcheck="false" hidden>
-      <label id="whoever">接替谁、发给谁 <select id="who"></select></label>
+      <label id="whoever">接替谁 <select id="who"></select></label>
       <label>要做什么 <textarea id="aim" rows="1" placeholder="会自动填进下面的话里"></textarea></label>
     </div>
     <div id="texts"></div>
@@ -882,7 +882,7 @@ function filled(text, folder, who) {
   const tool = quoted(words.folder + "/band");
   const all = { "工具": tool, "文件夹": quoted(words.folder), "谁": who, "事": $("aim").value.trim() || "（在这里写）", band: folder ? tool + " -C " + quoted(folder) : null };
   const lacks = [...text.matchAll(/\{([^{}]+)\}/g)].map(m => m[1]).find(k => k in all && !all[k]);
-  return { lacks: { band: "先在上面写项目文件夹", "谁": "这个项目里还没有 AI" }[lacks], text: text.replace(/\{([^{}]+)\}/g, (m, k) => all[k] || m) };
+  return { lacks: { band: "先在上面写项目文件夹", "谁": $("whoever").hidden ? "这个项目里还没有 AI" : "先在上面选接替谁" }[lacks], text: text.replace(/\{([^{}]+)\}/g, (m, k) => all[k] || m) };
 }
 async function copy(text, where, from) {
   try { await navigator.clipboard.writeText(text); }
@@ -902,19 +902,20 @@ async function prompts(d) {
   if (here !== "#prompts") return;
   options($("where"), [...d.projects.map(p => [p.path, p.name]), ["", "还没用过的项目…"]], wanted === null ? stored("tab", "") : wanted);
   const p = d.projects.find(p => p.path === $("where").value), folder = p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1");
-  $("folder").hidden = !!p; $("whoever").hidden = !p || !p.agents.length;
-  options($("who"), p ? p.agents.map(a => [a.name, a.name + (a.roles.length ? "（" + a.roles.join("、") + "）" : "")]) : [], $("who").value);
+  const some = p ? [...p.gone.map(n => [n, n + "（已交班）"]), ...p.agents.map(a => [a.name, a.name + (a.roles.length ? "（" + a.roles.join("、") + "）" : "")])] : [];
+  $("folder").hidden = !!p; $("whoever").hidden = !some.length;
+  options($("who"), some.length ? [["", "选一个"], ...some] : [], $("who").value);      // never somebody else instead
   $("texts").replaceChildren(...words.groups.map(g => h("section", "", h("h3", "", g.name), h("p", "small", g.about), g.texts.map(t => {
     const { text, lacks } = filled(t.text, folder.startsWith("/") ? folder : "", $("who").value), key = g.name + t.name;
     const all = h("pre", "", text), told = h("span", "small", lacks || ""), take = button("复制", () => copy(text, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "chevron", t.name), h("span", "small", t.when)), all);
     take.disabled = !!lacks; more.open = unfolded.has(key); more.addEventListener("toggle", () => more.open ? unfolded.add(key) : unfolded.delete(key));
-    return h("div", "words", more, h("div", "foot", told, t.how === "终端" ? h("span", "tag", "贴进终端，你自己运行") : null, t.how === "发" && $("who").value ? button("放进发信框", () => put(p, $("who").value, text), "bare", "put" + key) : null, take));
+    return h("div", "words", more, h("div", "foot", told, t.how === "终端" ? h("span", "tag", "贴进终端，你自己运行") : null, t.how === "发" && p && p.agents.length ? button("放进发信框", () => put(p, text), "bare", "put" + key) : null, take));
   }))));
 }
-function put(p, name, text) {      // the user still looks at it there, and sends it
-  const a = p.agents.find(a => a.name === name), box = $("body");
+function put(p, text) {      // there the user says to whom, looks at it, and sends it
+  const box = $("body");
   location.hash = address(p); draw(last, true);
-  picked.clear(); picked.add(keyOf(p, a)); box.value = [box.value.trim(), text].filter(Boolean).join("\n\n"); box.dispatchEvent(new Event("input"));
+  box.value = [box.value.trim(), text].filter(Boolean).join("\n\n"); box.dispatchEvent(new Event("input"));
   draw(last, true); box.focus();
 }
 for (const [id, type] of [["where", "change"], ["who", "change"], ["folder", "input"], ["aim", "input"]]) $(id).addEventListener(type, () => { wanted = $("where").value; prompts(last); });

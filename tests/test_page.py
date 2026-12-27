@@ -218,10 +218,12 @@ class Script(unittest.TestCase):
             const set = (x, v, type) => { id(x).value = v; id(x).fire(type || "change"); settle(); };
             same([id("prompts").hidden, id("project").hidden, id("answer").textContent], [false, true, "要跟它们说什么？"]);
             same(says("审查").includes("`/tool/band -C /p join --role 审查`"), true);
-            set("who", "claude-b"); same(says("接替另一个聊天").includes("join --takeover claude-b`"), true);
+            same([card("接替另一个聊天").querySelector("button").disabled, id("who").value], [true, ""]); set("who", "claude-b"); same(says("接替另一个聊天").includes("join --takeover claude-b`"), true);
             same(says("直接做").includes("（在这里写）"), true); set("aim", "修好 {谁} 的 $& 按钮", "input"); same(says("直接做").split("\\n")[0], "做这件事：修好 {谁} 的 $& 按钮");
             tap("审查", "复制"); same(copied, [says("审查")]);
-            set("where", "/q"); same(says("接替另一个聊天").includes("claude-c"), true); refresh(); same(id("where").value, "/q");
+            set("where", "/q"); same([id("who").value, card("接替另一个聊天").querySelector("button").disabled], ["", true]);      // that one is not here
+            refresh(data([p(), proj("q", [C], { gone: ["claude-weg"] })])); same(id("who").textContent.includes("claude-weg（已交班）"), true);
+            set("who", "claude-weg"); same(says("接替另一个聊天").includes("--takeover claude-weg`"), true); refresh(); same(id("where").value, "/q");
             set("where", ""); same([id("folder").hidden, id("whoever").hidden, card("审查").querySelector("button").disabled], [false, true, true]);
             set("folder", "/Users/x/我的 项目/", "input"); same(says("审查").includes("-C '/Users/x/我的 项目' join"), true);
             same([card("接替另一个聊天").querySelector("button").disabled, card("重开这个网页").querySelector("pre").textContent], [true, "/tool/band panel"]);
@@ -230,10 +232,10 @@ class Script(unittest.TestCase):
 
     def test_words_go_to_the_box_and_the_user_sends_them(self):
         self.js("""
-            go("#prompts"); id("who").value = "claude-b"; id("who").fire("change"); settle();
+            go("#prompts");
             const card = id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === "问进度");
             card.querySelectorAll("button").find(b => b.textContent === "放进发信框").click(); settle();
-            same([posts, location.hash, id("write").hidden, id("body").value.startsWith("现在怎么样了"), id("choose").textContent], [[], "#/p", false, true, "选了 1 个"]);
+            same([posts, location.hash, id("write").hidden, id("body").value.startsWith("现在怎么样了"), id("choose").textContent], [[], "#/p", false, true, "选人"]);
             for (const name of ["同意合并", "同意推送", "重装 skill"]) { go("#prompts"); same(id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name).querySelectorAll("button").length, 1); }""")
 
     def test_a_reply_that_did_not_get_out_stays(self):
