@@ -31,8 +31,8 @@ class Waiting(test_review_clean.Folder):
         self.a.run('task','close',1,'完成')
         self.assertTrue(os.path.exists(f))
 
-    def test_what_was_answered_or_whoever_left_does_not_keep_it(self):
-        """The other side: read and settled, or nobody is there any more to wait for an answer."""
+    def test_what_is_settled_does_not_keep_it(self):
+        """The other side, also when whoever wrote it has left since."""
         for how in ('done', 'leave'):
             with self.subTest(how):
                 self.a.run('task', 'add', '画图', '--risk', '低')
@@ -44,11 +44,9 @@ class Waiting(test_review_clean.Folder):
                 self.put('icons', 'draft.svg')
                 self.b.run('send', '--re', self.last(self.a), '画好了')
                 self.a.run('inbox')
-                if how == 'done':
-                    self.a.run('done', self.last(self.b))
-                else:
+                self.a.run('done', self.last(self.b))
+                if how == 'leave':
                     self.b.run('leave', '走了')
-                    self.a.run('inbox')
                 self.a.run('deliver', i)
                 out = self.a.run('task', 'close', i, '完成')
                 self.assertFalse(os.path.exists(self.top), out)

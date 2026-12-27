@@ -83,10 +83,9 @@ def taken(db, name):
 def add_agent(db, provider, kind, session, seed, secret, address, cwd):
     name = next(n for n in (name_for(provider, seed, k) for k in itertools.count())
                 if n and not taken(db, n))
-    cur = db.execute(
-        'INSERT INTO agents (name, provider, adapter, session, secret, address, cwd, joined, seen)'
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        (name, provider, kind, session, secret, address, cwd, now(), now()))
+    cur = db.execute('INSERT INTO agents (name, provider, adapter, session, secret, address, cwd,'
+                     ' joined, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                     (name, provider, kind, session, secret, address, cwd, now(), now()))
     return cur.lastrowid
 
 

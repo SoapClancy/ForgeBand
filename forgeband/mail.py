@@ -29,10 +29,9 @@ def post(db, sender, to, kind, body, task=None, candidate=None, job=None, reply_
         db.execute('UPDATE agents SET wake_count = 0, wake_sent = NULL, wake_error = NULL WHERE'
                    ' id = ? AND (wake_sent <= ? OR NOT EXISTS (SELECT 1 FROM mailbox WHERE'
                    ' recipient = agents.id AND open))', (r, now() - AGAIN))
-    cur = db.execute(
-        'INSERT INTO messages (sender, kind, job, body, task, candidate, reply_to, created)'
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        (sender, kind, job, body, task, candidate, reply_to, now()))
+    cur = db.execute('INSERT INTO messages (sender, kind, job, body, task, candidate, reply_to,'
+                     ' created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                     (sender, kind, job, body, task, candidate, reply_to, now()))
     db.executemany("INSERT INTO letters (message, recipient, state) VALUES (?, ?, 'stored')",
                    [(cur.lastrowid, r) for r in to])
     return cur.lastrowid
@@ -59,10 +58,12 @@ def handle(db, me_id, ids):
 
 
 def finish_jobs(db, me_id, task, *jobs):
-    """The work itself was just recorded, so the letters that asked for it are done too."""
+    """The work itself was just recorded, so the letters that asked for it are done too, and what I
+    read of the talk about a review."""
     for job in jobs:
-        db.execute("UPDATE letters SET state = 'handled', handled = ? WHERE recipient = ? AND"
-                   ' message IN (SELECT id FROM mailbox WHERE task = ? AND job = ? AND open)',
+        db.execute("UPDATE letters SET state = 'handled', handled = ?1 WHERE recipient = ?2 AND"
+                   ' message IN (SELECT id FROM mailbox WHERE recipient = ?2 AND task = ?3 AND open'
+                   " AND (job = ?4 OR ?4 = 'review' AND job IS NULL AND candidate AND NOT fresh))",
                    (now(), me_id, task, job))
 
 
@@ -94,10 +95,9 @@ def inbox(db, me_id):
         for m in fresh:
             # nothing to do beyond having read it; also when the tool says: go on with your work
             quiet = m['kind'] in ('info', 'test') or m['kind'] == 'ask' and not m['sender']
-            db.execute('UPDATE letters SET state = ?, read = ?, handled = ?'
-                       ' WHERE message = ? AND recipient = ?',
-                       ('handled' if quiet else 'read', now(), now() if quiet else None,
-                        m['id'], me_id))
+            db.execute('UPDATE letters SET state = ?, read = ?, handled = ? WHERE message = ? AND'
+                       ' recipient = ?', ('handled' if quiet else 'read', now(),
+                                          now() if quiet else None, m['id'], me_id))
             if m['kind'] == 'test' and m['state'] == 'notified':
                 db.execute('UPDATE agents SET wake_ok = ? WHERE id = ?', (now(), me_id))
         db.execute('UPDATE agents SET wake_claim = NULL, wake_sent = NULL, wake_count = 0,'

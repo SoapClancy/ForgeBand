@@ -489,7 +489,7 @@ function project(p, now, count) {
   if (count === 1) return h("section", "project", h("div", "title", name, paused), rest);
   const n = m => p.agents.filter(a => a.mood === m).length;      // one line that says what goes on in there
   const gist = h("span", "gist", p.agents.length ? Object.keys(MOODS).filter(n).map(m => h("span", "", mark(m), n(m) + " 个" + MOODS[m])) : "没有人在");
-  return fold(p.path, "project", h("summary", "title chevron", name, paused, news, gist), rest, count < 3 || only.size > 0 || p.needs.length > 0);
+  return fold(p.path, "project", h("summary", "title chevron", name, paused, news, gist), rest, count < 3 || only.size > 0);
 }
 function filter(d) {
   const count = new Map();

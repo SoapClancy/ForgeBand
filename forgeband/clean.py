@@ -85,8 +85,9 @@ def remove(path, busy, version):
         entry = work.git(d, 'rev-parse', '--absolute-git-dir')[1]      # deleted last, or not at all
         if not os.access(os.path.dirname(entry), os.W_OK) or work.git(
                 os.path.dirname(entry), 'worktree', 'remove', d)[0] and os.path.isdir(entry):
-            why = '锁着，解锁再删' if os.path.exists(entry + '/locked') else '有子模块，先看它里面有没有' \
-                '别处没有的提交' if os.path.isdir(entry + '/modules') else '沙盒里写不了 .git，或在用'
+            inside = entry.split('/.git/')[-1].split('/') + os.listdir(entry)      # or it is one
+            why = '锁着，解锁再删' if 'locked' in inside else '有子模块，先看它里面有没有别处没有的提交' if (
+                'modules' in inside) else '沙盒里写不了 .git，或在用'
             return 'Git 不肯删 %s：%s' % (os.path.basename(d), why)
     return shutil.rmtree(path) if os.path.isdir(path) else None
 
@@ -100,12 +101,15 @@ def files(db, root, i, here):
     # Where it was, and by the place in tmp: the project may have been moved since
     busy = [base.real(w) for t in active for w in (
         t[1] or tmp + '/none', os.path.join(tmp, str(t[1]).split('/.forgeband/tmp/')[-1]))]
-    busy += [base.real(top) for _ in rows(db, '''SELECT max(id), state FROM letters JOIN messages
-        ON id = message WHERE task = ?1 AND (job = 'review' AND (read OR handled) OR state = 'read'
-        AND recipient IS NOT (SELECT owner FROM tasks WHERE id = ?1) OR kind = 'ask' AND reply_to
-        AND state != 'handled' AND sender IN (SELECT id FROM agents WHERE left_at IS NULL)) AND
-        recipient IN (SELECT id FROM agents WHERE left_at IS NULL) GROUP BY recipient, job HAVING
-        state != 'handled' ''', i)]      # somebody began, or waits for an answer, and is not done
+    # Who waits for an answer, or began (it or the one it replaced) and is not done. Who left will
+    # not finish a review; its other work is for whoever comes after it.
+    busy += [base.real(top) for _ in rows(db, '''SELECT max(m.id), state FROM letters JOIN messages
+        m ON m.id = message JOIN agents a ON a.id = recipient WHERE task = ?1 AND successor IS NULL
+        AND (candidate IS NULL OR left_at IS NULL) AND (kind = 'ask' AND reply_to AND state !=
+        'handled' OR recipient IS NOT (SELECT owner FROM tasks WHERE id = ?1) AND (job = 'review'
+        OR state NOT IN ('handled', 'dropped')) AND (read OR (SELECT max(read) FROM letters
+        JOIN agents b ON b.id = recipient WHERE message = m.id AND b.successor = a.id)))
+        GROUP BY recipient, job HAVING state != 'handled' ''', i)]
     if os.path.isdir(top) and base.real(top) != top:
         kept.append('- %s：它或它上面有链接，通到别处，没动' % top)
     elif os.path.isdir(top):

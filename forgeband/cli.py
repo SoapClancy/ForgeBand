@@ -192,7 +192,7 @@ def c_send(db, c):
         if c.me['id'] in ids:
             raise Stop('不能发给自己')
         n = mail.post(db, c.me['id'], ids, 'info' if c.a.info else 'ask', body,
-                      task=c.a.task or m and m['task'], reply_to=c.a.re)
+                      c.a.task or m and m['task'], m and m['candidate'], reply_to=c.a.re)
     print('信 %d 已存好，给 %s' % (n, '、'.join(people.name_of(db, i) for i in ids)))
     return [] if c.a.info else ids
 

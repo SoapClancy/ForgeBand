@@ -48,11 +48,10 @@ def add(db, me, title, body=None, risk='一般', files=None, parent=None, role=N
     if parent:      # closing the parts can close the whole: they need no fewer reviews than it
         risk = max(risk, task(db, parent)['risk'], key=NEEDED.get)
     with tx(db):
-        cur = db.execute(
-            'INSERT INTO tasks (title, body, risk, files, parent, role, state, creator, created)'
-            " VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)",
-            (title, body, risk, '\n'.join(files or []) or None, parent,
-             people.role_key(role) if role else None, me['id'], now()))
+        cur = db.execute('INSERT INTO tasks (title, body, risk, files, parent, role, state,'
+                         " creator, created) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)", (
+                             title, body, risk, '\n'.join(files or []) or None, parent,
+                             people.role_key(role) if role else None, me['id'], now()))
         base.note(db, me['id'], '新任务 %d：%s' % (cur.lastrowid, title))
     return cur.lastrowid
 
@@ -458,10 +457,9 @@ def parse_issue(text):
 def _item(db, me, kind, title, body, i, severity=None, by_user=False):
     if i:
         task(db, i)
-    return db.execute(
-        'INSERT INTO items (kind, severity, title, body, task, raiser, by_user, state, created)'
-        " VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)",
-        (kind, severity, title, body, i, me['id'], int(by_user), now())).lastrowid
+    return db.execute('INSERT INTO items (kind, severity, title, body, task, raiser, by_user,'
+                      " state, created) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)", (
+                          kind, severity, title, body, i, me['id'], int(by_user), now())).lastrowid
 
 
 def add_item(db, me, kind, title, body=None, i=None, by_user=False):

@@ -147,9 +147,8 @@ def page(db, root, me=None, after=''):
               for e in rows(db, 'SELECT * FROM events ORDER BY id DESC LIMIT 6')]
     parts = [('需要用户', needs_user(db, team), 'band state'),
              ('谁在', [team_line(v) for v in team], 'band who'),
-             ('没关闭的任务', tasks, 'band task list'),
-             ('没关闭的条目', items(db, me, ITEMS), 'band item list'),
-             ('你发出的，还没做完', mine, None), ('最近', events, None)]
+             ('没关闭的任务', tasks, 'band task list'), ('没关闭的条目', items(db, me, ITEMS),
+             'band item list'), ('你发出的，还没做完', mine, None), ('最近', events, None)]
     size = 40
     while True:
         out = ['项目 %s（%s）%s' % (os.path.basename(root), root, '｜用户叫停中' * bool(
