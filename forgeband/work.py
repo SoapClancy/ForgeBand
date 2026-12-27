@@ -265,7 +265,7 @@ def requested(db, i):
 def asked(db, t):
     """Whose review of the present version is still to come."""
     return [a['name'] for a in people.team(db) if a['id'] in requested(db, t['id'])
-            and may_review(db, a['id'], t['id']) and not mail.gone(db, a)]
+            and may_review(db, a['id'], t['id']) and not mail.gone(db, a) and not mail.parked(a)]
 
 
 def reviewers(db, t, first=None):
@@ -280,7 +280,7 @@ def reviewers(db, t, first=None):
                      " AND job = 'review' AND state = 'handled') > (SELECT count(*) FROM reviews"
                      ' WHERE candidate = ?1 AND reviewer = ?2)', c['id'], a['id'])[0]
         if said.get(a['id']) == 'ok' or not may_review(db, a['id'], t['id']) or (
-                no and a['id'] != first):
+                a['id'] != first and (no or mail.parked(a))):
             continue
         away = bool(quota.until(db, a)) or mail.paused(db, a) or mail.gone(db, a)
         part = bool(one(db, 'SELECT 1 FROM authors a JOIN tasks t ON t.id = a.task WHERE'
@@ -497,8 +497,8 @@ def confirmer(db, row):
     """Who says that an issue is gone: whoever raised it. None, which is anyone who may review
     the task, if that chat is no longer there, or is an author in the place of who raised it."""
     who, i = people.heir(db, row['raiser']), row['task']
-    if who != row['raiser'] and i and wrote(db, who, i) or mail.gone(
-            db, one(db, 'SELECT * FROM agents WHERE id = ?', who)):
+    a = one(db, 'SELECT * FROM agents WHERE id = ?', who)
+    if who != row['raiser'] and i and wrote(db, who, i) or mail.gone(db, a) or mail.parked(a):
         return None
     return who
 

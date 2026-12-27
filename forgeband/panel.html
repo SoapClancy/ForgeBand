@@ -305,14 +305,18 @@ const windowName = m => m < 60 ? m + " 分钟" : m < 1440 ? Math.round(m / 60) +
 function accounts(projects, now) {
   const found = new Map();
   for (const p of projects) for (const a of p.agents) {
-    if (!found.has(a.account)) found.set(a.account, []);
-    for (const w of a.quota) {      // a limit of one chat's model stands under the name of that chat
-      const windows = found.get(w.account) || [], i = windows.findIndex(x => x.minutes === w.minutes);
+    const windowsOf = account => {      // under the name of a chat: the limit of its model alone, in this project
+      const own = account === a.name, key = own ? keyOf(p, a) : account;
+      if (!found.has(key)) found.set(key, { name: own && projects.length > 1 ? account + "（" + p.name + "）" : account, to: own ? { account, project: p.path } : { account }, windows: [] });
+      return found.get(key).windows;
+    };
+    windowsOf(a.account);
+    for (const w of a.quota) {
+      const windows = windowsOf(w.account), i = windows.findIndex(x => x.minutes === w.minutes);
       if (i < 0) windows.push(w); else if (w.at > windows[i].at) windows[i] = w;
-      found.set(w.account, windows);
     }
   }
-  return [...found].map(([key, windows]) => h("span", "account", key,
+  return [...found.values()].map(({ name, to, windows }) => h("span", "account", name,
     windows.length ? windows.map(w => {      // when it comes back matters only once it gets tight
       const short = w.minutes < 1440, tight = w.used >= (short ? 80 : 90), back = "预计 " + clock(w.resets) + " 恢复";
       if (!w.resets || w.resets <= now) return h("span", "window", windowName(w.minutes) + (w.resets ? " 已过恢复时间" : " " + Math.round(w.used) + "%，恢复时间未知"));
@@ -320,7 +324,7 @@ function accounts(projects, now) {
       m.title = back;
       return m;
     }) : "额度未知",
-    windows.some(w => w.resets > now && w.used >= (w.minutes < 1440 ? 90 : 97)) ? button("已经恢复了", () => act("back", { account: key }, "", $("said"))) : null));
+    windows.some(w => w.resets > now && w.used >= (w.minutes < 1440 ? 90 : 97)) ? button("已经恢复了", () => act("back", to, "", $("said"))) : null));
 }
 
 // ---- who is chosen: always single agents, never "whoever is there by then"
@@ -328,8 +332,10 @@ const picked = new Set(), only = new Set(), NOBODY = "没定角色";
 const keyOf = (p, a) => JSON.stringify([p.path, a.id]);
 const rolesOf = a => a.roles.length ? a.roles : [NOBODY];
 const seen = a => !only.size || rolesOf(a).some(r => only.has(r));
+let lost = false;      // whoever was chosen is no longer there, and the user may not have noticed
 function toggle(keys) {
   const all = keys.every(k => picked.has(k));
+  lost = false;
   keys.forEach(k => all ? picked.delete(k) : picked.add(k));
   draw(last, true);
 }
@@ -340,7 +346,9 @@ function targets() {      // one per project
 }
 function choices(d) {
   const there = d.projects.filter(p => p.agents.length), all = there.flatMap(p => p.agents.map(a => keyOf(p, a)));
-  for (const k of picked) if (!all.includes(k)) picked.delete(k);      // it left: never somebody else instead
+  const left = [...picked].filter(k => !all.includes(k) && !d.projects.some(p => p.broken && p.path === JSON.parse(k)[0]));
+  left.forEach(k => picked.delete(k));      // never somebody else instead
+  if (left.length) { lost = !picked.size; $("said").textContent = "选的人里有 " + left.length + " 个已经不在了。"; }
   $("write").hidden = !all.length || !$("side").hidden;
   const few = there.length === 1 && all.length < 9, open = few || $("choose").getAttribute("aria-expanded") === "true";
   $("choose").hidden = few;
@@ -473,6 +481,7 @@ function kept(p, now) {
 const MOODS = { bad: "卡住", busy: "在干活", wait: "在等", idle: "空闲", off: "停着" };
 function project(p, now, count) {
   const name = h("h2", "", p.name), paused = p.paused ? h("span", "tag", "全部叫停中") : null;
+  const news = p.agents.some(a => a.said > (read[keyOf(p, a)] || 0)) ? h("span", "tag news", "回你话了") : null;
   name.title = p.path;
   if (p.broken) return h("section", "project", h("div", "title", name), h("div", "said", p.broken));
   const team = p.agents.filter(seen), rest = [p.agents.length ? people(p, team) : h("section", "none", "没有人在"), map(p, team),
@@ -480,7 +489,7 @@ function project(p, now, count) {
   if (count === 1) return h("section", "project", h("div", "title", name, paused), rest);
   const n = m => p.agents.filter(a => a.mood === m).length;      // one line that says what goes on in there
   const gist = h("span", "gist", p.agents.length ? Object.keys(MOODS).filter(n).map(m => h("span", "", mark(m), n(m) + " 个" + MOODS[m])) : "没有人在");
-  return fold(p.path, "project", h("summary", "title chevron", name, paused, gist), rest, count < 3 || only.size > 0 || p.needs.length > 0);
+  return fold(p.path, "project", h("summary", "title chevron", name, paused, news, gist), rest, count < 3 || only.size > 0 || p.needs.length > 0);
 }
 function filter(d) {
   const count = new Map();
@@ -495,17 +504,22 @@ function filter(d) {
 let shown = null, full = null, drawn = "", trail = [];
 const isShown = (p, kind, id) => !!shown && shown.project === p.path && shown[kind] === id;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const drafts = new Map(), whom = () => JSON.stringify([shown.project, shown.agent]);      // half a reply to each
+const stash = () => { if (shown && shown.agent) drafts.set(whom(), $("line").value); };
 function show(what, back) {
   if (same(what, shown)) return;
+  stash();
   if (!back) trail = shown ? [...trail, shown] : [];
   shown = what; full = null; drawn = "";
-  $("side").hidden = false; $("naming").hidden = true; $("told").textContent = ""; $("line").value = "";
+  $("side").hidden = false; $("naming").hidden = true; $("told").textContent = "";
+  $("line").value = drafts.get(whom()) || ""; $("line").dispatchEvent(new Event("input"));
   draw(last, true);
   $("whose").focus({ preventScroll: true });
   peek();
 }
 function hide() {
-  const key = shown.agent ? "agent" + JSON.stringify([shown.project, shown.agent]) : "task" + shown.project + shown.task;
+  const key = shown.agent ? "agent" + whom() : "task" + shown.project + shown.task;
+  stash();
   shown = null; trail = []; $("side").hidden = true;
   draw(last, true);
   document.querySelectorAll("[data-key]").forEach(e => { if (e.dataset.key === key) e.focus({ preventScroll: true }); });
@@ -524,7 +538,7 @@ function side() {
   document.body.classList.toggle("beside", !!shown);
   if (!shown) return;
   const p = last.projects.find(p => p.path === shown.project), a = p && shown.agent && p.agents.find(a => a.id === shown.agent);
-  if (!p || shown.agent && !a) { shown = null; $("side").hidden = true; document.body.classList.remove("beside"); return; }      // it left
+  if (!p || shown.agent && !a) { stash(); shown = null; $("side").hidden = true; document.body.classList.remove("beside"); return; }      // it left
   for (const id of ["rename", "talk", "reply"]) $(id).hidden = !a;
   $("hold").hidden = a && a.paused; $("resume").hidden = !a || !a.paused;
   $("back").hidden = !trail.length;
@@ -579,15 +593,16 @@ let before = "", last = null;
 const steady = (k, v) => ["now", "quiet", "since"].includes(k) ? Math.floor(v / 60) : v;      // times: only by the minute
 function draw(d, now) {
   last = d;
-  $("when").textContent = clock(d.now) + " 的情况" + (d.projects.length > 1 ? "，" + d.projects.length + " 个项目" : "");
-  const text = JSON.stringify(d, steady);
-  if (!now && (text === before || !getSelection().isCollapsed)) return;      // somebody may be copying a line
-  before = text;
   const needs = d.projects.flatMap(p => p.needs.map(n => [n, p.name])), at = document.activeElement.dataset.key;
   if (d.wrong) needs.unshift([d.wrong, "这台电脑"]);
+  document.title = (needs.length ? `(${needs.length}) ` : "") + "ForgeBand";
+  if (!now && !getSelection().isCollapsed) return;      // somebody may be copying a line
+  $("when").textContent = clock(d.now) + " 的情况" + (d.projects.length > 1 ? "，" + d.projects.length + " 个项目" : "");
+  const text = JSON.stringify(d, steady);
+  if (!now && text === before) return;
+  before = text;
   $("answer").textContent = !d.projects.length && !d.wrong ? "还没有项目。让一个 AI 在项目里运行 band join。"
     : needs.length ? `有 ${needs.length} 件事要你管` : "现在不用你管";
-  document.title = (needs.length ? `(${needs.length}) ` : "") + "ForgeBand";
   $("needs").hidden = !needs.length;
   $("needs").replaceChildren(...needs.map(([text, where]) => h("li", "", mark("bad"), h("span", "", text), h("span", "where", where))));
   $("accounts").replaceChildren(...accounts(d.projects, d.now));
@@ -604,19 +619,21 @@ function draw(d, now) {
 async function act(what, to, body, where) {
   const buttons = [...document.querySelectorAll("button")].filter(b => !b.disabled);
   buttons.forEach(b => b.disabled = true);
+  let words = "没成功：面板断开了。";
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
     const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。", name: "改好了。" }[what];
-    where.textContent = d.error || (d.done.length ? good : "") + (d.bad.length ? (what === "name" ? "" : "没成功的：") + d.bad.join("、") : "");
+    words = d.error || (d.done.length ? good : "") + (d.bad.length ? (what === "name" ? "" : "没成功的：") + d.bad.join("、") : "");
     if (d.left) { picked.clear(); d.left.forEach(t => t.agents.forEach(id => picked.add(JSON.stringify([t.project, id])))); }      // once more, only to these
     return !d.error && d.done.length > 0 && !d.left;
   } catch (e) {
-    where.textContent = "没成功：面板断开了。";
     return false;
   } finally {
     buttons.forEach(b => b.disabled = false);
+    where.textContent = words;
     await load(true);
+    where.textContent = words;      // it matters more than who is no longer there
   }
 }
 function writing(box, form) {      // Enter sends, but not the one that ends a word in Chinese or Japanese
@@ -640,12 +657,19 @@ $("write").querySelector("form").addEventListener("submit", async e => {
   const to = targets();
   if (to.length && await all(to, $("said")) && to.length > 1) { picked.clear(); draw(last, true); }      // several projects only once
 });
-const whole = () => targets().length ? targets() : {};      // nobody chosen: the button says that it means everybody
-$("stop").addEventListener("click", () => act("stop", whole(), "", $("said")));
-$("continue").addEventListener("click", () => act("continue", whole(), "", $("said")));
+const whole = what => {      // nobody chosen: the button says that it means everybody
+  if (!lost) return act(what, picked.size ? targets() : {}, "", $("said"));
+  lost = false; $("said").textContent = "选的人已经不在了。真要对全部，再点一次。";
+};
+$("stop").addEventListener("click", () => whole("stop"));
+$("continue").addEventListener("click", () => whole("continue"));
 $("choose").addEventListener("click", () => { $("choose").setAttribute("aria-expanded", $("choose").getAttribute("aria-expanded") !== "true"); draw(last, true); });
 const it = () => ({ project: shown.project, agents: [shown.agent] });
-$("reply").addEventListener("submit", e => { e.preventDefault(); single(it(), $("told")); });
+$("reply").addEventListener("submit", async e => {
+  e.preventDefault();
+  const to = whom();
+  if (await single(it(), $("told"))) drafts.delete(to);
+});
 $("hold").addEventListener("click", () => act("stop", it(), "", $("told")));
 $("resume").addEventListener("click", () => act("continue", it(), "", $("told")));
 $("rename").addEventListener("click", () => {
@@ -662,7 +686,7 @@ $("naming").addEventListener("submit", async e => {
 $("leave").addEventListener("click", hide);
 $("back").addEventListener("click", () => { const to = trail.pop(); show(to, true); });
 document.addEventListener("keydown", e => {
-  if (e.key !== "Escape" || !shown || e.isComposing) return;
+  if (e.key !== "Escape" || !shown || e.isComposing || e.keyCode === 229) return;
   if ($("naming").hidden) hide(); else $("naming").hidden = true;
 });
 let asking = false, at = 0;

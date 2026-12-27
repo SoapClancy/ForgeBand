@@ -44,15 +44,15 @@ def mood(db, v, still):
         since = max(float(p) for p in (v['agent']['paused'], base.get(db, 'paused')) if p)
         # told so and quiet ever since, or nothing was going on anyway
         told = v['agent']['seen'] > since and now() - still < v['agent']['seen'] + 120
-        return ('off', '已停下') if told or still >= 120 and not v['doing'] else (
-            'wait', '还没停，要等它做完这一步')
+        quiet = still >= (people.IDLE if v['doing'] or v['owes'] else 120) and not v['waiting']
+        return ('off', '已停下') if told or quiet else ('wait', '还没停，要等它做完这一步')
     if v['held']:
         return 'wait', '额度用完，预计 %s 回来' % base.clock(v['held'])
     if v['waiting']:
         return 'wait', '在等：' + view.short(v['waiting'], 40)
     if v['stuck']:
         return 'bad', '手上有事，%s没动' % ago(still)
-    if still < (people.IDLE if v['doing'] else 120):
+    if still < (people.IDLE if v['doing'] or v['owes'] else 120):
         return 'busy', '在干活'
     if v['doing']:
         return 'wait', '手上有事，还没接着做'
@@ -168,7 +168,8 @@ def fate(db, a, state):
     """How far a letter of the user got with one agent."""
     wait = quota.until(db, a)
     return {'read': '看到了', 'handled': '做完了', 'dropped': '不用了'}.get(
-        state, '等额度，预计 %s' % base.clock(wait) if wait else '还没看') + (
+        state, '等额度，预计 %s' % base.clock(wait) if wait else '它停着，继续以后才看' if mail.paused(
+            db, a) else '还没看') + (
             '，但它走了' if a['left_at'] and state not in ('handled', 'dropped') else '')
 
 
@@ -246,9 +247,7 @@ def act(do, to, body):
             with contextlib.closing(base.open_box(root, wait=3)) as db:
                 with tx(db):
                     ids = [a['id'] for a in people.team(db)
-                           if to.get('agent') in (None, a['name'])
-                           and (to.get('agents') is None or a['id'] in to['agents'])
-                           and (not to.get('role') or to['role'] in people.roles_of(db, a['id']))]
+                           if to.get('agents') is None or a['id'] in to['agents']]
                     some = ids if to else None
                     if not ids and (do != 'continue' or to):
                         continue
@@ -331,12 +330,16 @@ class Page(http.server.BaseHTTPRequestHandler):
             to = ask.get('to') or {}
             to = to if isinstance(to, list) else [to]
             for t in to:      # a number means somebody in one project only
-                if 'agents' in t and not t.get('project') or ask['do'] == 'name' and (
-                        len(to) > 1 or len(t.get('agents') or ()) != 1):
+                if set(t) - {'project', 'agents', 'account'} or 'agents' in t and not t.get(
+                        'project') or ask['do'] == 'name' and (
+                            len(to) > 1 or len(t.get('agents') or ()) != 1):
                     raise ValueError('没说清是哪个项目的谁')
             if ask['do'] in ('send', 'name') and not body:
                 return self.reply(400, {'error': '还没写内容'})
             got = [act(ask['do'], t, body) for t in to]
+            if any(done for done, _ in got):      # say it where nobody was left to hear it
+                got = [g if any(g) else ([], ['%s（选的人都不在了）' % os.path.basename(
+                    t['project'])]) for t, g in zip(to, got)]
             done, bad = (list(dict.fromkeys(x for g in got for x in g[i])) for i in (0, 1))
             left = [t for t, g in zip(to, got) if done and g[1] and not g[0]]      # to try again
         except (ValueError, KeyError, TypeError, AttributeError) as e:

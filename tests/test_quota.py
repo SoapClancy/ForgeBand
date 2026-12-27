@@ -241,10 +241,10 @@ class Writing(Panel):
         self.x.run('inbox')
         self.assertEqual(self.sent(), {self.a.name: '做完了', self.x.name: '看到了'})
 
-    def test_to_a_role_or_to_one(self):
-        self.act('send', 'x', project=self.project, role='review')
-        self.assertEqual(list(self.sent()), [self.x.name])
-        self.act('send', 'y', project=self.project, agent=self.a.name)
+    def test_to_one_and_never_to_all_by_mistake(self):
+        self.act('send', 'y', project=self.project, agents=[1])
+        self.assertEqual(list(self.sent()), [self.a.name])
+        self.assertIn('error', self.act('send', 'z', project=self.project, agent=self.a.name)[1])
         self.assertEqual(list(self.sent()), [self.a.name])
         self.assertIn('error', self.act('send', 'z', project='/nowhere')[1])
 
@@ -252,7 +252,7 @@ class Writing(Panel):
         with open(os.path.join(self.files, 'quota'), 'w') as f:
             json.dump({'at': self.t, 'windows': [
                 {'minutes': 300, 'used': 100, 'resets': self.t + 3600}]}, f)
-        self.act('send', 'x', agent=self.x.name)
+        self.act('send', 'x', project=self.project, agents=[2])
         until(lambda: '等额度' in self.sent()[self.x.name])
         self.assertEqual(len(self.woken()), self.before)
         self.later(60)
@@ -274,7 +274,7 @@ class Writing(Panel):
         self.assertEqual(words[self.x.name], '已停下')
         self.act('continue')
         until(lambda: len(self.woken()) - self.before == 1)
-        self.act('stop', agent=self.a.name, project=self.project)
+        self.act('stop', agents=[1], project=self.project)
         self.assertIn('用户叫停', self.a.run('task', 'next', code=2))
         self.assertNotIn('用户叫停', self.x.run('task', 'next'))
 

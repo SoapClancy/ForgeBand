@@ -39,12 +39,10 @@ def post(db, sender, to, kind, body, task=None, candidate=None, job=None, reply_
 
 
 def recipients(db, me_id, text):
-    if text in ('all', '全部'):
-        return [a['id'] for a in people.team(db) if a['id'] != me_id]
-    if text.startswith(('role:', '角色:')):
-        role = people.role_key(text.split(':', 1)[1])
-        return [a['id'] for a in people.team(db)
-                if a['id'] != me_id and role in people.roles_of(db, a['id'])]
+    role = text.startswith(('role:', '角色:')) and people.role_key(text.split(':', 1)[1])
+    if role or text in ('all', '全部'):
+        return [a['id'] for a in people.team(db) if a['id'] != me_id and (
+            not role or role in people.roles_of(db, a['id']))]
     return [people.find(db, text)['id']]
 
 
@@ -131,6 +129,11 @@ def gone(db, agent):
             ' created <= ?', agent['id'], now() - people.GONE))
 
 
+def parked(agent):
+    """The user stopped it alone, and not just now: nobody waits for its review any more."""
+    return 0 < (agent['paused'] or 0) < now() - people.GONE
+
+
 def busy(db, i):
     return one(db, "SELECT 1 FROM tasks WHERE owner = ? AND state = 'doing' UNION SELECT 1 FROM"
                    " letters WHERE recipient = ? AND state = 'read'", i, i)
@@ -176,9 +179,11 @@ def resume(db, ids=None, by=None, alone=True):
     everyone was stopped and only some go on, the others stay stopped. Whoever was stopped alone
     goes on only if alone."""
     going = [a for a in rows(db, 'SELECT * FROM agents') if paused(db, a) and (      # also who
-        ids is None or a['id'] in ids) and (alone or not a['paused'])]      # left: it may come back
+        ids is None or a['id'] in ids) and (      # left: it may come back
+            alone or not a['paused'] or a['id'] == by)]
     for a in going:
         db.execute('UPDATE agents SET paused = 0 WHERE id = ?', (a['id'],))
+        base.put(db, 'awake-%d' % a['id'], str(now()))      # it was not late while it was stopped
     if ids is None or all(a['paused'] is not None for a in people.team(db)):      # nobody is left
         db.execute("DELETE FROM meta WHERE key = 'paused'")
     if not base.get(db, 'paused'):
@@ -186,7 +191,6 @@ def resume(db, ids=None, by=None, alone=True):
     for a in going:
         if a['id'] != by and not a['left_at'] and busy(db, a['id']):
             post(db, None, [a['id']], 'ask', '用户点了「继续」：接着做手上的事。')
-    base.put(db, 'awake', str(now()))      # nobody was late while everything stood still
     base.note(db, None, '继续')
 
 
@@ -211,7 +215,7 @@ def due(db, agent):
     if unread(db, agent['id']):
         if not agent['wake_sent']:
             return True
-        waited = now() - max(agent['wake_sent'], people.awake(db))
+        waited = now() - max(agent['wake_sent'], people.awake(db, agent['id']))
         return waited >= AGAIN and people.idle(db, agent) >= people.IDLE
     if agent['wake_sent'] and 0 <= now() - agent['wake_sent'] < AGAIN:
         return False

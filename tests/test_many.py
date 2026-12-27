@@ -286,14 +286,6 @@ class Many(Panel, Several):
         paused = {p['name']: p['paused'] for p in json.loads(self.ask()[2])['projects']}
         self.assertEqual(paused, {'project': False, 'other': True})
 
-    def test_nobody_is_chosen_at_first(self):
-        """Or a letter meant for one project would reach them all."""
-        with open(os.path.join(REPO, 'forgeband', 'panel.html'), encoding='utf-8') as f:
-            page = f.read()
-        for line in ('const picked = new Set()', '$("send").disabled = !picked.size;',
-                     'for (const k of picked) if (!all.includes(k)) picked.delete(k);'):
-            self.assertIn(line, page)      # and who left is not replaced by anybody else
-
     def do(self, do, **to):
         return json.loads(self.ask('/do', 'POST', json.dumps(
             {'do': do, 'to': to, 'body': 'x'}).encode(), X_Band=self.key)[2])

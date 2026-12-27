@@ -18,7 +18,8 @@ LONGEST = 240    # minutes for one claim, or a forgotten one keeps everybody awa
 # Nobody can look these up: they go by their name, a real device never by its number
 OTHER = re.compile('(真机:(?![0-9A-F-]{24,}$)|应用:).|编译$')
 SIM = re.compile('[0-9A-F-]{36}$')
-IDLE = 'CoreSimulator/Devices/', 'device claim', ' notifyutil '      # its own programs: no work
+# its own programs, and its window: no work
+IDLE = 'CoreSimulator/Devices/', 'device claim', ' notifyutil ', ' -CurrentDeviceUDID '
 TABLE = ('CREATE TABLE IF NOT EXISTS uses (thing TEXT PRIMARY KEY, name TEXT, who TEXT, agent TEXT,'
          ' root TEXT, why TEXT, until REAL, since REAL)')
 
@@ -92,14 +93,16 @@ def find(word, sims, provider):
 
 
 def runs(use, running, phones=None):
-    """Whether a program has it in its command line. If nobody claimed it, phones are those that
-    somebody did, and it has to be named as a device there: many a phone is just called iPhone."""
+    """Whether a program has it in its command line. A phone has to be named as a device there: many
+    a one is just called iPhone. By its number it may be any: not while others are claimed."""
     kind, _, name = key(use['thing']).partition(':')      # a build has no name to look for
     names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
         [key(use['name'])] if SIM.match(kind) else [])
     if kind == '真机':
-        names = names if phones is None else [x + name for x in ('NAME', 'DEVICE') if name[1:]]
-        names += [x + '00008' for x in ('ID', 'DEVICE', '-D', '-U') if not phones]
+        if not phones and re.search('devicectl .*-(-device|d)[ =][0-9A-Fa-f]{8}-', running):
+            return True
+        names = [x + name for x in ('NAME', 'DEVICE') if name[1:]] + [
+            x + '00008' for x in ('ID', 'DEVICE', '-D', '-U', '-I') if not phones]
         running = ' '.join(p for p in re.split(r'\n|\s(?=--?[A-Za-z])', running)
                            if 'Simulator' not in p)      # one command may test on both
     return any(n in key(running) for n in names)
@@ -139,7 +142,8 @@ def claim(db, agent, words, why, minutes, asked=False, at=None):
             busy = ['%s：%s 在用（%s，%s）%s' % (u['name'], u['agent'], os.path.basename(u['root']), left(
                 u), '。用户同意也还不行：请用户叫它放掉' * asked if now() < max(u['until'], base.woke()) + WAIT
                     else '。像是还有程序在用：用户说可以再加 --user-ok') for u in lost if not over(u, running)]
-            phones = [u for u in every if u['thing'][:3] == '真机:' and key(u['thing']) not in want]
+            phones = [u for u in every if u['thing'][:3] == '真机:' and key(u['thing']) not in want
+                      and now() < max(u['until'], base.woke()) + WAIT]
             busy += ['%s：%s，但没人登记，可能是没用 ForgeBand 的聊天开的：用户说可以再加 --user-ok' % (
                 n, '开着' if is_on(sims, t) else '像是还有程序在用') for t, n in want.items()
                      if t not in uses and not asked and (is_on(sims, t) or ':' in t and runs(

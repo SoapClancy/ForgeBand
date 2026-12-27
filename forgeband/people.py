@@ -69,13 +69,15 @@ def name_for(provider, seed, attempt):
     return None if first == second else '%s-%s-%s' % (provider, first, second)
 
 
+def called(db):
+    """Everybody by name, and by those before the user changed it: others still remember them."""
+    return {n: int(i) for i, n in rows(db, "SELECT id, name FROM agents UNION ALL SELECT value,"
+                                           " substr(key, 5) FROM meta WHERE key LIKE 'was-%'")}
+
+
 def taken(db, name):
-    """Whose name this is, or was before the user changed it: others still remember that one.
-    Upper and lower case make no difference."""
-    for i, one_of_them in rows(db, "SELECT id, name FROM agents UNION ALL SELECT value,"
-                                   " substr(key, 5) FROM meta WHERE key LIKE 'was-%'"):
-        if one_of_them.casefold() == name.casefold():
-            return int(i)
+    """Whose name this is or was. Upper and lower case make no difference."""
+    return {n.casefold(): i for n, i in called(db).items()}.get(name.casefold())
 
 
 def add_agent(db, provider, kind, session, seed, secret, address, cwd):
@@ -145,9 +147,9 @@ def find(db, text, left=False):
         raise Stop('%s 已经交班，收不到信。' % a['name'])
     if a:
         return a
+    fits = [i for n, i in called(db).items() if '-%s-' % text in '-%s-' % n]
     near = [a for a in rows(db, 'SELECT * FROM agents WHERE successor IS NULL AND (? OR left_at IS'
-                                ' NULL) ORDER BY id', left) if text in a['name'].split('-')
-            or a['name'].startswith(text + '-') or a['name'].endswith('-' + text)]
+                                ' NULL) ORDER BY id', left) if a['id'] in fits]
     if len(near) == 1:
         return near[0]
     names = '、'.join(a['name'] for a in near or team(db))
@@ -262,10 +264,11 @@ def moved(agent):
         agent['adapter'], agent['session'], time.monotonic() // 2) or 0)
 
 
-def awake(db):
-    """Since when everybody had a chance to do something: the last wake-up of the computer, or
-    the end of a stop by the user."""
-    return max(t for t in (0, base.woke(), float(base.get(db, 'awake') or 0)) if t <= now() + 60)
+def awake(db, i):
+    """Since when it had a chance to do something: the last wake-up of the computer, or the end of
+    a stop by the user."""
+    return max(t for t in (0, base.woke(), *(float(base.get(db, k) or 0) for k in (
+        'awake', 'awake-%d' % i))) if t <= now() + 60)
 
 
 def idle(db, agent):
@@ -273,7 +276,7 @@ def idle(db, agent):
     if agent['left_at']:
         return float('inf')
     life = moved(agent)
-    return max(0, now() - max(life if life <= now() + 60 else 0, awake(db)))
+    return max(0, now() - max(life if life <= now() + 60 else 0, awake(db, agent['id'])))
 
 
 def changed(db, me):

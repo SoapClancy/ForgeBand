@@ -390,7 +390,7 @@ class Shown(Panel):
         self.x.run('task', 'claim', 1)
         self.act('stop')
         before = len(self.woken())
-        self.act('continue', agent=self.x.name, project=self.project)
+        self.act('continue', agents=[2], project=self.project)
         until(lambda: len(self.woken()) == before + 1)
         self.assertIn('叫停', self.a.run('task', 'next', code=2))
 

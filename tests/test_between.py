@@ -28,7 +28,7 @@ class Between(Case):
         return base.one(self.box, 'SELECT * FROM agents WHERE name = ?', chat.name)
 
     def click(self, do, chat=None, body=''):
-        return panel.act(do, {'agent': chat.name} if chat else {}, body)
+        return panel.act(do, {'agents': [self.me(chat)['id']]} if chat else {}, body)
 
     def test_stopped_after_the_command_began(self):
         self.x.run('task', 'add', '画图', '--risk', '低')
@@ -124,7 +124,7 @@ class Between(Case):
         too, and write the new pair here."""
         here = os.path.dirname(os.path.realpath(base.__file__))
         rules = hashlib.sha256(base.read(os.path.join(here, 'rules.md')).encode()).hexdigest()
-        self.assertEqual((base.VERSION, rules[:12]), ('0.3.0', '0364130446dd'))
+        self.assertEqual((base.VERSION, rules[:12]), ('0.3.0', '3c1c476c53a9'))
         skill = base.read(os.path.join(here, '..', 'skill', 'SKILL.md'))
         self.assertEqual(skill.count(base.VERSION), 2)
 

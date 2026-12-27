@@ -66,6 +66,41 @@ class Folder(Case):
         self.assertTrue(os.path.exists(mine), out)
         self.assertIn('别动', out)
 
+    def test_who_asked_something_has_not_read_the_answer_yet(self):
+        """In the middle of a long turn. Asking counts as an answer, so somebody else was asked too."""
+        c = self.chat('claude-3').join()
+        self.delivered()
+        mine = self.put('b', 'attack.py')
+        self.b.run('send', '--re', self.last(self.a), '有个问题，我先接着写测试')
+        self.a.run('inbox')
+        self.a.run('send', '--re', self.last(self.b), '这样做')
+        out = self.approved(c)
+        self.assertTrue(os.path.exists(mine), out)
+
+    def test_a_helper_has_not_read_the_answer_yet(self):
+        self.a.run('task', 'add', '画图', '--risk', '低')
+        self.a.run('task', 'claim', 1)
+        self.a.run('send', '--to', self.b.name, '--task', 1, '帮忙画图标')
+        self.b.run('inbox')
+        mine = self.put('icons', 'a.svg')
+        self.b.run('send', '--re', self.last(self.a), '有个问题，我先接着画')
+        self.a.run('inbox')
+        self.a.run('send', '--re', self.last(self.b), '这样做')
+        self.a.run('deliver', 1)
+        out = self.a.run('task', 'close', 1, '好了')
+        self.assertTrue(os.path.exists(mine), out)
+
+    def test_who_is_done_does_not_keep_it(self):
+        """It had no time, or it was only told how things went."""
+        c = self.chat('claude-3').join()
+        self.delivered()
+        self.put('x')
+        self.b.run('send', '--re', self.last(self.a), '我没空，请别人审')
+        self.a.run('inbox')
+        self.a.run('send', '--re', self.last(self.b), '--info', '好')
+        out = self.approved(c)
+        self.assertFalse(os.path.exists(self.top), out)
+
     def test_a_reviewer_was_replaced_and_the_new_chat_finished(self):
         """What the tool itself advises when a chat has become long."""
         self.delivered()

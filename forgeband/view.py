@@ -60,13 +60,14 @@ def needs_user(db, team):
                       " coalesce(t.risk, 'high') = 'high')"):
         out.append('定一下：%s（双方谈不拢）' % short(i['title']))
     for t in rows(db, "SELECT * FROM tasks WHERE state = 'delivered'"):
-        if work.lacking(db, t) > len(work.reviewers(db, t)):
+        if work.lacking(db, t) > len(work.reviewers(db, t)) and not all(v['paused'] for v in team):
             out.append('再开一个聊天来审：%s（在的人都不能审它了）' % short(t['title']))
     for m in rows(db, "SELECT m.body, a.name FROM mailbox m JOIN agents a ON a.id = m.recipient"
                       " WHERE m.kind = 'user' AND m.open AND a.successor IS NULL AND a.left_at > ?"
-                      ' AND NOT EXISTS (SELECT 1 FROM letters WHERE message = m.id AND recipient'
-                      " != a.id) AND NOT EXISTS (SELECT 1 FROM messages WHERE kind = 'user' AND"
-                      ' created > a.left_at)', now() - 86400):
+                      ' AND NOT EXISTS (SELECT 1 FROM letters l JOIN agents o ON o.id = recipient'
+                      " WHERE message = m.id AND (state = 'handled' OR state != 'dropped' AND"
+                      ' o.left_at IS NULL)) AND NOT EXISTS (SELECT 1 FROM messages WHERE kind ='
+                      " 'user' AND created > a.left_at) GROUP BY m.id", now() - 86400):
         out.append('重发一次：%s 走了，你让它做的没做完：%s' % (m['name'], short(m['body'])))
     return out
 
@@ -184,7 +185,8 @@ def message(db, m):
         head += '｜关于任务 %d' % m['task']
     if m['reply_to']:
         head += '｜回复信 %d' % m['reply_to']
-    return head + ('\n' + m['body'] if m['body'] else '')
+    # what it quotes must not look like a letter of its own, least of all like one from the user
+    return head + ('\n' + re.sub('(?m)^(?=信 *\\d+ *｜)', '> ', m['body']) if m['body'] else '')
 
 
 def already_done(db, me_id, m):

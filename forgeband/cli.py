@@ -57,8 +57,9 @@ def told(db, ids):
     for i in ids:
         a = one(db, 'SELECT * FROM agents WHERE id = ?', i)
         wait = quota.until(db, a)
-        if wait:
-            out.append('%s 额度用完了，预计 %s 再叫它，先做别的。' % (a['name'], base.clock(wait)))
+        if wait or mail.paused(db, a):
+            out.append('%s %s，先做别的。' % (a['name'], '额度用完了，预计 %s 再叫它' % base.clock(
+                wait) if wait else '被用户叫停了，继续以后才会看到'))
         elif a['wake_count'] >= mail.TRIES:
             out.append('叫了 %s %d 次没反应，要用户点一下它。先做别的。' % (a['name'], a['wake_count']))
         elif a['wake_error']:
@@ -75,7 +76,8 @@ def c_join(db, c):
     if c.a.role:
         c.a.role = [people.role_key(r) for r in c.a.role]
     if c.a.takeover:
-        people.replaceable(db, c.a.takeover)      # refuse before anyone new is created
+        # refuse before anyone new is created, and a part of the name may fit that one too
+        c.a.takeover = people.replaceable(db, c.a.takeover)['name']
     i, c.as_name, first = people.join(db, new=c.a.new, as_name=c.as_name, cwd=os.getcwd())
     c.me = one(db, 'SELECT * FROM agents WHERE id = ?', i)
     print('你是 %s，%s 家的。' % (c.me['name'], c.me['provider']))
@@ -126,10 +128,9 @@ def c_leave(db, c):
 
 def c_role(db, c):
     with tx(db):
-        for r in [people.role_key(x) for x in c.a.roles]:
-            sql = 'DELETE FROM roles WHERE agent = ? AND role = ?' if c.a.drop else \
-                'INSERT OR IGNORE INTO roles VALUES (?, ?)'
-            db.execute(sql, (c.me['id'], r))
+        for r in map(people.role_key, c.a.roles):
+            db.execute('DELETE FROM roles WHERE agent = ? AND role = ?' if c.a.drop else
+                       'INSERT OR IGNORE INTO roles VALUES (?, ?)', (c.me['id'], r))
         base.note(db, c.me['id'], '%s角色：%s' % ('放下' if c.a.drop else '担任', '、'.join(c.a.roles)))
     print(cards(db, c.me, c.root) or '你现在没有角色')
 
@@ -152,14 +153,11 @@ def c_rules(db, c):
 
 def c_inbox(db, c):
     old, new = mail.inbox(db, c.me['id'])
-    if old:
-        print('你上次没做完的（先看看是不是其实已经做了，做了就 band done 编号）：')
-        for m in old:
-            print(view.message(db, m) + view.already_done(db, c.me['id'], m))
-    if new:
-        print('新的：')
-        for m in new:
-            print(view.message(db, m))
+    for head, some in ('你上次没做完的（先看看是不是其实已经做了，做了就 band done 编号）：', old), ('新的：', new):
+        if some:
+            print(head)
+        for m in some:
+            print(view.message(db, m) + (view.already_done(db, c.me['id'], m) if m in old else ''))
     if not old and not new:
         print('没有信')
     mine = rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id'])
@@ -177,9 +175,8 @@ def c_send(db, c):
     if not body:
         raise Stop('信是空的')
     with tx(db):
-        to, m = c.a.to, None
+        to, m = c.a.to, c.a.re and one(db, 'SELECT * FROM messages WHERE id = ?', c.a.re)
         if c.a.re:
-            m = one(db, 'SELECT * FROM messages WHERE id = ?', c.a.re)
             if not m:
                 raise Stop('没有信 %s' % c.a.re)
             mail.handle(db, c.me['id'], [c.a.re])
@@ -257,7 +254,7 @@ def c_pause(db, c):
 
 def c_resume(db, c):
     with tx(db):
-        mail.resume(db, None if c.a.all else [c.me['id']], c.me['id'])
+        mail.resume(db, None if c.a.all else [c.me['id']], c.me['id'], alone=not c.a.all)
     print('继续')
 
 
@@ -505,15 +502,10 @@ def main(argv):
             mail.pump(db, c.root, c.me['id'])
             for line in told(db, wrote):
                 print(line)
-    except Stop as e:
-        print(e)
+    except (Stop, sqlite3.DatabaseError, OSError) as e:
         code = 2
-    except sqlite3.IntegrityError as e:
-        print('没有写进去：%s' % e)
-        code = 2
-    except (sqlite3.DatabaseError, OSError) as e:
-        print(base.failed(c.root, e))
-        code = 2
+        print(e if isinstance(e, Stop) else '没有写进去：%s' % e if isinstance(
+            e, sqlite3.IntegrityError) else base.failed(c.root, e))
     if db is not None and c.me is not None:
         with contextlib.suppress(sqlite3.Error):
             fresh = one(db, 'SELECT * FROM agents WHERE id = ?', c.me['id'])

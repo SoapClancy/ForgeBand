@@ -57,8 +57,11 @@ def refresh(db, extra=()):
             if (seen or 0) > p['at']:      # it ran a command since: the account is open for all
                 shared.execute("UPDATE probes SET who = '', at = ? WHERE account = ? AND who = ?",
                                (seen, p['account'], p['who']))
-        found += [tuple(r) for r in rows(shared, 'SELECT * FROM readings')]
-        keep(shared, found + [tuple(r) for r in rows(db, 'SELECT * FROM readings')])
+        # not those under the name of one chat: another project may have one that is called the same
+        common = {a.ACCOUNT for a in people.adapters().values()}
+        found += [tuple(r) for r in rows(shared, 'SELECT * FROM readings') if r[0] in common]
+        keep(shared, [r for r in found + [tuple(r) for r in rows(
+            db, 'SELECT * FROM readings')] if r[0] in common])
     keep(db, found)
 
 

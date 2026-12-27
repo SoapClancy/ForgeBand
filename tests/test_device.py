@@ -32,7 +32,8 @@ class Shared(Case):
         self.sims()
         with open(os.path.join(self.tool, 'forgeband', 'device.py'), 'a') as f:      # not our phone
             f.write("\n\neverything = working\n\n\ndef working():\n    return '\\n'.join("
-                    "p for p in everything().split('\\n') if '00008' not in p)\n")
+                    "p for p in everything().split('\\n') if '00008' not in p and 'devicectl' not in p"
+                    ")\n")
         self.other = self.folder('other')
         self.git('init', '-q', cwd=self.other)
         self.a, self.b = self.chat('claude-1').join(), self.chat('claude-2')
