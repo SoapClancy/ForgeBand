@@ -58,7 +58,12 @@ class Looking(Panel):
         self.assertEqual(self.ask(Host='evil.example:%d' % self.port)[0], 403)
         self.assertEqual(self.ask(Origin='http://evil.example')[0], 403)
         self.assertEqual(self.ask(Origin='null')[0], 403)
-        self.assertEqual(self.ask(Origin='http://127.0.0.1:%d' % self.port)[0], 200)
+        for name in ('forgeband.localhost', '127.0.0.1', 'localhost'):
+            here = '%s:%d' % (name, self.port)
+            self.assertEqual(self.ask(Host=here, Origin='http://' + here)[0], 200, name)
+            self.assertEqual(self.ask(Host=here + '0')[0], 403, name)
+        for name in ('evil.localhost', 'forgeband.localhost.evil.example', 'forgeband.example'):
+            self.assertEqual(self.ask(Host='%s:%d' % (name, self.port))[0], 403, name)
         self.assertEqual(self.ask('/../band')[0], 404)
         self.assertIn("default-src 'none'", self.ask('/')[1].getheader('Content-Security-Policy'))
 

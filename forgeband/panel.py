@@ -17,6 +17,7 @@ from . import base, device, mail, people, quota, view, work
 from .base import Stop, ago, now, one, rows, tx
 
 PORT = 4717
+NAMES = 'forgeband.localhost', '127.0.0.1', 'localhost'      # all of them are this computer
 KEY, RUN = secrets.token_urlsafe(24), secrets.token_hex(8)      # a page of an older RUN reloads
 
 
@@ -328,7 +329,7 @@ class Page(http.server.BaseHTTPRequestHandler):
 
     def allowed(self):
         """Only this computer's own address: other sites cannot borrow the user's browser."""
-        names = {'%s:%d' % (h, self.server.server_port) for h in ('127.0.0.1', 'localhost')}
+        names = {'%s:%d' % (h, self.server.server_port) for h in NAMES}
         origin = self.headers.get('Origin')
         return self.headers.get('Host') in names and (
             origin is None or origin in {'http://' + n for n in names})
@@ -434,11 +435,11 @@ def serve():
     except OSError:
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page)
     server.daemon_threads = True
-    url = 'http://127.0.0.1:%d/' % server.server_port
+    url, old = ('http://%s:%d/' % (h, server.server_port) for h in NAMES[:2])
     lock.truncate(0)
     lock.write(url + '\n' + base.CODE)
     lock.flush()
-    say('面板：%s\n关掉这个命令就关掉面板。只有这台电脑能打开。' % url)
+    say('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。' % (url, old))
     threading.Thread(target=carry, daemon=True).start()
     try:
         server.serve_forever()
