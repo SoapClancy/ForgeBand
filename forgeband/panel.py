@@ -363,6 +363,23 @@ def act(do, to, body):
     return out, bad
 
 
+def prompts():
+    """What the user can copy into a chat, from prompts.md. The page fills in the {words}."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    out = []
+    for part in ('\n' + base.read(os.path.join(here, 'prompts.md'))).split('\n# ')[1:]:
+        head, *some = part.split('\n## ')
+        name, _, about = head.partition('\n')
+        texts = []
+        for one_ in some:
+            title, when, text = one_.split('\n', 2)
+            title, _, how = title.partition(' | ')
+            texts.append({'name': title, 'how': how, 'when': when.partition('：')[2],
+                          'text': text.strip()})
+        out.append({'name': name, 'about': about.strip(), 'texts': texts})
+    return {'folder': os.path.dirname(here), 'groups': out}
+
+
 class Page(http.server.BaseHTTPRequestHandler):
     server_version, sys_version = 'band', ''
 
@@ -398,6 +415,8 @@ class Page(http.server.BaseHTTPRequestHandler):
                 '{{RUN}}', RUN).encode(), 'text/html')
         if self.path == '/data':
             return self.reply(200, data())
+        if self.path == '/prompts':
+            return self.reply(200, prompts())
         if self.path == '/sims':
             return self.reply(200, phones())
         path, _, ask = self.path.partition('?')
