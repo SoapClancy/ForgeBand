@@ -311,7 +311,7 @@ class Naming(Panel):
         self.assertIn('band send --re %d' % i, self.a.run('inbox'))
         self.assertIn('用户在面板上看得到', self.a.run('send', '--re', i, '快好了'))
         self.assertEqual([(m['body'], m['mine'], m['state']) for m in self.look(agent=1)['talk']],
-                         [('做到哪了？', False, '做完了'), ('快好了', True, '')])
+                         [('做到哪了？', False, '它说办完了'), ('快好了', True, '')])
         self.assertEqual(self.look(agent=2)['talk'], [])
         self.assertEqual([a['said'] for a in self.project_data()['agents']], [i + 1, 0])
         self.assertNotIn('快好了', self.b.run('inbox'))

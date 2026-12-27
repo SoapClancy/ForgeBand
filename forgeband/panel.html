@@ -268,6 +268,7 @@ const SHAPES = {        // shape and words carry the meaning, colour only helps
   open: ["--faint", "M7 2.2a4.8 4.8 0 1 1 0 9.6a4.8 4.8 0 0 1 0-9.6Z", false],
   fix: ["--warn", "M5 3L2 6l3 3M2.5 6h6a3 3 0 0 1 0 6H6", false],
   ok: ["--good", "M2.2 7.6l3.2 3.2l6.4-7.4", false],
+  lost: ["--faint", "M4.6 5a2.4 2.4 0 1 1 3.4 2.2q-1 .5-1 1.6M7 11.9v.1", false],
   note: ["--faint", "M7 4.6a2.4 2.4 0 1 1 0 4.8a2.4 2.4 0 0 1 0-4.8Z", true],
   up: ["--soft", "M7 12.2V2M2.7 6.3L7 2l4.3 4.3", false],
   send: ["--page", "M7 12.5V2M2.5 6.5L7 2l4.5 4.5", false],
@@ -283,10 +284,10 @@ function mark(mood) {
   return s;
 }
 document.querySelectorAll(".go").forEach(b => { const s = mark("send"); s.removeAttribute("class"); b.append(s); });
-function meter(label, used, tail, warn, bad) {
+function meter(label, used, tail, warn, bad, old) {
   const fill = h("i"), bar = h("span", "meter" + (used >= bad ? " bad" : used >= warn ? " warn" : ""), fill);
   fill.style.width = Math.min(100, Math.max(used, 2)) + "%";
-  return h("span", "window", label, bar, Math.round(used) + "%" + (tail ? "，" + tail : ""));
+  return h("span", "window", label, bar, Math.round(used) + "%" + (old || "") + (tail ? "，" + tail : ""));
 }
 function button(text, click, cls, key) {      // key: which one had the focus, when all is drawn anew
   const b = h("button", cls || "", text);
@@ -319,8 +320,8 @@ function accounts(projects, now) {
   return [...found.values()].map(({ name, to, windows }) => h("span", "account", name,
     windows.length ? windows.map(w => {      // when it comes back matters only once it gets tight
       const short = w.minutes < 1440, tight = w.used >= (short ? 80 : 90), back = "预计 " + clock(w.resets) + " 恢复";
-      if (!w.resets || w.resets <= now) return h("span", "window", windowName(w.minutes) + (w.resets ? " 已过恢复时间" : " " + Math.round(w.used) + "%，恢复时间未知"));
-      const m = meter(windowName(w.minutes), w.used, tight && back, short ? 80 : 90, short ? 90 : 97);
+      if (!w.resets || w.resets <= now) return h("span", "window", windowName(w.minutes) + (w.resets ? " 已过恢复时间" : " " + Math.round(w.used) + "%" + (w.old || "") + "，恢复时间未知"));
+      const m = meter(windowName(w.minutes), w.used, tight && back, short ? 80 : 90, short ? 90 : 97, w.old);
       m.title = back;
       return m;
     }) : "额度未知",
@@ -464,7 +465,7 @@ function map(p, team) {
 }
 const SIGNS = { "做完了": "ok", "审查通过": "ok", "要求修改": "fix", "交付审查": "up", "接了这个任务": "busy" };
 function step(p, e, now) {
-  return button([mark(SIGNS[e.what] || "note"), h("span", "what", e.what), h("span", "cut title-of", e.title), h("span", "faint who", e.who), h("span", "faint chevron", ago(now - e.at) + " ")],
+  return button([mark(SIGNS[e.what] || "note"), h("span", "what", e.what), h("span", "cut title-of", e.title), h("span", "faint who", [e.who, e.main].filter(Boolean).join("，")), h("span", "faint chevron", ago(now - e.at) + " ")],
     () => show({ project: p.path, task: e.id }), "step");
 }
 const list = (title, rows) => h("section", "", h("h3", "", title), h("ul", "", rows.map(r => {
@@ -478,7 +479,7 @@ function kept(p, now) {
   if (p.sent.length) lists.push(["你发过的", p.sent.map(m => [m.body, h("span", "small", ago(now - m.at) + "，" + m.to.map(t => t.name + " " + t.state).join("、"))])]);
   return lists.length ? fold("kept" + p.path, "more", h("summary", "chevron", "记着的：" + lists.map(([k, r]) => k + " " + r.length).join("，") + " "), h("div", "lists", lists.map(([k, r]) => list(k, r))), false) : null;
 }
-const MOODS = { bad: "卡住", busy: "在干活", wait: "在等", idle: "空闲", off: "停着" };
+const MOODS = { bad: "有事没做完", busy: "在干活", lost: "说不准", wait: "在等", idle: "空闲", off: "停着" };
 function project(p, now, count) {
   const name = h("h2", "", p.name), paused = p.paused ? h("span", "tag", "全部叫停中") : null;
   const news = p.agents.some(a => a.said > (read[keyOf(p, a)] || 0)) ? h("span", "tag news", "回你话了") : null;
@@ -551,7 +552,7 @@ function side() {
   $("facts").scrollTop = fresh ? 0 : top;
   if (!a || !full || !full.talk) { talk.replaceChildren(); return; }
   talk.replaceChildren(...full.talk.length ? full.talk.map(m => h("div", m.mine ? "" : "user", h("div", "said", m.body), h("div", "stamp", [clock(m.at), m.state].filter(Boolean).join("，"))))
-    : [h("div", "none", a.reach ? "写给它会叫醒它，它回的话也出现在这里。" : "它现在收不到信，写了会先存着。")]);
+    : [h("div", "none", !a.reach ? "它现在没在收信，写了会先存着。" : (a.proven ? "写给它会叫醒它，" : "写给它会去叫它，叫不叫得醒还没试过，") + "它回的话也出现在这里。")]);
   if (low) talk.scrollTop = talk.scrollHeight;
   const key = keyOf(p, a);
   if (a.said > (read[key] || 0)) { read[key] = a.said; keep("read", read); }
@@ -578,7 +579,7 @@ function task(p, t) {
   const left = t.issues.filter(i => i.state !== "解决了"), gone = t.issues.filter(i => i.state === "解决了"), at = "of" + p.path + t.id + "/";
   const issue = i => event(at + "i" + i.title, i.state ? "ok" : "bad", i.kind, [i.who, i.state].filter(Boolean).join("，"), "", [i.title, i.body].filter(Boolean).join("\n"));
   const story = t.story.map((e, i) => event(at + i, SIGNS[e.what] || "note", e.what, e.who, clock(e.at), e.body)).reverse();
-  return [h("div", "now", mark(t.mood), t.stand),
+  return [h("div", "now", mark(t.mood), [t.stand, t.main].filter(Boolean).join("，")),
     facts([[t.stand === "已关闭" ? "谁做的" : "谁在做", t.owner && who(t.owner)], ["在等谁", t.waits.map(w => h("div", "", who(w)))], ["风险", t.risk === "一般" ? "" : t.risk],
       ["属于", t.near.filter(n => n.whole).map(n => link(p, n))], ["分成了", t.near.filter(n => !n.whole).map(n => link(p, n))]]),
     t.body ? h("section", "", h("h3", "", "要求"), t.body.length < 160 ? h("div", "said", t.body)
