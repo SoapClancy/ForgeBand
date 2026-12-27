@@ -9,7 +9,9 @@ import tempfile
 import unittest
 
 from test_panel import Panel
-from util import REPO, until
+from util import REPO, until      # first: it says where the package is
+
+from forgeband import panel
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc'
@@ -64,6 +66,7 @@ class Script(unittest.TestCase):
         tree.feed(body)
         with tempfile.NamedTemporaryFile('w', suffix='.js', encoding='utf-8') as f:
             f.write('const PAGE = %s, SCRIPT = %s;\n' % (json.dumps(tree.top['k']), json.dumps(script))
+                    + 'const WORDS = %s;\n' % json.dumps(dict(panel.prompts(), folder='/tool'))
                     + 'const HEAD = %s;\n' % json.dumps(head) + browser + START + test
                     + '\nprint("fertig");')
             f.flush()
@@ -205,6 +208,30 @@ class Script(unittest.TestCase):
             says(new Date(2027, 1, 6, 9, 5).getTime(), "2月6日 周六 09:05 恢复");
             const d = new Date(); d.setHours(23, 9, 0, 0); says(d.getTime(), "今天 23:09 恢复"); d.setDate(d.getDate() + 1); says(d.getTime(), "明天 23:09 恢复");""")
 
+    def test_words_to_copy_are_filled_in(self):
+        self.js("""
+            go("#prompts"); const card = name => id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name);
+            const says = name => card(name).querySelector("pre").textContent, tap = (name, what) => { card(name).querySelectorAll("button").find(b => b.textContent === what).click(); settle(); };
+            const set = (x, v, type) => { id(x).value = v; id(x).fire(type || "change"); settle(); };
+            same([id("prompts").hidden, id("project").hidden, id("answer").textContent], [false, true, "要跟它们说什么？"]);
+            same(says("审查").includes("`/tool/band -C /p join --role 审查`"), true);
+            set("who", "claude-b"); same(says("接替另一个聊天").includes("join --takeover claude-b`"), true);
+            same(says("直接做").includes("（在这里写）"), true); set("aim", "修好 {谁} 的 $& 按钮", "input"); same(says("直接做").split("\\n")[0], "做这件事：修好 {谁} 的 $& 按钮");
+            tap("审查", "复制"); same(copied, [says("审查")]);
+            set("where", "/q"); same(says("接替另一个聊天").includes("claude-c"), true); refresh(); same(id("where").value, "/q");
+            set("where", ""); same([id("folder").hidden, id("whoever").hidden, card("审查").querySelector("button").disabled], [false, true, true]);
+            set("folder", "/Users/x/我的 项目/", "input"); same(says("审查").includes("-C '/Users/x/我的 项目' join"), true);
+            same([card("接替另一个聊天").querySelector("button").disabled, card("重开这个网页").querySelector("pre").textContent], [true, "/tool/band panel"]);
+            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|工具|文件夹|事)\\}/.test(c.textContent.replaceAll("s#{band}#", "").replaceAll("{谁} 的", ""))], [c.textContent, false]);""")
+
+    def test_words_go_to_the_box_and_the_user_sends_them(self):
+        self.js("""
+            go("#prompts"); id("who").value = "claude-b"; id("who").fire("change"); settle();
+            const card = id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === "问进度");
+            card.querySelectorAll("button").find(b => b.textContent === "放进发信框").click(); settle();
+            same([posts, location.hash, id("write").hidden, id("body").value.startsWith("现在怎么样了"), id("choose").textContent], [[], "#/p", false, true, "选了 1 个"]);
+            for (const name of ["同意合并", "同意推送", "重装 skill"]) { go("#prompts"); same(id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name).querySelectorAll("button").length, 1); }""")
+
     def test_a_reply_that_did_not_get_out_stays(self):
         self.js("""
             answer = () => ({ done: [], bad: ["p（正被别的程序占着，过一会儿再点一次）"] });
@@ -277,7 +304,7 @@ class Script(unittest.TestCase):
     def test_an_answer_shows_on_the_tab(self):
         self.js("""
             refresh(data([p(), proj("q", [agent(1, "claude-c", { said: 9 })]), proj("r", [B])]));
-            same(answered(), [["p", false], ["q", true], ["r", false], ["留言板", false], ["模拟器", false]]);
+            same(answered(), [["p", false], ["q", true], ["r", false], ["模版", false], ["留言板", false], ["模拟器", false]]);
             go("#/q"); same(answered()[1], ["q", true]);
             open("/q", 1); same(answered()[1], ["q", true]);      // until it was read
             T.hide(); same(answered()[1], ["q", false]);""")

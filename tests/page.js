@@ -54,6 +54,8 @@ globalThis.selected = false;
 globalThis.getSelection = () => ({ isCollapsed: !globalThis.selected });
 globalThis.setInterval = () => 0;
 globalThis.posts = [];
+globalThis.copied = [];
+globalThis.navigator = { clipboard: { writeText: async t => { globalThis.copied.push(t); } } };
 globalThis.sims = null;        // what /sims answers
 globalThis.looks = 0;
 globalThis.world = null;       // what /data answers
@@ -69,6 +71,7 @@ globalThis.fetch = async (url, o) => Object.assign(await answers(url, o), { head
 const answers = async (url, o) => {
   if (url === "/data") return { ok: true, json: async () => JSON.parse(JSON.stringify(globalThis.world)) };
   if (url === "/sims") { globalThis.looks++; return { ok: !!globalThis.sims, json: async () => globalThis.sims }; }
+  if (url === "/prompts") return { ok: true, json: async () => WORDS };
   if (url === "/do") { const b = JSON.parse(o.body); globalThis.posts.push(b); const r = globalThis.answer(b); return { ok: true, json: async () => r }; }
   return { ok: true, json: async () => ({ talk: [], changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], body: "", story: [], issues: [], id: 1 }) };
 };

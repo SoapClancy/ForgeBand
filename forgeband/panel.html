@@ -757,7 +757,7 @@ function draw(d, now) {
   $("asks").hidden = !asks(d).length;
   $("wishes").replaceChildren(...asks(d).map(wish));
   $("retitle").hidden = !p || !!p.broken;
-  $("accounts").hidden = $("project").hidden = !p; $("sims").hidden = !away; $("board").hidden = here !== "#board"; $("prompts").hidden = $("when").hidden = here !== "#prompts"; $("when").hidden = !$("prompts").hidden;
+  $("accounts").hidden = $("project").hidden = !p; $("sims").hidden = !away; $("board").hidden = here !== "#board"; $("prompts").hidden = here !== "#prompts"; $("when").hidden = !$("prompts").hidden;
   if (!$("prompts").hidden) prompts(d);
   $("board").replaceChildren(...board(d.board));
   $("accounts").replaceChildren(...p ? accounts(p, d.now) : []);
