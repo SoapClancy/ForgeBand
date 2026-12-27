@@ -349,6 +349,29 @@ class Many(Panel, Several):
         self.do('continue', project=old, agents=[1])
         self.assertEqual(paused()['old'], (False, False))
 
+    def test_everybody_goes_on_after_some_did(self):
+        """Stopped alone, stopped with all, on again, and somebody who came later."""
+        self.chat('claude-2').join()
+        c = self.chat('claude-3').join()
+        project = lambda: json.loads(self.ask()[2])['projects'][0]
+        still = lambda: [a['paused'] for a in project()['agents']]
+        self.do('stop', project=self.project, agents=[1])
+        self.do('stop')
+        self.do('continue', project=self.project, agents=[2])
+        self.assertEqual(still(), [True, False, True])
+        self.assertIn('叫停', c.run('task', 'next', code=2))
+        self.chat('claude-4').join()
+        self.assertEqual(still(), [True, False, True, True])
+        self.do('continue')
+        self.assertEqual(still(), [True, False, False, False])
+        self.assertFalse(project()['together'])
+        self.do('stop')
+        for n in (1, 2, 3, 4):
+            self.do('continue', project=self.project, agents=[n])
+        self.assertFalse(project()['together'])      # nobody is left to go on
+        self.chat('claude-5').join()
+        self.assertEqual(still(), [False] * 5)
+
     def test_the_list_of_projects_is_damaged_or_lost(self):
         self.another('b')
         shared = os.path.join(self.tmp, 'local', 'machine.db')

@@ -45,7 +45,7 @@ class Between(Case):
         self.assertIsNone(self.one('SELECT owner FROM tasks WHERE id = 2')[0])
         self.assertIn('叫停', self.a.run('task', 'close', 1, '好了', code=2))
         self.assertTrue(os.path.isdir(folder))
-        self.click('continue')
+        self.click('continue', self.a)
         self.a.run('task', 'drop', 1, '不做')
         self.assertFalse(os.path.isdir(folder))
 
@@ -55,7 +55,7 @@ class Between(Case):
         self.click('stop', self.a)
         self.assertIsNone(mail.reason_to_stop(self.box, before))
         self.assertEqual(self.one("SELECT state FROM mailbox WHERE kind = 'user'")[0], 'stored')
-        self.click('continue')
+        self.click('continue', self.a)
         self.assertIn('新信', mail.reason_to_stop(self.box, self.me(self.a)))
 
     def test_who_was_away_when_all_went_on(self):

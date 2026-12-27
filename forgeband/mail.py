@@ -155,13 +155,16 @@ def cut_off(db, agent):
 # ---- waking others
 
 def paused(db, agent):
-    return bool(agent['paused'] or base.get(db, 'paused'))
+    """Of an agent: when it was stopped alone, 0 if it goes on though everyone was stopped, or
+    None if it does what everyone does."""
+    return bool(base.get(db, 'paused') if agent['paused'] is None else agent['paused'])
 
 
 def pause(db, ids=None):
     """The user stops everyone, or only some. Nothing starts again by itself."""
     if ids is None:
         base.put(db, 'paused', str(now()))
+        db.execute('UPDATE agents SET paused = NULL WHERE paused = 0')
     for i in ids or ():
         db.execute('UPDATE agents SET paused = ? WHERE id = ?', (now(), i))
     base.note(db, None, '叫停' + ('全部' if ids is None else '、'.join(
@@ -170,17 +173,19 @@ def pause(db, ids=None):
 
 def resume(db, ids=None, by=None, alone=True):
     """Go on. Whoever was stopped in the middle of something is told, nobody else is woken. If
-    everyone was stopped and only some go on, the others stay stopped. So do those who had been
-    stopped alone before that, unless alone."""
-    stay = [] if alone or not base.get(db, 'paused') else [
-        a['id'] for a in rows(db, 'SELECT id FROM agents WHERE paused')]
-    db.execute('UPDATE agents SET paused = coalesce(paused, ?)', (base.get(db, 'paused'),))
-    db.execute("DELETE FROM meta WHERE key = 'paused'")
-    for a in rows(db, 'SELECT * FROM agents'):      # also who left: it may come back
-        if a['paused'] and (ids is None or a['id'] in ids) and a['id'] not in stay:
-            db.execute('UPDATE agents SET paused = NULL WHERE id = ?', (a['id'],))
-            if a['id'] != by and not a['left_at'] and busy(db, a['id']):
-                post(db, None, [a['id']], 'ask', '用户点了「继续」：接着做手上的事。')
+    everyone was stopped and only some go on, the others stay stopped. Whoever was stopped alone
+    goes on only if alone."""
+    going = [a for a in rows(db, 'SELECT * FROM agents') if paused(db, a) and (      # also who
+        ids is None or a['id'] in ids) and (alone or not a['paused'])]      # left: it may come back
+    for a in going:
+        db.execute('UPDATE agents SET paused = 0 WHERE id = ?', (a['id'],))
+    if ids is None or all(a['paused'] is not None for a in people.team(db)):      # nobody is left
+        db.execute("DELETE FROM meta WHERE key = 'paused'")
+    if not base.get(db, 'paused'):
+        db.execute('UPDATE agents SET paused = NULL WHERE paused = 0')
+    for a in going:
+        if a['id'] != by and not a['left_at'] and busy(db, a['id']):
+            post(db, None, [a['id']], 'ask', '用户点了「继续」：接着做手上的事。')
     base.put(db, 'awake', str(now()))      # nobody was late while everything stood still
     base.note(db, None, '继续')
 

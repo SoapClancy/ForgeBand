@@ -151,8 +151,8 @@ def page(db, root, me=None, after=''):
              ('你发出的，还没做完', mine, None), ('最近', events, None)]
     size = 40
     while True:
-        out = ['项目 %s（%s）%s' % (os.path.basename(root), root,
-                                '｜用户叫停中' if base.get(db, 'paused') else '')]
+        out = ['项目 %s（%s）%s' % (os.path.basename(root), root, '｜用户叫停中' * bool(
+            base.get(db, 'paused') and not (me and me['paused'] == 0)))]
         for title, lines, more in parts:
             if not lines:
                 continue

@@ -138,21 +138,18 @@ def team(db):
 
 def find(db, text, left=False):
     """An agent by full name, or by any part that fits only one member of the team."""
-    all_of_them, i = team(db), taken(db, text)
-    text = name_of(db, i) if i else text
-    if left:
-        all_of_them += rows(db, 'SELECT * FROM agents WHERE successor IS NULL'
-                                ' AND left_at IS NOT NULL')
-    exact = [a for a in all_of_them if a['name'] == text]
-    near = exact or [a for a in all_of_them if text in a['name'].split('-')
-                     or a['name'].startswith(text + '-') or a['name'].endswith('-' + text)]
+    a = one(db, 'SELECT * FROM agents WHERE id = ?', taken(db, text))
+    if a and a['successor']:      # never somebody else whose name only looks like it
+        raise Stop('%s 已经由 %s 接替' % (a['name'], name_of(db, heir(db, a['id']))))
+    if a and a['left_at'] and not left:
+        raise Stop('%s 已经交班，收不到信。' % a['name'])
+    if a:
+        return a
+    near = [a for a in rows(db, 'SELECT * FROM agents WHERE successor IS NULL AND (? OR left_at IS'
+                                ' NULL) ORDER BY id', left) if text in a['name'].split('-')
+            or a['name'].startswith(text + '-') or a['name'].endswith('-' + text)]
     if len(near) == 1:
         return near[0]
-    old = one(db, 'SELECT * FROM agents WHERE name = ?', text)
-    if old and old['successor']:
-        raise Stop('%s 已经由 %s 接替' % (text, name_of(db, heir(db, old['id']))))
-    if old:
-        raise Stop('%s 已经交班，收不到信。' % text)
     names = '、'.join(a['name'] for a in near or team(db))
     raise Stop(('「%s」不止一个：%s' if near else '没有叫「%s」的。现在有：%s') % (text, names))
 

@@ -216,8 +216,9 @@ def rename(db, agent, name):
     old, name = agent['name'], unicodedata.normalize('NFKC', name).strip()
     if not re.fullmatch(r'[^\W\d_][\w-]{0,23}', name):
         raise Stop('名字要用文字开头，后面只能有文字、数字、- 和 _，最多 24 个字')
-    accounts = {a.ACCOUNT for a in people.adapters().values()}
-    if name.casefold() in {'all', '全部', '用户', '工具'} | accounts:
+    other = {a.ACCOUNT for a in people.adapters().values()} | {
+        x for role, (title, _) in people.role_cards().items() for x in (role, title)}
+    if name.casefold() in {'all', '全部', '用户', '工具'} | other:
         raise Stop('「%s」有别的用处，换一个' % name)
     if people.taken(db, name) not in (None, agent['id']):
         raise Stop('重名了：「%s」是别的 AI 的名字，或它以前的名字，换一个' % name)

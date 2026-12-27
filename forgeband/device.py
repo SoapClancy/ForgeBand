@@ -100,7 +100,8 @@ def runs(use, running, phones=None):
     if kind == '真机':
         names = names if phones is None else [x + name for x in ('NAME', 'DEVICE') if name[1:]]
         names += [x + '00008' for x in ('ID', 'DEVICE', '-D', '-U') if not phones]
-        running = '\n'.join(p for p in running.split('\n') if 'Simulator' not in p)
+        running = ' '.join(p for p in re.split(r'\n|\s(?=--?[A-Za-z])', running)
+                           if 'Simulator' not in p)      # one command may test on both
     return any(n in key(running) for n in names)
 
 
