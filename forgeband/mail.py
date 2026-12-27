@@ -406,8 +406,5 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
             sys.stdout.flush()
             time.sleep(tick)
     finally:
-        try:
-            db.execute('DELETE FROM listeners WHERE agent = ? AND pid = ?',
-                       (agent_id, os.getpid()))
-        except sqlite3.Error:
-            pass
+        with contextlib.suppress(sqlite3.Error):
+            db.execute('DELETE FROM listeners WHERE agent = ? AND pid = ?', (agent_id, os.getpid()))

@@ -404,8 +404,7 @@ def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
         base.note(db, me['id'], '审了任务 %s：%s' % (i, '通过' if ok else '要改'))
         left = missing(db, t)
         if not ok:
-            mail.post(db, me['id'], [t['owner']], 'ask', body, task=i,
-                      candidate=c['id'], job='fix')
+            mail.post(db, me['id'], [t['owner']], 'ask', body, task=i, candidate=c['id'], job='fix')
         settle(db, me, i)
     return left
 
@@ -439,8 +438,7 @@ def close(db, me, i, summary, drop=False):
         mail.drop_jobs(db, i)
         db.execute('UPDATE agents SET waiting = NULL, waiting_until = NULL WHERE id = ? AND id NOT'
                    " IN (SELECT owner FROM tasks WHERE state = 'doing' AND id != ?)", (me['id'], i))
-        base.note(db, me['id'], '%s任务 %s：%s' % ('不做' if drop else '完成', i,
-                                              summary.splitlines()[0]))
+        base.note(db, me['id'], '%s任务 %s：%s' % ('不做' if drop else '完成', i, summary.splitlines()[0]))
         whole = t['parent'] and task(db, t['parent'])
         if whole and whole['state'] == 'doing' and not parts(db, whole['id']):
             tell_owner(db, me, whole['id'], '子任务都关了，接着把任务 %d 收尾。' % whole['id'])

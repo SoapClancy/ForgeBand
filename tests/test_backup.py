@@ -1,4 +1,5 @@
 """A copy of the team database after every closed task, and what is said when the database is lost."""
+import fcntl
 import os
 import re
 import shutil
@@ -216,14 +217,28 @@ class Backup(Case):
         for name in self.saved():
             self.assertEqual(self.look(name, 'PRAGMA integrity_check'), 'ok')
 
-    def test_a_write_is_on_the_disk_before_it_counts(self):
-        """Not only in the drive's cache, which a power cut empties. It is a setting of each
-        connection, so look at the ones the tool opens."""
-        with mock.patch.dict(os.environ, BAND_LOCAL=os.path.join(self.tmp, 'local')):
-            for db in (self.base.open_box(self.project), self.base.machine()):
-                self.assertEqual([db.execute('PRAGMA ' + rule).fetchone()[0] for rule in
-                                  ('synchronous', 'fullfsync', 'foreign_keys')], [2, 1, 1])
-                db.close()
+    def test_only_what_was_changed_goes_to_the_disk(self):
+        """A flush empties the cache of the whole drive: not for a look, and not for nothing."""
+        db, asked = self.db(), []
+        with mock.patch.object(self.base, 'ask', lambda *args: asked.append(args)):
+            with self.base.tx(db):
+                db.execute("UPDATE agents SET seen = 1 WHERE name = 'nobody'")
+            with self.assertRaises(ZeroDivisionError), self.base.tx(db):
+                self.base.note(db, None, 'x')
+                1 / 0
+            self.assertEqual(asked, [])
+            with self.base.tx(db):
+                self.base.note(db, None, 'x')
+        db.close()
+        self.assertEqual(asked, [(os.path.realpath(self.box), fcntl.F_FULLFSYNC)])
+
+    def test_a_disk_that_cannot_do_it_keeps_the_write(self):
+        db = self.db()
+        with mock.patch.object(self.base.fcntl, 'fcntl', side_effect=OSError):
+            with self.base.tx(db):
+                self.base.note(db, None, 'kept')
+        self.assertEqual(self.one("SELECT count(*) FROM events WHERE body = 'kept'")[0], 1)
+        db.close()
 
 
 if __name__ == '__main__':

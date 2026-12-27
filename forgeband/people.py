@@ -279,8 +279,7 @@ def still_working(db, tasks, budget=200000):
     """Refuse while files in the owner's folder keep changing: a job may run without the chat.
 
     In the shared project folder only the task's own files can tell anything about its owner."""
-    root = db.execute('PRAGMA database_list').fetchone()[2]
-    root = os.path.dirname(os.path.dirname(root))
+    root = os.path.dirname(os.path.dirname(db.execute('PRAGMA database_list').fetchone()[2]))
     for t in tasks:
         base_dir = t['workdir'] or ''
         if not os.path.isdir(base_dir):

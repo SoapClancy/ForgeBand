@@ -38,8 +38,7 @@ def woke():
         return 0
     try:
         out, size = ctypes.create_string_buffer(16), ctypes.c_size_t(16)
-        failed = ctypes.CDLL(None).sysctlbyname(
-            b'kern.waketime', out, ctypes.byref(size), None, 0)
+        failed = ctypes.CDLL(None).sysctlbyname(b'kern.waketime', out, ctypes.byref(size), None, 0)
         return 0 if failed else struct.unpack('ll', out.raw)[0]
     except (AttributeError, OSError):
         return 0
@@ -85,19 +84,21 @@ def parents(path):
         path = os.path.dirname(path)
 
 
+def ask(folder, what, arg=0):
+    """One request to the system about a folder. None if it cannot be done there."""
+    with contextlib.suppress(OSError):
+        there = os.open(folder, os.O_RDONLY)
+        try:
+            return fcntl.fcntl(there, what, arg)
+        finally:
+            os.close(there)
+
+
 def real(path):
     """The one spelling of a folder: no links, and upper and lower case as the disk has it."""
     path = os.path.realpath(path)
-    try:
-        there = os.open(path, os.O_RDONLY)
-    except OSError:
-        return path
-    try:
-        return os.fsdecode(fcntl.fcntl(there, fcntl.F_GETPATH, bytes(1024)).rstrip(b'\0'))
-    except OSError:
-        return path
-    finally:
-        os.close(there)
+    found = ask(path, fcntl.F_GETPATH, bytes(1024))
+    return os.fsdecode(found.rstrip(b'\0')) if found else path
 
 
 def git_root(start):
@@ -136,11 +137,9 @@ def check_new_place(root, is_git, here):
     if not is_git and not here:
         raise Stop('%s 不是 Git 项目，也没有找到已有的团队。\n如果你本来要去别的项目：请用户在那个项目的文件夹里新开一个聊天。\n'
                    '如果就是要在这里新建：band join --here' % root)
-    try:
-        names = os.listdir(root)
-    except OSError:
-        names = []
-    below = [n for n in names if os.path.isfile(os.path.join(root, n, BOX, 'band.db'))]
+    below = []
+    with contextlib.suppress(OSError):
+        below = [n for n in os.listdir(root) if os.path.isfile('%s/%s/%s/band.db' % (root, n, BOX))]
     if below and not here:
         raise Stop('子文件夹里已经有团队：%s\n加入它：band -C %s join\n确实要另建一个：band join --here'
                    % ('、'.join(below), shlex.quote(os.path.join(root, below[0]))))
@@ -248,6 +247,10 @@ CREATE TRIGGER tasks_kept BEFORE DELETE ON tasks WHEN OLD.state NOT IN ('closed'
 
 @contextlib.contextmanager
 def tx(db):
+    """Afterwards a change is on the disk itself: a Mac's SQLite leaves it in the drive's cache,
+    whatever `fullfsync` says, and a power cut empties that. Writes elsewhere (seen, waiting,
+    heartbeats) may get lost. Opening and closing the file itself would drop SQLite's locks."""
+    before = db.total_changes
     db.execute('BEGIN IMMEDIATE')
     try:
         yield db
@@ -255,6 +258,8 @@ def tx(db):
         db.execute('ROLLBACK')
         raise
     db.execute('COMMIT')
+    if db.total_changes > before:
+        ask(os.path.dirname(one(db, 'PRAGMA database_list')[2]), fcntl.F_FULLFSYNC)
 
 
 def one(db, sql, *args):
@@ -334,8 +339,8 @@ def broken(root, why):
 def raw(path, wait=30):
     db = sqlite3.connect(path, timeout=wait, isolation_level=None)
     db.row_factory = sqlite3.Row
-    for rule in ('foreign_keys = ON', 'synchronous = FULL', 'fullfsync = ON'):      # a Mac's plain
-        db.execute('PRAGMA ' + rule)      # fsync may leave the last writes in the drive's cache
+    db.execute('PRAGMA foreign_keys = ON')
+    db.execute('PRAGMA synchronous = FULL')
     return db
 
 
@@ -457,8 +462,8 @@ def projects():
     there = [r for r in dict.fromkeys(real(r) for r in list(known))      # one may be a link now
              if os.path.isdir(os.path.join(r, BOX))]
     if twice(there):
-        wrong = '%s 里是同一个团队的几份，先不自动叫醒它们的聊天。请把不再用的那份里的 %s 文件夹' \
-                '挪走' % ('、'.join(twice(there)), BOX)
+        wrong = '%s 里是同一个团队的几份，先不自动叫醒它们的聊天。请把不再用的那份里的 %s 文件夹挪走' % (
+            '、'.join(twice(there)), BOX)
     return there, wrong
 
 
