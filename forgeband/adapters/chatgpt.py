@@ -80,15 +80,15 @@ def tail(path, *keys):
 
 def turns(path):
     """(runs, when, died at the limit), newest first, for the beginning and end of its turns."""
-    for d in tail(path, b'"turn_context"', b'"task_complete"'):
-        if d['type'] == 'turn_context' or d['payload'].get('type') == 'task_complete':
-            yield d['type'] == 'turn_context', stamp(d), (d['payload'].get('error') or {}).get(
-                'codex_error_info') == 'usage_limit_exceeded'
+    for d in tail(path, b'"turn_context"', b'"task_complete"', b'"turn_aborted"'):
+        begins = d['type'] == 'turn_context'
+        if begins or d['payload'].get('type') in ('task_complete', 'turn_aborted'):
+            yield begins, stamp(d), 'usage_limit_exceeded' in str(d['payload'].get('error'))
 
 
 def last(session):
-    found = records('rollout-*%s.jsonl' % glob.escape(session))
-    return next(turns(found[0][1]), ()) if found else ()
+    return next((t for _, path in records('rollout-*%s.jsonl' % glob.escape(session))[:1]
+                 for t in turns(path)), ())
 
 
 def turn(session):

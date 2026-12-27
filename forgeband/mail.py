@@ -98,10 +98,11 @@ def inbox(db, me_id):
             db.execute('UPDATE letters SET state = ?, read = ?, handled = ? WHERE message = ? AND'
                        ' recipient = ?', ('handled' if quiet else 'read', now(),
                                           now() if quiet else None, m['id'], me_id))
-        rung = db.execute("DELETE FROM meta WHERE key = 'rung-%d'" % me_id).rowcount
+        rung = float(base.get(db, 'rung-%d' % me_id) or 0)      # later than that the user came
+        db.execute("DELETE FROM meta WHERE key = 'rung-%d'" % me_id)
         db.execute('UPDATE agents SET wake_claim = NULL, wake_sent = NULL, wake_count = 0,'
                    ' wake_error = NULL, wake_ok = CASE WHEN ? THEN ? ELSE wake_ok END WHERE id = ?',
-                   (bool(rung and fresh), now(), me_id))
+                   (bool(fresh) and now() - rung < 300, now(), me_id))
     return unfinished, fresh
 
 
@@ -109,6 +110,7 @@ def finish(db, me):
     """Its turn ends, unless there is a letter to read. Whoever writes to it at this moment comes
     either before this, and is seen here, or after it, and sees that it has to be woken."""
     with tx(db):
+        me = one(db, 'SELECT * FROM agents WHERE id = ?', me['id'])      # stopped just now?
         if unread(db, me['id'], "('ask', 'user')") and not (
                 paused(db, me) or quota.until(db, me)):
             return False
@@ -197,7 +199,8 @@ def resume(db, ids=None, by=None, alone=True):
     for a in going:
         db.execute('UPDATE agents SET paused = 0 WHERE id = ?', (a['id'],))
         base.put(db, 'awake-%d' % a['id'], str(now()))      # it was not late while it was stopped
-        db.execute("DELETE FROM meta WHERE key = 'turn-%d'" % a['id'])      # that may have ended it
+        if a['id'] != by:      # being stopped may have ended its turn
+            db.execute("DELETE FROM meta WHERE key = 'turn-%d'" % a['id'])
     if ids is None or all(a['paused'] is not None for a in people.team(db)):      # nobody is left
         db.execute("DELETE FROM meta WHERE key = 'paused'")
     if not base.get(db, 'paused'):
@@ -221,7 +224,7 @@ def command(root=None, as_name=None):
 
 def due(db, agent):
     """Is there a reason to wake this agent now, and is it time?"""
-    if agent['wake_count'] >= TRIES or paused(db, agent):
+    if agent['wake_count'] >= TRIES or agent['successor'] or agent['left_at'] or paused(db, agent):
         return False
     if agent['wake_claim'] and 0 <= now() - agent['wake_claim'] < CLAIM \
             or quota.until(db, agent):
