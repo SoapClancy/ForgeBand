@@ -1,4 +1,4 @@
-"""From the review of 3630c1e, as the reviewer wrote them."""
+"""From the reviews of 3630c1e and 4a1f871, as the reviewer wrote them."""
 import os
 import unittest
 
@@ -63,6 +63,9 @@ class Short(unittest.TestCase):
 
     def test_one_letter_only_if_it_is_the_whole_name(self):
         use = {'thing': '真机:X', 'name': '真机:X'}
+        for command in ['xcodebuild -scheme Demo -destination platform=iOS,name=X test',
+                        'xcrun devicectl device process launch --device X com.example.demo']:
+            assert device.runs(use,command,[]),command
         for args, there in (('platform=iOS,name=X', True), ('platform=iOS,name=X,arch=arm64 -scheme A', True),
                             ('platform=iOS,name=Xaver -scheme A', False), ('-scheme X', False)):
             self.assertEqual(device.runs(use, 'xcodebuild test -destination ' + args + '\nlaunchd', []), there, args)

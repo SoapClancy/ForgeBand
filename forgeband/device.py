@@ -99,13 +99,13 @@ def runs(use, running, phones=None):
     names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
         [key(use['name'])] if SIM.match(kind) else [])
     if kind == '真机':
-        if not phones and re.search('devicectl .*-(-device|d)[ =][0-9A-Fa-f]{8}-', running):
+        mine = '\n'.join(p for p in re.split(r'\n|\s(?=--?[A-Za-z])', running)
+                         if 'Simulator' not in p)      # one command may test on both
+        if re.search(r'(name|device)[ =]\W?%s(?!\w)' % re.escape(name), mine, re.I) or (
+                not phones and re.search('devicectl .*-(-device|d)[ =][0-9A-Fa-f]{8}-', running)):
             return True
-        end = '' if len(name.encode()) > 1 else ','      # one letter: only if that is all
-        names = [x + name + end for x in ('NAME', 'DEVICE')] + [
+        running, names = mine, [x + name for x in ('NAME', 'DEVICE') if name[1:]] + [
             x + '00008' for x in ('ID', 'DEVICE', '-D', '-U', '-I') if not phones]
-        running = ','.join(p for p in re.split(r'\n|\s(?=--?[A-Za-z])', running)
-                           if 'Simulator' not in p) + ','      # one command may test on both
     return any(n in key(running) for n in names)
 
 
