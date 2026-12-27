@@ -233,5 +233,66 @@ class Clicks(Panel):
         until(lambda: any('acme-2' in w for w in self.woken()), 25)
 
 
+SIMS = """
+const sim_ = (name, more) => ({ name, mood: "busy", state: "在用", words: ["甲（一）登记着：量内存"], on: true, cpu: 6.6, bytes: 3.5 * 2 ** 30, crash: [], facts: [["编号", [name]], ["系统", ["iOS 27.3"]], ["开着的应用", []]], ...more });
+const seen = (devices, more) => ({ ok: true, good: NOW, at: NOW, devices, needs: [], off: [], taken: [], all: { cpu: 91, memory: 44, bytes: 64 * 2 ** 30, busy: true, sims: [22.6, 14 * 2 ** 30] }, ...more });
+const looked = s => { globalThis.sims = s; T.look(); settle(); };
+start(data([q]));
+const says = (where, ...parts) => parts.forEach(x => { if (!id(where).textContent.includes(x)) throw new Error("没有「" + x + "」：" + id(where).textContent); });
+"""
+
+
+class Sims(unittest.TestCase):
+    """The simulators on the page. What it is told is made up."""
+    js = Script.js
+
+    def test_each_and_all_together(self):
+        self.js(SIMS + """
+            looked(seen([sim_("手机"), sim_("手表", { on: false, mood: "open", state: "登记着，还没开" })], { off: ["旧的一", "旧的二"] }));
+            says("sims", "91%", "共 64 GB", "很忙", "其中模拟器合计：CPU 23%，内存 14.0 GB", "手机", "在用；甲（一）登记着：量内存",
+                "CPU 7%，内存 3.5 GB", "登记着，还没开", "另有 2 台关着", "旧的一、旧的二", "iOS 27.3");
+            says("few", "模拟器 1 台开着，CPU 23%");
+            same([id("few").hidden, id("taken").hidden, id("needs").hidden], [false, true, true]);
+            looked(seen([]));
+            says("sims", "没有开着的模拟器");
+            same(id("few").hidden, true);""")
+
+    def test_what_the_user_has_to_see_to(self):
+        self.js(SIMS + """
+            looked(seen([sim_("手机", { crash: ["甲", "乙"] })], { needs: ["手机 上撞车了"] }));
+            says("needs", "手机 上撞车了");
+            same([id("answer").textContent, document.title], ["有 1 件事要你管", "(1) ForgeBand"]);
+            looked(seen([sim_("手机")]));
+            same([id("needs").hidden, document.title], [true, "ForgeBand"]);""")
+
+    def test_who_took_what_stays_until_it_is_read(self):
+        self.js(SIMS + """
+            looked(seen([], { taken: ["甲接手了手机"] }));
+            says("taken", "甲接手了手机");
+            looked(seen([], { taken: ["甲接手了手机"] }));
+            same(id("taken").hidden, false);
+            id("taken").querySelector("button").click(); settle();
+            same(id("taken").hidden, true);
+            looked(seen([], { taken: ["乙接手了手机", "甲接手了手机"] }));
+            same(id("taken").textContent, "乙接手了手机知道了");
+            says("sims", "一天内谁接手了谁的", "甲接手了手机");""")
+
+    def test_nobody_answers(self):
+        self.js(SIMS + """
+            looked(seen([sim_("手机", { mood: "lost", state: "不知道有没有人在用" })], { ok: false, all: null }));
+            says("sims", "现在查不到模拟器的情况，上次查到是", "只有登记过的", "不知道有没有人在用");
+            const was = id("sims").textContent;
+            looked(null);
+            same(id("sims").textContent, was);""")
+
+    def test_nobody_looks(self):
+        self.js(SIMS + """
+            looked(seen([])); const was = globalThis.looks;
+            document.hidden = true; T.look(); settle();
+            same(globalThis.looks, was);
+            document.hidden = false; T.look(); settle();
+            same(globalThis.looks, was + 1);""")
+
+
 if __name__ == '__main__':
     unittest.main()

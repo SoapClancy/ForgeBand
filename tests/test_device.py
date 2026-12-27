@@ -72,7 +72,7 @@ class Shared(Case):
     def test_a_pair_is_taken_together_or_not_at_all(self):
         self.assertIn(PHONE, self.claim(self.a, NAMES[PHONE]))
         out = self.claim(self.b, NAMES[WATCH], PHONE, code=2)
-        self.assertIn('%s 在用（project，还有 1 小时）' % self.a.name, out)
+        self.assertIn('%s 在用（project，还有 20 分钟）' % self.a.name, out)
         self.assertNotIn('Watch', self.a.run('device', 'list'))
         self.a.run('device', 'release')
         self.claim(self.b, NAMES[WATCH], PHONE)
@@ -104,13 +104,16 @@ class Shared(Case):
 
     def test_time_up_is_not_yet_free(self):
         self.needs_ps()
-        self.claim(self.a, PHONE)
+        self.claim(self.a, PHONE, more=('--minutes', 60))
         self.sims(PHONE)      # and it is still running
         self.later(3600 + 300)
         self.assertIn('过期', self.claim(self.b, PHONE, code=2))
         self.assertIn('再领一次或放掉', self.a.run('state'))
+        self.a.run('end')
         self.later(400)
         test = self.wait_for(sys.executable, '-c', 'import time; time.sleep(60)', PHONE)
+        until(lambda: '60) ' + PHONE in subprocess.run(
+            ['ps', '-axwwo', 'args='], stdout=subprocess.PIPE).stdout.decode('utf-8', 'replace'))
         self.assertIn('过期', self.claim(self.b, PHONE, code=2))
         test.kill()
         test.wait()
@@ -120,7 +123,7 @@ class Shared(Case):
 
     def test_what_keeps_a_device_and_what_does_not(self):
         self.needs_ps()
-        self.claim(self.a, PHONE)
+        self.claim(self.a, PHONE, more=('--minutes', 60))
         self.sims(PHONE)
         self.later(3600 + 700)
         code = 'import time; time.sleep(60)'

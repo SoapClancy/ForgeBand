@@ -9,6 +9,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 import unicodedata
 import urllib.parse
 
@@ -241,6 +242,21 @@ def data():
     return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses}
 
 
+looked, looking = {'at': 0, 'good': 0}, threading.Lock()
+
+
+def phones():
+    """The simulators: one look for all windows, and only while somebody has the page open. Their
+    service may hang for an hour, so nothing else waits for it."""
+    with looking:
+        if not looked['at'] or time.monotonic() - looked['since'] > 8:
+            with contextlib.suppress(OSError, sqlite3.Error):
+                looked.update(device.look(True))
+                looked['good'] = looked['at'] if looked['ok'] else looked['good']
+            looked['since'] = time.monotonic()
+        return dict(looked)
+
+
 def rename(db, agent, name):
     """Everything goes by number except what is changed here. The old name still finds it."""
     old, name = agent['name'], unicodedata.normalize('NFKC', name).strip()
@@ -334,6 +350,8 @@ class Page(http.server.BaseHTTPRequestHandler):
             return self.reply(200, base.read(path).replace('{{KEY}}', KEY).encode(), 'text/html')
         if self.path == '/data':
             return self.reply(200, data())
+        if self.path == '/sims':
+            return self.reply(200, phones())
         path, _, ask = self.path.partition('?')
         if path == '/look':
             q = dict(urllib.parse.parse_qsl(ask))

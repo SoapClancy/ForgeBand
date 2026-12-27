@@ -175,8 +175,10 @@ def c_end(db, c):
     if not mail.finish(db, c.me):
         print('先别收工，还有没读的信。办完再 band end。')
         return c_inbox(db, c)
-    left = '、'.join(mail.left(db, c.me['id']))
-    print('收工了，结束这一轮。' + (left and '没办完的：' + left))
+    left, held = '、'.join(mail.left(db, c.me['id'])), device.held(db, c.me)
+    print('收工了，结束这一轮。' + (left and '没办完的：' + left) + (
+        held and '还占着 %s：用完了就先关掉、band device release，再结束；下一轮还要用就不用管。' % '、'.join(
+            u['name'] for u in held) or ''))
     c.over = True
 
 
@@ -249,8 +251,10 @@ def c_usage(db, c):
 def c_device(db, c):
     a = c.a
     if a.do == 'list':
-        return print('\n'.join('%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u
-                               for u in device.listed()) or '没人占着什么')
+        d = device.look()
+        return print('\n'.join(['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in
+                                device.listed()] + ['｜'.join([s['name'], s['state']] + s['words'])
+                                                    for s in d['devices']]) or '没人占着什么')
     args = [a.things, a.why, a.minutes, a.user_ok] if a.do == 'claim' else [a.things, a.leave_on]
     print(device.do(db, c.me, a.do, *args))
 
@@ -424,7 +428,7 @@ def parser():
     cmd('list', '谁占着什么', under=d)
     cmd('claim', '先领再用，一对就一起领', ('things', {'nargs': '+'}),
         ('--for', {'dest': 'why', 'required': True, 'metavar': '干什么'}),
-        ('--minutes', {'type': int, 'default': 60}), ('--user-ok', flag), under=d)
+        ('--minutes', {'type': int}), ('--user-ok', flag), under=d)
     cmd('release', '用完放掉', ('things', {'nargs': '*'}), ('--leave-on', flag), under=d)
     t = cmd('task', '任务').add_subparsers(dest='do', metavar='做什么', required=True)
     cmd('list', '没关闭的', ('--all', flag), under=t)

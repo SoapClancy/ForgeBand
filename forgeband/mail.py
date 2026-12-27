@@ -356,6 +356,7 @@ def beat(db, root, me):
                (me, os.getpid(), now(), ' '.join(people.hands()), base.VERSION))
     quota.refresh(db)
     device.serve(db)
+    device.beat()
     pump(db, root, me)
 
 

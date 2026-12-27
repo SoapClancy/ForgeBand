@@ -53,10 +53,13 @@ globalThis.selected = false;
 globalThis.getSelection = () => ({ isCollapsed: !globalThis.selected });
 globalThis.setInterval = () => 0;
 globalThis.posts = [];
+globalThis.sims = null;        // what /sims answers
+globalThis.looks = 0;
 globalThis.world = null;       // what /data answers
 globalThis.answer = () => ({ done: ["p"], bad: [] });      // what /do answers
 globalThis.fetch = async (url, o) => {
   if (url === "/data") return { ok: true, json: async () => JSON.parse(JSON.stringify(globalThis.world)) };
+  if (url === "/sims") { globalThis.looks++; return { ok: !!globalThis.sims, json: async () => globalThis.sims }; }
   if (url === "/do") { const b = JSON.parse(o.body); globalThis.posts.push(b); const r = globalThis.answer(b); return { ok: true, json: async () => r }; }
   return { ok: true, json: async () => ({ talk: [], changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], body: "", story: [], issues: [], id: 1 }) };
 };
@@ -66,6 +69,6 @@ const proj = (name, agents, more) => Object.assign({ path: "/" + name, name, pau
 const data = (projects, now) => ({ now: now || NOW, version: "0", projects, wrong: null, uses: [] });
 const id = x => document.getElementById(x), settle = () => drainMicrotasks();
 const T = {};
-function start(w) { globalThis.world = w; build(PAGE, body); (0, eval)(SCRIPT + "\n;Object.assign(globalThis.T0, { load, draw, show, hide, picked, only, toggle, keyOf, targets });"); settle(); return globalThis.T0; }
+function start(w) { globalThis.world = w; build(PAGE, body); (0, eval)(SCRIPT + "\n;Object.assign(globalThis.T0, { load, look, draw, show, hide, picked, only, toggle, keyOf, targets });"); settle(); return globalThis.T0; }
 globalThis.T0 = T;
 const refresh = w => { if (w) globalThis.world = w; T.load(); settle(); };

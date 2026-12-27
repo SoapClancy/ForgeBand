@@ -134,6 +134,17 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .lists li::before { content: "•"; position: absolute; left: 2px; color: var(--faint); }
 .lists li .small { display: block; }
 .short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* the simulators: all together, then each */
+#few { color: inherit; }
+#sims h2 { margin-bottom: 8px; }
+#sims .step { align-items: flex-start; }
+#sims .step .mark { margin-top: 5px; }
+#sims .title-of > * { display: block; overflow-wrap: anywhere; }
+#sims .name { color: var(--ink); }
+#sims dl { margin: 2px 0 12px 23px; font-size: 13px; }
+#sims .said { padding: 6px 0 0; }
+#taken { position: sticky; z-index: 3; top: 14px; margin: 22px 0 0; padding: 14px 18px; }
+#taken p { margin: 0 0 10px; }
 /* where the user writes: one rounded card, as in the chats people know */
 .box { background: var(--page); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--lift); padding: 10px 10px 8px; }
 .box:focus-within { border-color: var(--faint); }
@@ -205,6 +216,8 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .map { display: block; }
   .job { flex-wrap: wrap; margin-top: 8px; }
   .job > .small { display: none; }
+  #sims .step { flex-wrap: wrap; }
+  #sims .step .faint { order: 1; flex-basis: 100%; padding-left: 23px; }
   .job .who { display: block; flex-basis: 100%; padding-left: 22px; white-space: normal; }
   #write { padding: 24px 10px 10px; }
 }
@@ -218,11 +231,13 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><span>ForgeBand　<span id="when"></span></span><span id="accounts"></span><button id="theme" aria-label="切换浅色和深色模式">切换主题</button></header>
+  <header><span>ForgeBand　<span id="when"></span></span><span id="accounts"></span><a id="few" href="#sims" hidden></a><button id="theme" aria-label="切换浅色和深色模式">切换主题</button></header>
+  <div class="box" id="taken" role="alert" hidden></div>
   <h1 id="answer">正在读取…</h1>
   <ul class="needs" id="needs" hidden></ul>
   <div class="pills" id="roles" role="group" aria-label="按角色筛选" hidden></div>
   <div id="projects"></div>
+  <section class="project" id="sims" hidden></section>
 </main>
 <div id="write" hidden><form class="box">
   <div id="whom" role="group" aria-label="发给谁，可以多选"></div>
@@ -539,7 +554,7 @@ function hide() {
   stash();
   shown = null; trail = []; $("side").hidden = true;
   draw(last, true);
-  document.querySelectorAll("[data-key]").forEach(e => { if (e.dataset.key === key) e.focus({ preventScroll: true }); });
+  refocus(key);
 }
 async function peek() {
   const what = shown;
@@ -608,14 +623,17 @@ function task(p, t) {
 // ---- all of it, every few seconds, but only where something changed
 let before = "", last = null;
 const steady = (k, v) => ["now", "quiet", "since"].includes(k) ? Math.floor(v / 60) : v;      // times: only by the minute
+const refocus = key => document.querySelectorAll("[data-key]").forEach(e => { if (e.dataset.key === key) e.focus({ preventScroll: true }); });
+let sims = null, looking = false;
 function draw(d, now) {
   last = d;
   const needs = d.projects.flatMap(p => p.needs.map(n => [n, p.name])), at = document.activeElement.dataset.key;
   if (d.wrong) needs.unshift([d.wrong, "这台电脑"]);
+  if (sims) needs.push(...sims.needs.map(n => [n, "模拟器"]));
   document.title = (needs.length ? `(${needs.length}) ` : "") + "ForgeBand";
   if (!now && !getSelection().isCollapsed) return;      // somebody may be copying a line
   $("when").textContent = clock(d.now) + " 的情况" + (d.projects.length > 1 ? "，" + d.projects.length + " 个项目" : "");
-  const text = JSON.stringify(d, steady);
+  const text = JSON.stringify([d, needs], steady);
   if (!now && text === before) return;
   before = text;
   const team = d.projects.flatMap(p => p.agents);
@@ -633,7 +651,7 @@ function draw(d, now) {
   const still = p => p.needs.length || p.agents.some(a => a.quiet < 86400) ? 0 : 1;      // or else they would jump about
   $("projects").replaceChildren(...d.projects.filter(p => !only.size || p.agents.some(seen)).sort((a, b) => still(a) - still(b)).map(p => project(p, d.now, d.projects.length)));
   choices(d);
-  if (at) document.querySelectorAll("[data-key]").forEach(e => { if (e.dataset.key === at) e.focus({ preventScroll: true }); });
+  if (at) refocus(at);
 }
 async function act(what, to, body, where) {
   const buttons = [...document.querySelectorAll("button")].filter(b => !b.disabled);
@@ -708,6 +726,42 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || !shown || e.isComposing || e.keyCode === 229) return;
   if ($("naming").hidden) hide(); else $("naming").hidden = true;
 });
+// ---- the simulators, asked for on their own: their service may hang, and nothing else should wait
+const gb = n => (n / 2 ** 30).toFixed(1) + " GB";
+function sim(s) {
+  const top = h("summary", "step", mark(s.crash.length ? "bad" : s.mood),
+    h("span", "title-of", h("span", "name", s.name), h("span", "small", [s.state, ...s.words].join("；"))),
+    s.on ? h("span", "faint", `CPU ${Math.round(s.cpu)}%，内存 ${gb(s.bytes)}`) : null, h("span", "chevron"));
+  return fold("sim" + s.facts[0][1][0], "", top, facts(s.facts.map(([k, v]) => [k, v.join("、")])), false);
+}
+function phones(d) {
+  sims = d;
+  const on = d.devices.filter(s => s.on).length, a = d.all, at = document.activeElement.dataset.key;
+  const news = d.taken.filter(t => !stored("taken", []).includes(t));      // also what happened while nobody looked
+  $("taken").hidden = !news.length;
+  $("taken").replaceChildren(...news.map(t => h("p", "", t)), button("知道了", () => { keep("taken", d.taken); phones(d); }, "", "taken"));
+  $("few").hidden = !on;
+  $("few").textContent = `模拟器 ${on} 台开着` + (a ? `，CPU ${Math.round(a.sims[0])}%` : "");
+  $("sims").hidden = false;
+  $("sims").replaceChildren(...[h("h2", "", "模拟器"),
+    d.ok ? null : h("div", "said", "现在查不到模拟器的情况" + (d.good ? `，上次查到是 ${clock(d.good)}` : "") + "。下面只有登记过的。"),
+    a ? h("div", "account small", meter("整台电脑 CPU", a.cpu, "", 75, 92), meter("内存", a.memory, `共 ${Math.round(a.bytes / 2 ** 30)} GB`, 75, 90), a.busy ? h("span", "tag", "很忙，活在排队") : null) : null,
+    a ? h("div", "small", `其中模拟器合计：CPU ${Math.round(a.sims[0])}%，内存 ${gb(a.sims[1])}`) : null,
+    ...d.devices.map(sim), d.ok && !d.devices.length ? h("div", "none", "没有开着的模拟器") : null,
+    d.off.length ? fold("off", "more", h("summary", "chevron", `另有 ${d.off.length} 台关着 `), h("div", "small", d.off.join("、")), false) : null,
+    d.taken.length ? h("div", "lists", list("一天内谁接手了谁的", d.taken)) : null].filter(Boolean));
+  if (at) refocus(at);
+  if (last) draw(last);
+}
+async function look() {
+  if (document.hidden || looking) return;
+  looking = true;
+  try {
+    const r = await fetch("/sims", { signal: AbortSignal.timeout(60000) });
+    if (r.ok && getSelection().isCollapsed) phones(await r.json());
+  } catch (e) { /* the page already says that it lost the dashboard */ }
+  looking = false;
+}
 let asking = false, at = 0;
 async function load(now) {      // a hidden page still counts in its title what needs the user, only less often
   if (asking || !now && document.hidden && Date.now() - at < 60000) return;
@@ -725,9 +779,11 @@ async function load(now) {      // a hidden page still counts in its title what 
   asking = false;
   at = Date.now();
 }
-document.addEventListener("visibilitychange", () => load());
+document.addEventListener("visibilitychange", () => { load(); look(); });
 setInterval(load, 4000);
+setInterval(look, 10000);
 load();
+look();
 </script>
 </body>
 </html>
