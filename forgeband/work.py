@@ -292,9 +292,9 @@ def helper(db, me, role, i=None):
                                    ' SELECT 1 FROM reviews r JOIN candidates c ON c.id ='
                                    ' r.candidate WHERE c.task = ?1 AND r.reviewer = ?2',
                           i, a['id']))
-        n = in_hand(db, a['id'])
-        some.append((not mail.reachable(db, a), not knows, n, a['id'], '做过或审过这个任务，' * knows + (
-            '手上有 %d 件事' % n if n else '手上没事')))
+        n, deaf = in_hand(db, a['id']), not mail.reachable(db, a)
+        some.append((deaf, not knows, n, a['id'], '做过或审过这个任务，' * knows + (
+            '手上有 %d 件事' % n if n else '手上没事') + '。现在叫不醒，等它自己收信' * deaf))
     if not some:
         raise Stop('没发：现在没有能找的「%s」%s。band who 看都有谁，或告诉用户' % (
             role, '：' + '、'.join(no) if no else '，一个都没有'))
