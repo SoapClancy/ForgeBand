@@ -95,7 +95,7 @@ summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 
 .chevron::after { content: ""; display: inline-block; flex: none; width: 6px; height: 6px; margin-left: 2px; border: solid var(--faint); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-[open] > .chevron::after { transform: translateY(-2px) rotate(45deg); }
+[open] > .chevron::after, [open] > summary > .chevron::after { transform: translateY(-2px) rotate(45deg); }
 .project > section, .project > .more { margin-top: 26px; }
 .project h3 { margin-bottom: 8px; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -196,7 +196,7 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 #fill { display: grid; gap: 12px; } #fill label { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 #fill select, #folder, #aim { flex: 1; min-width: 200px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: var(--ink); padding: 8px 12px; font: inherit; }
 .words { border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: flex-start; } .words details { flex: 1; min-width: 0; } .words .foot { flex: none; margin: 0; }
-.words summary { cursor: pointer; } .words summary .small { display: block; margin-left: 16px; }
+.words summary { cursor: pointer; } .words summary .small { display: block; } #texts section { margin-top: 32px; }
 .words pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0 0; }
 @media (max-width: 640px) { .words { flex-wrap: wrap; } .words details { flex-basis: 100%; } .words .foot { margin-left: auto; } }
 #sure { background: var(--bad); border-color: var(--bad); color: var(--page); }
@@ -906,7 +906,7 @@ async function prompts(d) {
   options($("who"), p ? p.agents.map(a => [a.name, a.name + (a.roles.length ? "（" + a.roles.join("、") + "）" : "")]) : [], $("who").value);
   $("texts").replaceChildren(...words.groups.map(g => h("section", "", h("h3", "", g.name), h("p", "small", g.about), g.texts.map(t => {
     const { text, lacks } = filled(t.text, folder.startsWith("/") ? folder : "", $("who").value), key = g.name + t.name;
-    const all = h("pre", "", text), told = h("span", "small", lacks || ""), take = button("复制", () => copy(text, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "", t.name), h("span", "small", t.when)), all);
+    const all = h("pre", "", text), told = h("span", "small", lacks || ""), take = button("复制", () => copy(text, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "chevron", t.name), h("span", "small", t.when)), all);
     take.disabled = !!lacks; more.open = unfolded.has(key); more.addEventListener("toggle", () => more.open ? unfolded.add(key) : unfolded.delete(key));
     return h("div", "words", more, h("div", "foot", told, t.how === "终端" ? h("span", "tag", "贴进终端，你自己运行") : null, t.how === "发" && $("who").value ? button("放进发信框", () => put(p, $("who").value, text), "bare", "put" + key) : null, take));
   }))));
