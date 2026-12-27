@@ -202,6 +202,12 @@ class Names(Case):
         self.assertGreater(len(w), 200)
         self.assertTrue(all(x.isalpha() and x.islower() and 3 <= len(x) <= 8 for x in w))
 
+    def test_every_vendor_may_use_git(self):
+        """The user: no AI is kept from it. A sandbox is a reason to ask, not to leave it undone."""
+        out = self.chat('chatgpt-1').run('join')
+        self.assertIn('自己写的代码自己管 Git：建自己的分支和工作目录、添加、提交', out)
+        self.assertIn('用户在这个聊天里同意了合并或\n推送，也照样申请', out)
+
 
 class NoSessionNumber(Case):
     """Two unknown clients started from inside a chat whose number they inherit."""
