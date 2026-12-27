@@ -124,6 +124,11 @@ def span(minutes):
         else '%d 小时' % (minutes // 60) if minutes >= 60 else '%d 分钟' % minutes
 
 
+def old(r):
+    """How old a reading is, in words to put behind it, or nothing if it is fresh."""
+    return ''
+
+
 def advice(db, agent):
     """What the agent should do about its own quota, or nothing."""
     stop = until(db, agent)

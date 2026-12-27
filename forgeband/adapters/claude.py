@@ -57,6 +57,25 @@ def tail(session, size=400000):
             continue
 
 
+def stamp(d):
+    whole, _, part = d['timestamp'].rstrip('Z').partition('.')
+    return calendar.timegm(time.strptime(whole, '%Y-%m-%dT%H:%M:%S')) + float('0.' + part)
+
+
+def turn(session):
+    """An answer without another tool call ends it, unless something was said to it after that."""
+    for d in tail(session):
+        said = (d.get('message') or {}).get('content')
+        if d.get('isSidechain') or d.get('isMeta') or d.get('isCompactSummary') or isinstance(
+                said, str) and said.startswith(('<command-', '<local-command-')):
+            continue      # what the user did to the chat itself begins no turn
+        if d.get('type') == 'assistant':
+            return d['message'].get('stop_reason') in ('tool_use', None), stamp(d)
+        if d.get('type') == 'user':
+            return '[Request interrupted by user' not in str(said), stamp(d)
+    return None
+
+
 def spoken(session):
     for d in tail(session):
         if d.get('type') == 'assistant' and not d.get('isSidechain'):
@@ -105,8 +124,7 @@ def quota(session):
     """The app writes down when a turn died at a limit, and when that limit ends."""
     works = None
     for d in spoken(session):
-        whole, _, part = d['timestamp'].rstrip('Z').partition('.')
-        at = calendar.timegm(time.strptime(whole, '%Y-%m-%dT%H:%M:%S')) + float('0.' + part)
+        at = stamp(d)
         limit = d.get('quotaLimits') or {}
         if d.get('error') != 'rate_limit' or not limit.get('resetsAt'):
             works = works if d.get('isApiErrorMessage') else at      # the first answer after it

@@ -283,6 +283,29 @@ def idle(db, agent):
     return max(0, now() - max(life if life <= now() + 60 else 0, awake(db, agent['id'])))
 
 
+@functools.lru_cache(maxsize=300)
+def mark(kind, session, slot):
+    return adapter({'adapter': kind}).ask('turn', session.split(':', 1)[1])
+
+
+def says(db, i, word):
+    """It says itself that it is working ('busy') or that its turn is over ('free')."""
+    base.put(db, 'turn-%d' % i, '%s %r' % (word, now()))
+
+
+def turn(db, agent):
+    """Does its turn run, and since when? True, False, or None: nobody can tell. The one answer
+    for everyone who asks. What it said itself counts, or what its app wrote down after that."""
+    word, at = (base.get(db, 'turn-%d' % agent['id']) or ' 0').split(' ')
+    busy, at = word == 'busy' if word else None, float(at)
+    app = agent['session'] and mark(agent['adapter'], agent['session'], time.monotonic() // 2)
+    if app and (app[1] >= at or app[0] and moved(agent) > at + 30):      # it went on after all
+        busy, at = app
+    if busy and idle(db, agent) >= IDLE and not expected(agent):
+        busy = None
+    return busy, at if busy is not None else moved(agent)
+
+
 def changed(db, me):
     """The user can give a chat another model or strength at any time. Keep when that was."""
     d = me['session'] and adapter(me).ask('about', me['session'].split(':', 1)[1], True) or {}

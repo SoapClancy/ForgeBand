@@ -308,6 +308,11 @@ def ask(db, i, first=None):
     return who
 
 
+def since_review(db, me_id, candidate):
+    """For who is asked again: the version it saw last, what changed since, what it must confirm."""
+    return ''
+
+
 def chase(db):
     """No review stays owed while somebody could do it: ask whoever may by now."""
     for t in rows(db, "SELECT * FROM tasks WHERE state = 'delivered'"):

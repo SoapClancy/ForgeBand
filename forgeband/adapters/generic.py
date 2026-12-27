@@ -53,6 +53,11 @@ def life(session):
     return None
 
 
+def turn(session):
+    """(does a turn run, since when) as the app itself wrote it down, or None."""
+    return None
+
+
 def quota(session):
     """{'at': time, 'windows': [{'minutes', 'used', 'resets'}]} or None. `used` is a percentage;
     None means only that the window is open again. 'own': a limit of this chat's model alone."""

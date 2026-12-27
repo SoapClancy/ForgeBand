@@ -24,7 +24,9 @@ def agent_view(db, a):
                  a['id'])
     owes = one(db, "SELECT count(*) FROM mailbox WHERE recipient = ? AND state = 'read' AND kind"
                    " IN ('ask', 'user')", a['id'])[0]
-    return {'agent': a, 'quiet': quiet, 'doing': doing, 'owes': owes,
+    busy, since = people.turn(db, a)
+    return {'agent': a, 'quiet': quiet, 'doing': doing, 'owes': owes, 'busy': busy, 'since': since,
+            'proven': bool(a['wake_ok']),
             'roles': [people.role_cards()[r][0] for r in people.roles_of(db, a['id'])
                       if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
             'reach': mail.reachable(db, a), 'waiting': a['waiting'] if people.expected(a) else None,

@@ -93,6 +93,14 @@ def turns(path):
                 'codex_error_info') == 'usage_limit_exceeded'
 
 
+def turn(session):
+    found = records('rollout-*%s.jsonl' % glob.escape(session))
+    for d in tail(found[0][1], b'"task_started"', b'"task_complete"') if found else ():
+        if d['type'] == 'event_msg' and d['payload']['type'] in ('task_started', 'task_complete'):
+            return d['payload']['type'] == 'task_started', stamp(d)
+    return None
+
+
 def cut(session):
     """Did its last turn die, and none has begun since?"""
     found = records('rollout-*%s.jsonl' % glob.escape(session))
