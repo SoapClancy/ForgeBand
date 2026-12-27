@@ -262,7 +262,8 @@ def claim(db, agent, words, why, minutes=None, allowed=False, at=None, quiet=Fal
                     '编译%d' % i for i in range(1, BUILDS + 1)) if n not in uses
                               or uses[n]['who'] == who or over(uses[n], running))
                 if not free:
-                    raise Stop('已经有 %d 个大型编译在跑，等一个完了再来' % BUILDS)
+                    raise Busy('已经有 %d 个大型编译在跑，等一个完了再来。' % BUILDS, [
+                        u for n, u in uses.items() if n[:2] == '编译' and u['who'] != who])
                 want[free[0][1]] = want.pop('编译')
             if models:      # what it has, what is off, what somebody forgot, or only the user knows
                 free = lambda u: (0 if uses[u]['who'] == who else 2 if stand(

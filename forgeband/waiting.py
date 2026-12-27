@@ -40,7 +40,9 @@ def claim(db, agent, words, why, minutes=None, allowed=False, wait=False, at=Non
     except device.Busy as e:
         if not wait:
             raise Stop('%s非要不可，就在同一条命令后面加 --wait：替你排队，有了就写信叫你。' % e)
-        with closing(shared()) as all_:
+        with closing(shared()) as all_:      # one from yesterday has no place in it any more
+            all_.execute('DELETE FROM waiting WHERE who = ? AND words = ? AND at < ?', (
+                me, same, now() - LONGEST))
             all_.execute('INSERT OR IGNORE INTO waiting VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (
                 now(), me, agent['name'], base.get(db, 'root'), same, why, minutes, now() + RETRY,
                 '{}'))
@@ -62,6 +64,16 @@ def release(db, agent, words, *args, at=None):
         all_.execute('UPDATE waiting SET next = 0')
     beat()
     return said + '。也不再替你排队' * bool(dropped)
+
+
+def inherit(db, agent, old, at=None):
+    """Whoever takes over waits for what the other waited for, and may stop it."""
+    was = one(db, 'SELECT * FROM agents WHERE id = ?', old)
+    with closing(shared()) as all_:
+        all_.execute('UPDATE OR REPLACE waiting SET who = ?, agent = ? WHERE who = ? AND root = ?',
+                     (device.me_as(db, agent), agent['name'], device.me_as(db, was),
+                      base.get(db, 'root')))
+    return device.inherit(db, agent, old, at)
 
 
 def later(db, agent, minutes, at=None):
@@ -91,9 +103,11 @@ def answered(db, agent):
                    ' NULL AND substr(body, 1, ?) = ?)', (now(), agent['id'], len(ASKING), ASKING))
 
 
-def waits():
-    return device.seen('SELECT * FROM waiting WHERE at > ? ORDER BY at, id',
-                       now() - LONGEST - AGAIN, of='waiting')
+def waits(who=None, root=None):
+    with suppress(OSError, sqlite3.Error):
+        return [w for w in device.seen('SELECT * FROM waiting ORDER BY at, id', of='waiting')
+                if who is None or (w['who'], w['root']) == (who, root)]
+    return []
 
 
 def beat():
@@ -104,30 +118,32 @@ def beat():
                 with closing(shared()) as all_:
                     mine = all_.execute('UPDATE waiting SET next = ? WHERE id = ? AND next = ?', (
                         now() + RETRY, w['id'], w['next'])).rowcount
-                if mine:
-                    turn(w)
+                if mine:      # what is wrong with one must not end a listener of somebody else
+                    with suppress(Exception):
+                        turn(w)
 
 
 def turn(w):
     """Try once more for somebody. It hears of it if that is the end, or if others were asked."""
-    said = to = None
-    with suppress(Stop, FileNotFoundError), closing(base.open_box(w['root'], wait=3)) as db:
-        old = people.taken(db, w['agent'])
-        to = old and one(db, 'SELECT * FROM agents WHERE id = ?', people.heir(db, old))
-        if to and not to['left_at']:
-            try:
-                said = device.claim(db, to, json.loads(w['words']), w['why'], w['minutes'],
-                                    quiet=True)
-            except device.Busy as e:
-                if now() - w['at'] < PATIENCE:
-                    return
-                if now() - w['at'] < LONGEST:
-                    return ask(w, e)
-                said = '%s等了 %s还没有，不再替你排了。真的急就告诉用户。' % (e, base.ago(now() - w['at']))
-            except Stop as e:
-                said = str(e)
-            with tx(db):
-                mail.post(db, None, [to['id']], 'ask', '你排队等的设备：' + said)
+    long, there = now() - w['at'], os.path.isfile(os.path.join(w['root'], base.BOX, 'id'))
+    try:
+        with closing(base.open_box(w['root'], wait=3)) as db:
+            old = people.taken(db, w['agent'])
+            to = old and one(db, 'SELECT * FROM agents WHERE id = ?', people.heir(db, old))
+            if to and not to['left_at']:
+                try:      # after a night nobody expects it any more
+                    said = '%s等了 %s还没有，不再替你排了。还要就再领一次，真的急就告诉用户。' % (
+                        wanted(w), base.ago(long)) if long > LONGEST else device.claim(
+                            db, to, json.loads(w['words']), w['why'], w['minutes'], quiet=True)
+                except device.Busy as e:
+                    return ask(w, e) if long >= PATIENCE else None
+                except Stop as e:
+                    said = str(e)
+                with tx(db):
+                    mail.post(db, None, [to['id']], 'ask', '你排队等的设备：' + said)
+    except (Stop, OSError, sqlite3.Error):
+        if there and long < LONGEST + AGAIN:
+            return      # it is only busy: next time
     with closing(shared()) as all_:      # it is over, also if that project or that agent is gone
         all_.execute('DELETE FROM waiting WHERE id = ?', (w['id'],))
 
@@ -138,7 +154,10 @@ def ask(w, why):
     for u in why.by:
         have.setdefault(u['who'], []).append(u)
     with closing(shared()) as all_, tx(all_):
-        asked = json.loads(one(all_, 'SELECT asked FROM waiting WHERE id = ?', w['id'])[0])
+        still = one(all_, 'SELECT asked FROM waiting WHERE id = ?', w['id'])
+        if not still:
+            return      # it got one meanwhile, or does not want it any more
+        asked = json.loads(still[0])
         new = [who for who in have if asked.get(who, 0) <= now()]
         all_.execute('UPDATE waiting SET asked = ? WHERE id = ?', (json.dumps(dict(
             asked, **{who: now() + AGAIN for who in new}, **{'': 0})), w['id']))
@@ -167,4 +186,4 @@ def told(name=os.path.basename):
     return out
 
 
-device.DO.update(claim=claim, release=release, later=later)
+device.DO.update(claim=claim, release=release, inherit=inherit, later=later)

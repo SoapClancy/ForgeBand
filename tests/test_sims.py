@@ -479,7 +479,7 @@ class Alone(test_device.Shared):
             self.assertIn(word, self.out)
         for word in ('做任务', 'watch', '你还没有角色', '没有任务', 'band deliver'):
             self.assertNotIn(word, self.out + self.b.run('state').split('\n')[-2])
-        self.assertLess(len(self.out), 1200)
+        self.assertLess(len(self.out), 1150)
         self.assertNotIn('做任务', self.b.run('rules'))
         self.assertIn('做任务', self.b.run('role', '开发'))      # now it takes part in everything
 

@@ -92,8 +92,10 @@ def c_join(db, c):
     if c.a.takeover:
         was = people.find(db, c.a.takeover, left=True)
         old, words = people.take_over(db, c.me, c.a.takeover)
-        if device.held(db, was, here=True):      # by now it can get no more
-            print('它占着设备。' + device.do(db, c.me, 'inherit', was['id']))
+        used = device.held(db, was, here=True)      # by now it can get no more
+        if used or waiting.waits(device.me_as(db, was), base.get(db, 'root')):
+            said = device.do(db, c.me, 'inherit', was['id'])
+            print('它占着设备。' + said if used else '它在排队等设备，也归你了：不等了就 band device release')
         print('已接替 %s，它的任务、角色和没处理的信都归你。%s' % (old, '\n它说：' + words if words else ''))
     with tx(db):
         for r in c.a.role or []:
@@ -271,7 +273,8 @@ def c_device(db, c):
         return print(sims() if a.do == 'list' else device.link(db, c.me))
     args = {'claim': ['things', 'why', 'minutes', 'user_ok', 'wait'], 'ask': ['what', 'why'],
             'release': ['things', 'leave_on'], 'later': ['left']}[a.do]
-    print(device.do(db, c.me, a.do, *[getattr(a, x) for x in args]))
+    args = [getattr(a, x) for x in args]      # an older listener may do it for a sandbox
+    print(device.do(db, c.me, a.do, *(args if a.do != 'claim' or a.wait else args[:-1])))
 
 
 def c_board(db, c):
