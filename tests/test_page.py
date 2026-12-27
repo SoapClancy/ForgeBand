@@ -4,12 +4,14 @@ import html.parser
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
 
 from test_panel import Panel
-from util import REPO, until      # first: it says where the package is
+from util import REPO, Case, until      # first: it says where the package is
 
 from forgeband import panel
 
@@ -66,7 +68,8 @@ class Script(unittest.TestCase):
         tree.feed(body)
         with tempfile.NamedTemporaryFile('w', suffix='.js', encoding='utf-8') as f:
             f.write('const PAGE = %s, SCRIPT = %s;\n' % (json.dumps(tree.top['k']), json.dumps(script))
-                    + 'const WORDS = %s;\n' % json.dumps(dict(panel.prompts(), folder='/tool'))
+                    + 'const WORDS = %s, SKILL = %s;\n' % (json.dumps(dict(
+                        panel.prompts(), folder='/tool')), json.dumps(skill('/tool')))
                     + 'const HEAD = %s;\n' % json.dumps(head) + browser + START + test
                     + '\nprint("fertig");')
             f.flush()
@@ -222,7 +225,8 @@ class Script(unittest.TestCase):
             set("where", ""); same([id("folder").hidden, id("whoever").hidden, card("审查").querySelector("button").disabled], [false, true, true]);
             set("folder", "/Users/x/我的 项目/", "input"); same(says("审查").includes("-C '/Users/x/我的 项目' join"), true);
             same([card("接替另一个聊天").querySelector("button").disabled, card("重开这个网页").querySelector("pre").textContent], [true, "/tool/band panel"]);
-            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|工具|文件夹|事)\\}/.test(c.textContent.replaceAll("s#{band}#", "").replaceAll("{谁} 的", ""))], [c.textContent, false]);""")
+            same(card("重装 skill").querySelector("pre").textContent, SKILL);
+            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|工具|文件夹|事)\\}/.test(c.textContent.replaceAll("{谁} 的", ""))], [c.textContent, false]);""")
 
     def test_words_go_to_the_box_and_the_user_sends_them(self):
         self.js("""
@@ -328,6 +332,35 @@ class Script(unittest.TestCase):
             refresh(team(96, { pass: true })); it().click(); settle(); same(posts[1].to, { project: "/p", agents: [2] });
             open("/p", 1); same(id("pass").hidden, true); open("/p", 2); same(id("pass").hidden, false);
             click("pass"); same([posts[2].do, posts[2].to], ["pass", { project: "/p", agents: [2] }]);""")
+
+
+class Words(Case):
+    def test_the_skill_is_put_in_place(self):
+        """The line for a terminal, as the page fills it in, in both shells."""
+        tool = os.path.join(self.tmp, 'my tool')
+        shutil.copytree(os.path.join(REPO, 'skill'), os.path.join(tool, 'skill'))
+        line = skill(tool)
+        for shell in ('/bin/bash', '/bin/zsh'):
+            home = self.folder('home' + shell[-4:])
+            subprocess.run([shell, '-c', line], env=dict(self.env, HOME=home), check=True)
+            for d in ('.claude', '.codex'):
+                with open(os.path.join(home, d, 'skills', 'forgeband', 'SKILL.md'), encoding='utf-8') as f:
+                    text = f.read()
+                self.assertIn("运行 `'%s/band' join`" % tool, text)
+                self.assertNotIn('{band}', text)
+
+    def test_every_command_is_one(self):
+        for g in panel.prompts()['groups']:
+            for t in g['texts']:
+                self.assertTrue(t['name'] and t['when'] and t['text'], t)
+                for part in re.findall(r'\{(?:band|工具)\} (\w+)', t['text']):
+                    self.assertIn('usage: band ' + part, self.chat('claude-1').run(part, '--help'))
+
+
+def skill(tool):
+    text = next(t['text'] for g in panel.prompts()['groups'] for t in g['texts'] if t['how'] == '终端'
+                and 'SKILL.md' in t['text'])
+    return text.replace('{工具}', shlex.quote(tool + '/band')).replace('{文件夹}', shlex.quote(tool))
 
 
 class Clicks(Panel):

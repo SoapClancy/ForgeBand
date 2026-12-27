@@ -48,7 +48,7 @@
 ## 接替另一个聊天
 用在：它太长太贵、卡住了、额度用完了，或者想换一家、换个模型。
 用 ForgeBand 协作：运行 `{band} join --takeover {谁}`，接替 {谁}，照它打印的规则做。
-先看它留下的任务、信和没提交的东西，核对哪些其实已经做了，再接着做。动手前用几句话告诉我：做到哪了，你接下来做什么。
+先看它留下的任务、信和没提交的东西，核对哪些其实已经做了，再接着做。先用几句话告诉我：做到哪了，你接下来做什么；说完直接做，不用等我回。
 
 # 接着干
 贴进已经在用 ForgeBand 的聊天，或者直接从这里发给它。
@@ -116,7 +116,7 @@ ForgeBand 换新版了，以后都用 `{band}`。先停掉你自己开的旧的�
 
 ## 重装 skill | 终端
 用在：想让以后新开的聊天，听到「用 ForgeBand」就用这个版本。第一次安装也是这一条。
-for d in ~/.claude ~/.codex; do mkdir -p $d/skills/forgeband && sed 's#{band}#{工具}#g' {文件夹}/skill/SKILL.md > $d/skills/forgeband/SKILL.md; done
+for d in ~/.claude ~/.codex; do mkdir -p $d/skills/forgeband && sed "s#[{]band[}]#{工具}#g" {文件夹}/skill/SKILL.md > $d/skills/forgeband/SKILL.md; done
 
 ## 重开这个网页 | 终端
 用在：网页打不开了。运行以后那个终端窗口要一直开着。

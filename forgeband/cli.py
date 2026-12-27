@@ -127,7 +127,7 @@ def c_leave(db, c):
     freed = device.let_go(db, c.me, here=True)
     if freed:
         print(freed)
-    print('已交班。你的任务别人可以直接接；新聊天接替你：band join --takeover %s' % c.me['name'])
+    print('已交班，不用再运行别的命令。你的任务别人可以直接接；新聊天接替你：band join --takeover %s' % c.me['name'])
 
 
 def c_role(db, c):
@@ -439,8 +439,10 @@ def parser():
     cmd('wait', '在等一件要很久的事', ('what', {}), ('minutes', num))
     cmd('watch', '在后台听信', ('--tick', {'type': float, 'default': 5, 'help': '测试用'}))
     cmd('panel', '给用户看的面板，一个管所有项目')
-    cmd('usage', '登记额度，或到线了存进度停下', ('windows', {'nargs': '*', 'metavar':
-        '多长:已用百分比:恢复时间'}), ('--stop', {'help': '在做什么、下一步、没提交的在哪'}))
+    cmd('usage', '登记额度，或到线了存进度停下', ('windows', {
+        'nargs': '*', 'metavar': '多长:已用百分比:恢复时间',
+        'help': '例如 5h:72:19:30 或 7d:40:2026-10-01T09:00:00Z'}),
+        ('--stop', {'help': '在做什么、下一步、没提交的在哪'}))
     cmd('pause', '用户叫停', ('--all', flag))
     cmd('resume', '用户说继续', ('--all', flag))
     cmd('deliver', '交付一个版本', ('id', num), ('--commit', {}), ('--note', text), ('--to', {}),
