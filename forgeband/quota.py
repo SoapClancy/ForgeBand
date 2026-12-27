@@ -11,7 +11,7 @@ from contextlib import closing, suppress
 from . import base, people
 from .base import Stop, now, one, rows, tx
 
-WARN, FULL = (80, 90), (90, 97)      # percent used: windows under a day, longer ones
+WARN, FULL = (85, 95), (95, 98)      # percent used: windows under a day, longer ones
 AFTER = 300                          # wait this long after the published reset
 TURN = 600                           # the first chat after a reset has this long to prove it works
 ASK = 900                            # where only a chat can look it up: how old it may get

@@ -384,10 +384,10 @@ function accounts(p, now) {      // what the chats of this project use up
     const to = p.agents.some(a => a.name === name) ? { account: name, project: p.path } : { account: name };
     title.title = name;
     const old = windows.filter(w => w.old).sort((a, b) => a.at - b.at)[0];      // the oldest speaks for all
-    return h("section", "gauges", h("h3", "", title, old ? h("span", "", old.old) : null, windows.some(w => w.resets > now && w.used >= (w.minutes < 1440 ? 90 : 97)) ? button("已经恢复了", () => act("back", to, "", $("said"))) : null),
+    return h("section", "gauges", h("h3", "", title, old ? h("span", "", old.old) : null, windows.some(w => w.resets > now && w.used >= (w.minutes < 1440 ? 95 : 98)) ? button("已经恢复了", () => act("back", to, "", $("said"))) : null),
       windows.length ? windows.map(w => {
         const short = w.minutes < 1440, over = w.resets && w.resets <= now, words = !w.resets ? "恢复时间未知" : over ? "已过恢复时间" : day(w.resets) + " 恢复";
-        return gauge(windowName(w.minutes), over ? null : w.used, short ? 80 : 90, short ? 90 : 97, words, "预计 " + words);
+        return gauge(windowName(w.minutes), over ? null : w.used, short ? 85 : 95, short ? 95 : 98, words, "预计 " + words);
       }) : h("div", "gauge none", "未知"));
   });
 }

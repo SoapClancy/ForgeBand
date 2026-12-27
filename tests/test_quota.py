@@ -66,7 +66,7 @@ class Back(Mail):
         self.assertIn('别接大任务', self.x.run('state'))
         self.assertIn('别给它大任务', self.a.run('who'))
         self.later(60)
-        self.quota((300, 91, self.t + 3600))
+        self.quota((300, 95, self.t + 3600))
         self.x.run('task', 'add', '另一件')
         self.assertIn('不接新任务', self.x.run('task', 'next', code=2))
         self.assertIn('叫你', self.x.run('usage', '--stop', '画到一半，下一步上色'))
