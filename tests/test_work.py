@@ -24,6 +24,13 @@ class Work(Case):
                         " a.id = l.recipient WHERE m.job = 'review' AND c.version = ? AND"
                         " l.state != 'dropped' AND a.name LIKE ?", version, who or '%')[0]
 
+    def test_the_one_with_less_in_hand_reviews(self):
+        """Nothing else tells the two apart: it used to be always whoever came first."""
+        y = self.chat('acme-7').join('--role', '审查')
+        self.b.run('task', 'claim', self.b.run('task', 'add', '别的').split('任务 ')[1].split(' ')[0])
+        out = self.a.run('deliver', self.task(), '--commit', self.commit('one'))
+        self.assertIn('请了 %s 审' % y.name, out)
+
     def test_whole_round(self):
         i = self.task()
         self.a.run('deliver', i, '--commit', 'HEAD', '--note', '说明')

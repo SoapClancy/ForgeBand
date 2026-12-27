@@ -210,13 +210,17 @@ def c_send(db, c):
                 raise Stop('信 %s 是工具发的，不用回：band done %s' % (c.a.re, c.a.re))
             to = to or people.name_of(db, people.heir(db, m['sender']))
         if not to:
-            raise Stop('写明收件人：--to 名字、--to role:角色，或 --to all')
-        ids = mail.recipients(db, c.me['id'], to)
+            raise Stop('写明收件人：--to 名字、--to one:角色（工具挑一个）、--to role:角色，或 --to all')
+        one_of, why = to.startswith(('one:', '一个:')), ''
+        if one_of:
+            i, why = work.helper(db, c.me['id'], to.split(':', 1)[1], c.a.task or m and m['task'])
+        ids = [i] if one_of else mail.recipients(db, c.me['id'], to)
         if c.me['id'] in ids:
             raise Stop('不能发给自己')
         n = mail.post(db, c.me['id'], ids, 'info' if c.a.info else 'ask', body,
                       c.a.task or m and m['task'], m and m['candidate'], reply_to=c.a.re)
-    print('信 %d 已存好，给 %s' % (n, '、'.join(people.name_of(db, i) for i in ids)))
+    print('信 %d 已存好，给 %s' % (n, '、'.join(people.name_of(db, i) for i in ids)) + (
+        '：' + why if why else ''))
     return [] if c.a.info else ids
 
 

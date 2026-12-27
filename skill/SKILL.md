@@ -2,10 +2,10 @@
 name: forgeband
 description: 几个 AI 聊天（Claude、ChatGPT 或别家）在同一个项目里协作：分任务、互相审查、收发信、额度用完后接着做；或者只共用模拟器。用户说 ForgeBand、band、让几个 AI 一起做、加入团队、接替另一个聊天时用。
 metadata:
-  version: "0.6.4"
+  version: "0.6.5"
 ---
 
-# ForgeBand 0.6.4
+# ForgeBand 0.6.5
 
 规则和现状都由工具打印，这里不重复。
 

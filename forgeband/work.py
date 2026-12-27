@@ -269,9 +269,42 @@ def asked(db, t):
             and may_review(db, a['id'], t['id']) and not mail.gone(db, a) and not mail.parked(a)]
 
 
+def in_hand(db, i):
+    """How much somebody has to do: tasks, and letters that wait for it."""
+    return one(db, "SELECT (SELECT count(*) FROM tasks WHERE owner = ?1 AND state = 'doing') + ("
+                   "SELECT count(*) FROM mailbox WHERE recipient = ?1 AND open AND kind != 'info')",
+               i)[0]
+
+
+def helper(db, me, role, i=None):
+    """Whom to ask, if anybody of that role will do, and why. Best first: may be woken, had to do
+    with this task, has least in hand, was here first."""
+    key, some, no = people.role_key(role), [], []
+    for a in people.team(db):
+        if a['id'] == me or key not in people.roles_of(db, a['id']):
+            continue
+        why = '用户叫停了' if mail.paused(db, a) else '额度到线了' if quota.until(db, a) else (
+            '好久没动静了' if mail.gone(db, a) else '')
+        if why:
+            no.append('%s（%s）' % (a['name'], why))
+            continue
+        knows = bool(i and one(db, 'SELECT 1 FROM authors WHERE task = ?1 AND agent = ?2 UNION'
+                                   ' SELECT 1 FROM reviews r JOIN candidates c ON c.id ='
+                                   ' r.candidate WHERE c.task = ?1 AND r.reviewer = ?2',
+                          i, a['id']))
+        n = in_hand(db, a['id'])
+        some.append((not mail.reachable(db, a), not knows, n, a['id'], '做过或审过这个任务，' * knows + (
+            '手上有 %d 件事' % n if n else '手上没事')))
+    if not some:
+        raise Stop('没发：现在没有能找的「%s」%s。band who 看都有谁，或告诉用户' % (
+            role, '：' + '、'.join(no) if no else '，一个都没有'))
+    return min(some)[3:]
+
+
 def reviewers(db, t, first=None):
-    """Who can still review the present version. Best first: free now, spoke on it before, no
-    share in the parts, another vendor, the role. Not who closed the request without a review."""
+    """Who can still review the present version. Best first: free now, spoke on it before, no share
+    in the parts, another vendor, the role, least in hand. Not who closed the request without a
+    review."""
     c, scored = live(db, t['id']), []
     said = {people.heir(db, r['reviewer']): r['verdict'] for r in verdicts(db, c)}
     said.update({people.heir(db, b['raiser']): 'raised' for b in blockers(db, t['id'])})
@@ -287,7 +320,8 @@ def reviewers(db, t, first=None):
         part = bool(one(db, 'SELECT 1 FROM authors a JOIN tasks t ON t.id = a.task WHERE'
                             ' t.parent = ? AND a.agent = ?', t['id'], a['id']))
         scored.append((a['id'] != first, away, a['id'] not in said, part, a['provider'] ==
-                       owner['provider'], 'review' not in people.roles_of(db, a['id']), a['id'], a))
+                       owner['provider'], 'review' not in people.roles_of(db, a['id']), in_hand(
+                           db, a['id']), a['id'], a))
     return [s[-1] for s in sorted(scored, key=lambda s: s[:-1])]
 
 

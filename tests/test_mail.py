@@ -1,4 +1,5 @@
 """Letters, waking, listening, and what happens when a chat dies half way."""
+import contextlib
 import json
 import os
 import signal
@@ -31,6 +32,10 @@ class Mail(Case):
         with open(os.path.join(self.files, 'quota'), 'w') as f:
             json.dump({'at': self.t, 'windows': [
                 {'minutes': m, 'used': u, 'resets': r} for m, u, r in windows]}, f)
+
+    def write(self, sql, *args):
+        with contextlib.closing(self.db()) as db, db:
+            db.execute(sql, args)
 
     def state(self, n):
         return self.one('SELECT state FROM letters WHERE message = ?', n)[0]
@@ -84,6 +89,31 @@ class Letters(Mail):
         self.x.run('send', '--to', 'all', '大家好', '--info')
         self.assertIn('大家好', self.a.run('inbox'))
         self.assertNotIn('大家好', self.x.run('inbox'))
+
+    def test_the_tool_chooses_one_of_a_role(self):
+        """Who knows the task, then who has least in hand, then who came first. And it says why."""
+        y, z = [self.chat(n).join('--role', '设计') for n in ('acme-2', 'acme-3')]
+        self.x.run('role', '设计')
+        ask = lambda *more: self.a.run('send', '--to', 'one:设计', '看看这个', *more)
+        self.assertIn('给 %s：手上没事' % self.x.name, ask())
+        self.assertNotIn('看看这个', y.run('inbox') + z.run('inbox'))
+        self.assertIn('给 %s：手上没事' % y.name, ask())      # the first has a letter to answer
+        n = int(z.run('task', 'add', '画图').split('任务 ')[1].split(' ')[0])
+        z.run('task', 'claim', n)
+        self.assertIn('给 %s：手上有 1 件事' % self.x.name, ask())
+        self.assertIn('给 %s：做过或审过这个任务，手上有 1 件事' % z.name, ask('--task', n))
+
+    def test_nobody_is_asked_instead(self):
+        """Whoever cannot do it now is named with the reason, and no letter is written."""
+        send = lambda role, **k: self.a.run('send', '--to', 'one:' + role, '看看', code=2)
+        self.assertIn('一个都没有', send('设计'))
+        self.assertIn('没有「画家」这个角色', send('画家'))
+        self.a.run('role', '设计')
+        self.assertIn('一个都没有', send('设计'))      # never oneself
+        self.x.run('role', '设计')
+        self.write('UPDATE agents SET paused = ? WHERE name = ?', self.t, self.x.name)
+        self.assertIn('%s（用户叫停了）' % self.x.name, send('设计'))
+        self.assertEqual(self.one("SELECT count(*) FROM messages WHERE body = '看看'")[0], 0)
 
     def test_long_text_from_standard_input(self):
         self.a.run('send', '--to', self.x.name, '-', stdin='第一行 `$HOME` "引号"\n第二行')
