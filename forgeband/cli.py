@@ -40,7 +40,7 @@ def status(db, agent, as_name, over=False):
     tail = ''.join('占着 %s，%s｜' % (u['name'], '正托人放掉：再领、收到「领到了」才用' if device.given_back(
         db, agent, u) else device.left(u) + ('：再领一次或放掉' if u['until'] < now() + 300 else ''))
         for u in device.held(db, agent)) + tail
-    todo = '用户叫停中：停下手上的事，结束这一轮｜' if mail.paused(db, agent) else \
+    todo = '用户叫停中：停下手上的事，band end，结束这一轮｜' if mail.paused(db, agent) else \
         ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
     seen = "('info')" if over and ok else "('ask', 'user', 'test', 'info')"      # others wake it
     return '%s你是 %s｜未读 %d｜收信：%s%s｜%s' % (todo, agent['name'], mail.unread(
@@ -175,10 +175,8 @@ def c_end(db, c):
     if not mail.finish(db, c.me):
         print('先别收工，还有没读的信。办完再 band end。')
         return c_inbox(db, c)
-    left = ['信 %d' % m['id'] for m in rows(db, "SELECT id FROM mailbox WHERE recipient = ? AND open"
-            " AND NOT fresh", c.me['id'])] + ['任务 %d' % t['id'] for t in rows(
-                db, "SELECT id FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id'])]
-    print('收工了，结束这一轮。' + ('没办完的：%s' % '、'.join(left) if left else ''))
+    left = '、'.join(mail.left(db, c.me['id']))
+    print('收工了，结束这一轮。' + (left and '没办完的：' + left))
     c.over = True
 
 
@@ -241,7 +239,7 @@ def c_usage(db, c):
         with tx(db):
             mail.post(db, c.me['id'], [c.me['id']], 'ask', '额度恢复了，接着做：' + c.a.stop)
         print(device.let_go(db, c.me) or '没有占着设备')
-        print('记下了。结束这一轮，预计 %s 恢复%s' % (base.clock(when), '后会叫你。' if mail.reachable(
+        print('记下了。band end，然后结束这一轮，预计 %s 恢复%s' % (base.clock(when), '后会叫你。' if mail.reachable(
             db, c.me) else '。可是现在收信不通，到时没人能叫你：先按状态行说的接通，不行就告诉用户。'))
     else:
         print('；'.join('%s 已用 %d%%' % (quota.span(r['minutes']), r['used'])

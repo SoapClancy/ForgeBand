@@ -189,6 +189,7 @@ class Clicks(Panel):
             self.click('name', {'project': folder, 'agents': [i]}, '小王')
         x.run('usage', '模型7d:99:%d' % (self.t + 5 * 86400))      # the limit of its own model
         y.run('state', cwd=self.other)
+        y.run('end', cwd=self.other)
         self.later(700)
         self.click('send', {'project': self.other, 'agents': [1]}, '接着做')
         found = {p['name']: p for p in json.loads(self.ask()[2])['projects']}

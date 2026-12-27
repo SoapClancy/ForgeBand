@@ -1,4 +1,5 @@
 """Tasks, delivered versions, reviews, and the items that must not get lost."""
+import contextlib
 import os
 import re
 import subprocess
@@ -316,16 +317,14 @@ def since_review(db, me_id, candidate):
               i, me_id, candidate['id'])
     if not old or not old[0]:
         return ''
-    out = ['你上次审的是 ' + old[0]]
-    if version and not db.in_transaction:
-        try:
+    out, code = ['你上次审的是 ' + old[0]], 1
+    with contextlib.suppress(Stop):
+        if version and not db.in_transaction:
             code, text = git(base.get(db, 'root'), '-c', 'core.quotePath=false', 'diff',
                              '--name-only', '--no-renames', old[0], version, '--')
-            if not code:
-                files = text.splitlines()
-                out.append('改动 %d 个文件：%s' % (len(files), '、'.join(files[:5])))
-        except Stop:
-            pass
+    if not code:
+        files = text.splitlines()
+        out.append('改动 %d 个文件：%s' % (len(files), '、'.join(files[:5] + ['…'] * (len(files) > 5))))
     pending = ['#%d' % r['id'] for r in rows(db, "SELECT * FROM items WHERE task = ? AND"
                " state = 'fixed' AND kind = 'issue'", i) if people.heir(db, r['raiser']) == me_id]
     return '\n'.join(out + (['等你确认：' + '、'.join(pending)] if pending else []))

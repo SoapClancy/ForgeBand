@@ -207,6 +207,7 @@ class Writing(Panel):
         super().setUp()
         self.x = self.chat('acme-1').join('--role', '审查')
         self.x.run('inbox')
+        self.x.run('end')
         self.before = len(self.woken())
         self.open()
         self.key = self.ask('/')[2].split('"X-Band": "', 1)[1].split('"', 1)[0]
@@ -239,7 +240,7 @@ class Writing(Panel):
         self.assertIn('先做登录页', out)
         self.a.run('done', 3)
         self.x.run('inbox')
-        self.assertEqual(self.sent(), {self.a.name: '做完了', self.x.name: '看到了'})
+        self.assertEqual(self.sent(), {self.a.name: '它说办完了', self.x.name: '看到了'})
 
     def test_to_one_and_never_to_all_by_mistake(self):
         self.act('send', 'y', project=self.project, agents=[1])
@@ -269,6 +270,7 @@ class Writing(Panel):
         self.assertIn('用户叫停', self.x.run('task', 'claim', 1, code=2))
         self.later(1)
         self.assertIn('停下手上的事', self.x.run('state'))
+        self.x.run('end')
         self.later(1)
         words = {a['name']: a['words'] for a in self.project_data()['agents']}
         self.assertEqual(words[self.x.name], '已停下')

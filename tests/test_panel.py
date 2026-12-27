@@ -186,6 +186,7 @@ class Looking(Panel):
         x = self.chat('acme-1').join()
         y = self.chat('acme-2', ACME_SANDBOX='1').join()
         x.run('inbox')
+        x.run('end')
         y.run('inbox')
         before = len(self.woken())
         self.open()

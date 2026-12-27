@@ -379,10 +379,11 @@ class Shown(Panel):
         self.act('stop')
         self.later(400)
         self.assertIn('还没停', self.words())      # a long command may still be running
-        self.x.run('state')
+        self.x.run('end')
         self.assertEqual(self.words(), '已停下')
         self.later(400)
         self.active(self.x)
+        self.app(self.x, True)
         until(lambda: '还没停' in self.words())      # it saw the notice and went on all the same
 
     def test_only_one_goes_on(self):
@@ -402,7 +403,7 @@ class Shown(Panel):
         self.act('continue')
         x = [a for a in self.project_data()['agents'] if a['name'] == self.x.name][0]
         self.assertEqual(x['quiet'], 9 * 3600)
-        self.assertEqual(x['words'], '手上有事，还没接着做')
+        self.assertEqual(x['words'], '说不准，9 小时没动静')
 
     def test_where_a_task_stands(self):
         stand = lambda: [t['stand'] for t in self.project_data()['tasks']][0]

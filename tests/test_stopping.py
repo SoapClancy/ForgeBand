@@ -179,6 +179,7 @@ class Words(Clicked):
         self.do('stop')
         self.later(1)
         self.assertIn('用户叫停中', self.x.run('state'))
+        self.x.run('end')
         self.later(300)
         self.assertEqual(self.words(self.x), '已停下')
         self.do('continue', self.a)

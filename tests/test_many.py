@@ -197,6 +197,7 @@ class Account(Mail, Several):
         y = self.chat('acme-2', ACME_SANDBOX='1')
         self.busy(y, self.other)
         y.run('usage', '5h:95:%d' % (self.t + 3600), '--stop', '画到一半', cwd=self.other)
+        self.assertIn('收工了', y.run('end', cwd=self.other))      # its own letter waits
         self.a.watch()
         for step in [100] * 12 + [3000]:      # not in one jump: that would look like sleep
             self.later(step)
@@ -406,6 +407,7 @@ class Many(Panel, Several):
         for chat, root in ((x, self.project), (y, other)):
             chat.run('join', cwd=root)
             chat.run('inbox', cwd=root)
+            chat.run('end', cwd=root)
         self.tell('hang-acme-1')      # for 8 seconds
         self.do('send')
         until(lambda: any(w.startswith('acme-2') for w in self.woken()), 6)
@@ -418,6 +420,7 @@ class Many(Panel, Several):
             for chat in (x, b):
                 chat.run('join', cwd=root)
                 chat.run('inbox', cwd=root)
+                chat.run('end', cwd=root)
             if n < 5:
                 self.tell('hang-acme-%d' % n)      # for 8 seconds
         began = time.monotonic()

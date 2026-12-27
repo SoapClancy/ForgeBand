@@ -109,8 +109,8 @@ def finish(db, me):
     """Its turn ends, unless there is a letter to read. Whoever writes to it at this moment comes
     either before this, and is seen here, or after it, and sees that it has to be woken."""
     with tx(db):
-        stopped = paused(db, me) or quota.until(db, me)
-        if not stopped and unread(db, me['id'], "('ask', 'user')"):
+        if unread(db, me['id'], "('ask', 'user')") and not (
+                paused(db, me) or quota.until(db, me)):
             return False
         people.says(db, me['id'], 'free')
         return True
@@ -145,9 +145,11 @@ def parked(agent):
     return 0 < (agent['paused'] or 0) < now() - people.GONE
 
 
-def busy(db, i):
-    return one(db, "SELECT 1 FROM tasks WHERE owner = ? AND state = 'doing' UNION SELECT 1 FROM"
-                   " letters WHERE recipient = ? AND state = 'read'", i, i)
+def left(db, i):
+    """What it began and has not finished, in words."""
+    return [r[0] for r in rows(db, "SELECT '任务 ' || id FROM tasks WHERE owner = ? AND state ="
+            " 'doing' UNION SELECT '信 ' || message FROM letters WHERE recipient = ? AND state ="
+            " 'read'", i, i)]
 
 
 def cut_off(db, agent):
@@ -155,14 +157,14 @@ def cut_off(db, agent):
     the quota comes back."""
     moved = people.moved(agent)
     if not now() - 8 * 86400 < moved < now() - people.IDLE or people.expected(agent) \
-            or unread(db, agent['id']) or not busy(db, agent['id']):
+            or unread(db, agent['id']) or not left(db, agent['id']):
         return
     low = quota.full(db, agent)      # or else its own record still tells how its last turn ended
     if low and max(r['at'] for r in low) - people.GONE < moved < max(quota.ends(r) for r in low) \
             or agent['session'] and people.adapter(agent).ask(
                 'cut', agent['session'].split(':', 1)[1]):
         with tx(db):
-            if busy(db, agent['id']) and not unread(db, agent['id']):
+            if left(db, agent['id']) and not unread(db, agent['id']):
                 post(db, None, [agent['id']], 'ask', '额度到过停下线。接着做手上的事。')
 
 
@@ -201,7 +203,7 @@ def resume(db, ids=None, by=None, alone=True):
     if not base.get(db, 'paused'):
         db.execute('UPDATE agents SET paused = NULL WHERE paused = 0')
     for a in going:
-        if a['id'] != by and not a['left_at'] and busy(db, a['id']):
+        if a['id'] != by and not a['left_at'] and left(db, a['id']):
             post(db, None, [a['id']], 'ask', '用户点了「继续」：接着做手上的事。')
     base.note(db, None, '继续')
 
@@ -240,9 +242,8 @@ def pump(db, root, by):
     for agent in people.team(db):
         kind = people.adapter(agent)
         cut_off(db, agent)
-        if not kind.PUSH or not agent['session'] or agent['id'] == by or not due(db, agent):
-            continue
-        if not kind.ask('can_wake'):
+        if not kind.PUSH or not agent['session'] or agent['id'] == by or not due(
+                db, agent) or not kind.ask('can_wake'):
             continue
         quota.refresh(db)      # waking the one before may have taken long
         if not due(db, agent) or not quota.first(db, agent):

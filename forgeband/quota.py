@@ -89,10 +89,9 @@ def until(db, agent):
 def first(db, agent):
     """After a reset one chat of the account goes first; the others follow once it worked."""
     since = max([ends(r) for r in full(db, agent)] or [0])
-    mine = True
     if not 0 < since <= now():
-        return mine
-    me = agent['session'] or agent['name']
+        return True
+    me, mine = agent['session'] or agent['name'], True
     with suppress(OSError, sqlite3.Error), closing(base.machine()) as shared, \
             tx(shared):
         row = one(shared, 'SELECT * FROM probes WHERE account = ? AND at BETWEEN ? AND ?',
@@ -134,14 +133,15 @@ def advice(db, agent, remind=True):
     stop = until(db, agent)
     if stop:
         return '额度到停下线了，预计 %s 恢复。你读得到额度就先登记最新的；还在线上就 band usage' \
-               ' --stop "在做什么、下一步、没提交的在哪"，然后结束这一轮' % base.clock(stop)
+               ' --stop "在做什么、下一步、没提交的在哪"，再 band end' % base.clock(stop)
     readings, hint = known(db, agent), ''
-    if remind and getattr(people.adapter(agent).mod, 'MANUAL_QUOTA', False):
-        key = 'quota-hint-%d' % agent['id']
-        if not readings and db.execute('INSERT OR IGNORE INTO meta VALUES (?, 1)', (key,)).rowcount:
-            hint = '还没登记额度，先用 band usage 登记'
-        if readings and now() - (at := max(r['at'] for r in readings)) > 3600:
-            hint = '额度是 %s 登记的，先重新登记。' % base.clock(at)
+    at = max([r['at'] for r in readings] or [0])
+    if remind and people.adapter(agent).MANUAL_QUOTA and now() - at > 3600:
+        with suppress(sqlite3.Error):      # in a sandbox it may not write: then not this time
+            if at or db.execute('INSERT OR IGNORE INTO meta VALUES (?, 1)', (
+                    'quota-hint-%d' % agent['id'],)).rowcount:
+                hint = '额度%s，先用 band usage 登记。' % (
+                    '是 %s 登记的' % base.clock(at) if at else '还没登记')
     high = [r for r in readings if r['used'] >= line(WARN, r['minutes'])
             and (r['resets'] or 0) > now()]
     return hint + ('额度快用完（%s 已用 %d%%），别接大任务' % (

@@ -1,3 +1,6 @@
+import os
+import sqlite3
+from unittest import mock
 from unittest.mock import patch
 
 from util import Case
@@ -55,3 +58,28 @@ class Words(Case):
         with base.tx(db), patch.object(work,'git') as g:
             self.assertIn(self.first[:7], work.since_review(db,2,c))
             g.assert_not_called()
+
+    def test_more_files_than_it_names(self):
+        b = self.chat('claude-2').join()
+        self.a.run('task', 'add', '画图')
+        self.a.run('task', 'claim', 1)
+        self.a.run('deliver', 1, '--commit', self.first, '--to', b.name)
+        b.run('review', 1, '--commit', self.first, '--change', '--issue', '挡住：缺图')
+        for i in range(6):
+            with open(os.path.join(self.project, 'f%d' % i), 'w') as f:
+                f.write('x')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'many')
+        self.a.run('inbox')
+        self.a.run('item', 'fixed', 1, '补图')
+        self.a.run('deliver', 1, '--commit', self.git('rev-parse', 'HEAD'))
+        out = b.run('inbox')      # as the reviewer reads it
+        self.assertIn('改动 6 个文件：f0、f1、f2、f3、f4、…\n等你确认：#1', out)
+        self.assertIn('你上次审的是 ' + self.first, out)
+
+    def test_who_may_not_write_still_gets_the_page(self):
+        db = mock.Mock()
+        db.execute.side_effect = sqlite3.OperationalError('attempt to write a readonly database')
+        with patch.object(quota, 'known', return_value=[]), \
+                patch.object(quota, 'until', return_value=None):
+            self.assertEqual(quota.advice(db, self.agent), '')
