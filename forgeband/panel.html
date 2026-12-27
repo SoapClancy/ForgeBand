@@ -287,7 +287,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   <form class="box" id="reply">
     <textarea id="line" rows="1" aria-label="写给它"></textarea>
     <div class="foot"><span class="small" id="told" role="status"></span>
-      <button type="button" class="bare" id="hold">让它停下</button><button type="button" class="bare" id="resume">继续</button>
+      <button type="button" class="bare" id="hold">让它停下</button><button type="button" class="bare" id="resume">继续</button><button type="button" class="bare" id="pass" title="用到停下线也接着干，直到这次额度恢复">到线也继续</button>
       <button type="button" class="bare" id="no">不做</button><button type="button" class="bare" id="yes">做</button>
       <button class="go" type="submit" aria-label="发送"></button></div>
   </form>
@@ -378,6 +378,8 @@ const day = t => {
   const d = new Date(t * 1000), n = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
   return (["今天", "明天"][n] || `${d.getMonth() + 1}月${d.getDate()}日 周${"日一二三四五六"[d.getDay()]}`) + " " + [d.getHours(), d.getMinutes()].map(x => String(x).padStart(2, "0")).join(":");
 };
+const near = (windows, now, some = windows.filter(w => w.resets > now && w.used >= w.warn)) => some.length > 0 && some.every(w => w.used < 99);      // really used up: nobody can let it go on
+const passing = click => { const b = button("到线也继续", click); b.title = "用到停下线也接着干，直到这次额度恢复"; return b; };
 function accounts(p, now) {      // what the chats of this project use up
   const found = new Map();
   const windowsOf = account => found.get(account) || found.set(account, new Map()).get(account);
@@ -389,11 +391,13 @@ function accounts(p, now) {      // what the chats of this project use up
     const windows = [...all.values()].sort((a, b) => a.minutes - b.minutes), title = h("span", "cut", name);
     const to = p.agents.some(a => a.name === name) ? { account: name, project: p.path } : { account: name };
     title.title = name;
+    const own = p.agents.filter(a => a.account === name || a.name === name), held = near(windows, now) ? own.filter(a => !a.pass) : [], let_on = own.some(a => a.pass);
     const old = windows.filter(w => w.old).sort((a, b) => a.at - b.at)[0];      // the oldest speaks for all
-    return h("section", "gauges", h("h3", "", title, old ? h("span", "", old.old) : null, windows.some(w => w.resets > now && w.used >= (w.minutes < 1440 ? 95 : 98)) ? button("已经恢复了", () => act("back", to, "", $("said"))) : null),
+    return h("section", "gauges", h("h3", "", title, old ? h("span", "", old.old) : null, windows.some(w => w.resets > now && w.used >= w.full) ? button("已经恢复了", () => act("back", to, "", $("said"))) : null,
+      held.length ? passing(() => act("pass", { project: p.path, agents: held.map(a => a.id) }, "", $("said"))) : let_on ? h("span", "", "已放行") : null),
       windows.length ? windows.map(w => {
-        const short = w.minutes < 1440, over = w.resets && w.resets <= now, words = !w.resets ? "恢复时间未知" : over ? "已过恢复时间" : day(w.resets) + " 恢复";
-        return gauge(windowName(w.minutes), over ? null : w.used, short ? 85 : 95, short ? 95 : 98, words, "预计 " + words);
+        const over = w.resets && w.resets <= now, words = !w.resets ? "恢复时间未知" : over ? "已过恢复时间" : day(w.resets) + " 恢复";
+        return gauge(windowName(w.minutes), over ? null : w.used, w.warn, w.full, words, "预计 " + words);
       }) : h("div", "gauge none", "未知"));
   });
 }
@@ -645,7 +649,7 @@ function side() {
   const r = last.board.find(r => r.id === shown.remark);
   if (!r && (!p || shown.agent && !a)) { stash(); shown = null; $("side").hidden = true; document.body.classList.remove("beside"); return; }      // it left
   $("rename").hidden = !a; $("talk").hidden = $("reply").hidden = !a && !r;
-  $("hold").hidden = !a || a.paused; $("resume").hidden = !a || !a.paused;
+  $("hold").hidden = !a || a.paused; $("resume").hidden = !a || !a.paused; $("pass").hidden = !a || !!a.pass || !near(a.quota, last.now);
   $("yes").hidden = !r || r.state === "yes"; $("no").hidden = !r || r.state === "no";
   $("back").hidden = !trail.length;
   const text = JSON.stringify([a && { ...a, quiet: 0 }, r || p.tasks, full, shown], steady);
@@ -755,7 +759,7 @@ async function act(what, to, body, where) {
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
-    const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。", board: "记下了。", ask: "告诉它了。", name: "改好了。" }[what];
+    const good = { send: "发出去了。", stop: "叫停了。正在干的那一步做完才会停。", continue: "可以继续了。", back: "记下了。", pass: "放行了，到线也接着干。", board: "记下了。", ask: "告诉它了。", name: "改好了。" }[what];
     words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board", "ask"].includes(what) ? "" : "没成功的：") + d.bad.join("、") : "");
     return !d.error && d.done.length > 0;
   } catch (e) {
@@ -837,6 +841,7 @@ $("yes").addEventListener("click", () => decide("yes"));
 $("no").addEventListener("click", () => decide("no"));
 $("hold").addEventListener("click", () => act("stop", it(), "", $("told")));
 $("resume").addEventListener("click", () => act("continue", it(), "", $("told")));
+$("pass").addEventListener("click", () => act("pass", it(), "", $("told")));
 let named = null;      // whose name is being changed: the page may show another by then
 function rename(whose, name, hint) {
   named = whose;

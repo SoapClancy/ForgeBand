@@ -31,7 +31,8 @@ def agent_view(db, a):
                       if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
             'reach': mail.reachable(db, a), 'waiting': a['waiting'] if people.expected(a) else None,
             'paused': mail.paused(db, a), 'held': quota.until(db, a),
-            'tight': bool(quota.advice(db, a, remind=False)), 'quota': quota.known(db, a),
+            'pass': quota.passed(db, a), 'quota': quota.known(db, a),
+            'tight': bool(quota.advice(db, a, remind=False)),
             'stuck': bool((doing or owes) and quiet >= people.IDLE and not people.expected(a))}
 
 
@@ -90,7 +91,7 @@ def team_line(v):
         parts.append('额度' + ('、'.join('%s已用 %d%%%s' % (
             quota.span(r['minutes']), r['used'], quota.old(r)) for r in v['quota']
             if (r['resets'] or now()) >= now()) or '未知'))
-        parts += ['别给它大任务'] if v['tight'] else []
+        parts += ['用户放行了' if v['pass'] else '别给它大任务'] if v['tight'] else []
     parts.append('在干活' if v['busy'] else ('空闲 %s了' if v['busy'] is False else
                                          '说不准，%s没动静') % ago(now() - v['since']))
     return '｜'.join(parts + ['收信' + ('通' if v['reach'] else '不通')] * (not v['alone']))

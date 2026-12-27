@@ -147,7 +147,9 @@ def snapshot(db, root):
             'said': one(db, 'SELECT coalesce(max(id), 0) FROM messages WHERE %s' % ANSWER,
                         a['id'])[0],
             'about': a['session'] and about(a['adapter'], a['session'], now() // 20) or {},
-            'quota': [dict(r, old=quota.old(r)) for r in v['quota']],
+            'pass': v['pass'], 'quota': [dict(
+                r, old=quota.old(r), warn=quota.line(quota.WARN, r['minutes']),
+                full=quota.line(quota.FULL, r['minutes'])) for r in v['quota']],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']]})
     moods = {a['id']: a['mood'] for a in agents}
@@ -334,6 +336,10 @@ def act(do, to, body):
                         retitle(db, root, roots, body)
                     elif not ids and (do != 'continue' or not every):
                         continue
+                    elif do == 'pass':
+                        if not [a for a in people.team(db) if a['id'] in ids
+                                and quota.let_pass(db, a)]:
+                            raise Stop('额度还没到提醒线，或者已经真的用完：放行没有用')
                     elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'stop':
@@ -422,7 +428,7 @@ class Page(http.server.BaseHTTPRequestHandler):
                 told = device.decide(int(ask['to']['ask']), ask['to'].get('state'))
                 clicked.set()
                 return self.reply(200, {'done': [told], 'bad': []})
-            if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name'):
+            if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass'):
                 raise ValueError(ask['do'])
             to = ask.get('to') or {}
             to = to if isinstance(to, list) else [to]

@@ -471,11 +471,11 @@ class Core(unittest.TestCase):
         lines = {name: text.count('\n') for name, text in core}
         web = [n for n in lines if n.endswith('panel.py')]
         page = base.read(os.path.join(self.HERE, 'panel.html')).count('\n')
-        shared = {'device.py': 474, 'sims.py': 280}
+        shared = {'device.py': 481, 'sims.py': 280}
         for name, most in shared.items():
             self.assertLessEqual(lines[name], most, name)
-        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 3291)      # 179 the board
-        self.assertLessEqual(sum(lines[n] for n in web) + page, 1437)      # 90 simulators, 55 board, 31 what stops
+        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 3316)
+        self.assertLessEqual(sum(lines[n] for n in web) + page, 1449)
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 150, name)
         for name, text in core + list(self.sources('adapters')):

@@ -18,6 +18,7 @@ WAIT = 600       # after its time is up, a use is respected this much longer
 HOLD = 1200      # whatever moves on a simulator keeps it this long, so for half an hour in all
 EVERY = 240      # how often somebody looks if anything moved
 BUILDS = 3       # heavy builds at the same time
+SIMS = 6         # simulators one agent may have at the same time, says the user
 LONGEST = 240    # minutes for one claim, or a forgotten one keeps everybody away
 # Nobody can look these up: they go by their name, a real device never by its number
 OTHER = re.compile('(真机:(?![0-9A-F-]{24,}$)|应用:).|编译$')
@@ -263,6 +264,12 @@ def claim(db, agent, words, why, minutes=None, allowed=False, at=None):
                 models = [[u for u in m if u not in want] for m in models]
                 want.update((u, there[u]['name']) for u in pick(models, there, pairs, set(want) | {
                     t for t in uses if uses[t]['who'] == who}, free))
+            mine = {t: u['name'] for t, u in uses.items() if SIM.match(t) and u['who'] == who and (
+                u['until'] > now() or there.get(t, {}).get('on'))}
+            if len(set(mine).union(filter(SIM.match, want))) > max(SIMS, len(mine)):
+                raise Stop('一个 AI 最多同时占 %d 台模拟器，手机、手表、iPad 加起来算。你占着：%s。先放掉'
+                           '不用的：band device release "名字"' % (SIMS, '、'.join(
+                               mine.values()) or '还没有'))
             lost = [dict(u, next=stand(u, running, dark)) for u in every
                     if key(u['thing']) in want and u['who'] != who]
             why_not = {'theirs': '。用户同意也还不行：请用户叫它放掉' * allowed,

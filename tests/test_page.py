@@ -286,12 +286,23 @@ class Script(unittest.TestCase):
 
     def test_the_limit_of_one_model_belongs_to_one_chat_in_one_project(self):
         self.js("""
-            const w = used => ({ account: "小王", minutes: 10080, used, resets: NOW + 9000, at: NOW });
+            const w = used => ({ account: "小王", minutes: 10080, used, resets: NOW + 9000, at: NOW, warn: 95, full: 98 });
             const names = () => id("accounts").kids.map(k => k.kids[0].kids[0].textContent);
             refresh(data([proj("p", [agent(1, "小王", { quota: [w(99)] })]), proj("q", [agent(4, "小王", { quota: [w(98)] })])]));
             same(names(), ["claude", "小王"]); same(id("accounts").textContent.includes("99%"), true);
             go("#/q"); same(id("accounts").textContent.includes("99%"), false);
             id("accounts").querySelectorAll("button")[0].click(); settle(); same(posts.map(x => [x.do, x.to]), [["back", { account: "小王", project: "/q" }]]);""")
+
+    def test_the_user_lets_them_go_on_past_the_line(self):
+        self.js("""
+            const w = (used, more) => ({ account: "claude", minutes: 300, used, resets: NOW + 9000, at: NOW, warn: 85, full: 95, ...more });
+            const team = (used, more) => data([proj("p", [agent(1, "a", { quota: [w(used)], ...more }), agent(2, "b", { quota: [w(used)] })]), q]);
+            const it = () => id("accounts").querySelectorAll("button").find(b => b.textContent === "到线也继续");
+            refresh(team(84)); same(!it(), true); refresh(team(99)); same(!it(), true);      // no need yet, and no use any more
+            refresh(team(96)); it().click(); settle(); same(posts.map(x => [x.do, x.to]), [["pass", { project: "/p", agents: [1, 2] }]]);
+            refresh(team(96, { pass: NOW + 9300 })); it().click(); settle(); same(posts[1].to, { project: "/p", agents: [2] });
+            open("/p", 1); same(id("pass").hidden, true); open("/p", 2); same(id("pass").hidden, false);
+            click("pass"); same([posts[2].do, posts[2].to], ["pass", { project: "/p", agents: [2] }]);""")
 
 
 class Clicks(Panel):
@@ -315,6 +326,33 @@ class Clicks(Panel):
         b.run('leave', '换人', cwd=self.other)      # after the page was drawn
         self.assertEqual(self.click('send', to, '别动数据库'), {
             'done': ['project'], 'bad': ['other（选的人都不在了）'], 'left': to[1:]})
+
+    def test_the_user_lets_one_go_on_past_the_line(self):
+        x, y = self.chat('claude-2').join(), self.chat('claude-3').join()
+        told = lambda chat: chat.run('state').strip().split('\n')[-1]      # the line about itself
+        x.run('inbox')
+        x.run('usage', '5h:80:%d' % (self.t + 3600))
+        self.assertIn('没有用', self.click('pass', {'project': self.project, 'agents': [2]})['bad'][0])
+        x.run('usage', '5h:96:%d' % (self.t + 3600), '7d:40:%d' % (self.t + 86400))
+        x.run('task', 'add', '画图')
+        self.assertIn('到停下线', x.run('task', 'claim', 1, code=2))
+        x.run('usage', '--stop', '画到一半')
+        self.assertEqual(self.click('pass', {'project': self.project, 'agents': [2]})['done'], ['project'])
+        self.assertIn('用户放行了', x.run('task', 'claim', 1))
+        self.assertIn('画到一半', x.run('inbox'))
+        self.assertIn('用户放行了', self.a.run('who'))
+        self.assertIn('到停下线', told(y))      # the same account, but nobody spoke of it
+        x.run('usage', '5h:97:%d' % (self.t + 3630))      # told a little differently
+        self.assertNotIn('到停下线', told(x))
+        x.run('usage', '5h:99:%d' % (self.t + 3600))
+        self.assertIn('到停下线', told(x))      # it still ends in order
+        self.later(3600 + 301)
+        self.assertNotIn('放行', told(x))
+        x.run('usage', '5h:96:%d' % (self.t + 3600))
+        self.assertIn('到停下线', told(x))      # it was for that time only
+        self.later(1)
+        x.run('usage', '5h:1:%d' % (self.t + 7200), '7d:98:%d' % (self.t + 80000))
+        self.assertIn('到停下线', told(x))
 
     def test_a_namesake_elsewhere_is_woken_although_this_one_is_out_of_quota(self):
         x, y = self.chat('acme-1'), self.chat('acme-2')

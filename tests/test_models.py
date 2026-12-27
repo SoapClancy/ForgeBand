@@ -69,6 +69,20 @@ class Models(test_device.Shared):
         self.assertIn('sim-watch-link.sh %s %s\n' % (P1, W1), out)
         self.assertIn('transferFile', out)
 
+    def test_six_at_most(self):
+        some = [P1, P2, P3, OLD, W1]
+        self.assertEqual(self.got(self.a, *some), set(some))
+        out = self.claim(self.a, W2, 'iPad Pro', code=2)
+        self.assertIn('最多同时占 6 台', out)
+        self.assertIn(called('ForgeBand 01'), out)      # what it could let go
+        self.assertEqual(self.got(self.a, PAD), {PAD})
+        self.assertIn('领到了', self.claim(self.a, P1, PAD))      # its own again is not one more
+        self.claim(self.a, WATCH, W2, code=2)      # a seventh, together with one it has
+        self.assertIn('领到了', self.claim(self.a, '编译'))      # only simulators count
+        self.a.run('device', 'release', PAD)
+        self.assertEqual(self.got(self.a, W2), {W2})
+        self.assertIn('领到了', self.claim(self.b, PAD))
+
     def test_the_watch_of_the_phone_it_has(self):
         self.assertEqual(self.got(self.a, P3), {P3})
         self.assertEqual(self.got(self.a, WATCH), {W2})

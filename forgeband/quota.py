@@ -12,6 +12,7 @@ from . import base, people
 from .base import Stop, now, one, rows, tx
 
 WARN, FULL = (85, 95), (95, 98)      # percent used: windows under a day, longer ones
+LAST = 99                            # what the user can let one go on to: it still ends in order
 AFTER = 300                          # wait this long after the published reset
 TURN = 600                           # the first chat after a reset has this long to prove it works
 ASK = 900                            # where only a chat can look it up: how old it may get
@@ -73,7 +74,30 @@ def known(db, agent):
 
 
 def full(db, agent):
-    return [r for r in known(db, agent) if r['used'] >= line(FULL, r['minutes'])]
+    free = passed(db, agent) or 0      # a reset may be told a little differently each time
+    return [r for r in known(db, agent) if r['used'] >= line(FULL, r['minutes'])
+            and not (r['used'] < LAST and ends(r) <= free + TURN)]
+
+
+def passed(db, agent):
+    """Until when the user lets it go on past the line, or None."""
+    last = float(base.get(db, 'pass-%d' % agent['id']) or 0)
+    return last if last > now() else None
+
+
+def let_pass(db, agent):
+    """The user does. It is over when the windows are that are nearly used up now."""
+    some = tight(db, agent)
+    last = max([ends(r) for r in some] or [0])
+    if max([r['used'] for r in some] or [LAST]) < LAST:
+        base.put(db, 'pass-%d' % agent['id'], str(last))
+        base.note(db, None, '到停下线也让 %s 继续，到 %s' % (agent['name'], base.clock(last)))
+        return True
+
+
+def tight(db, agent):
+    return [r for r in known(db, agent) if r['used'] >= line(WARN, r['minutes'])
+            and (r['resets'] or 0) > now()]
 
 
 def ends(r):
@@ -143,10 +167,10 @@ def advice(db, agent, remind=True):
                     'quota-hint-%d' % agent['id'],)).rowcount:
                 hint = '额度%s，先用 band usage 登记。' % (
                     '是 %s 登记的' % base.clock(at) if at else '还没登记')
-    high = [r for r in readings if r['used'] >= line(WARN, r['minutes'])
-            and (r['resets'] or 0) > now()]
-    return hint + ('额度快用完（%s 已用 %d%%），别接大任务' % (
-        span(high[-1]['minutes']), high[-1]['used']) if high else '')
+    high, free = tight(db, agent), passed(db, agent)
+    return hint + ('额度快用完（%s 已用 %d%%），%s' % (
+        span(high[-1]['minutes']), high[-1]['used'], '用户放行了：照常干，到 %d%% 再停' % LAST
+        if free else '别接大任务') if high else '')
 
 
 def parse(agent, text):
