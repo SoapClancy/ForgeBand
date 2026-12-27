@@ -22,6 +22,8 @@ const open = (path, i) => { T.show({ project: path, agent: i }); settle(); };
 const press = (box, key, code) => { box.fire("keydown", { key, keyCode: code || 0, shiftKey: false, isComposing: false }); settle(); };
 const click = x => { id(x).click(); settle(); };
 const same = (is, should) => { if (JSON.stringify(is) !== JSON.stringify(should)) throw new Error("是 " + JSON.stringify(is) + "，应该是 " + JSON.stringify(should) + "\\n" + new Error().stack); };
+document.documentElement = {dataset:{}};
+globalThis.matchMedia = () => ({matches:true, addEventListener(){}});
 start(data([p(), q]));
 """
 
@@ -50,18 +52,39 @@ class Tree(html.parser.HTMLParser):
 class Script(unittest.TestCase):
     def js(self, test):
         with open(os.path.join(REPO, 'forgeband', 'panel.html'), encoding='utf-8') as f:
-            body, script = re.search('<body>(.*?)<script[^>]*>(.*?)</script>', f.read(), re.S).groups()
+            page = f.read()
+            body = re.search('<body>(.*?)<script', page, re.S).group(1)
+            head, script = re.findall('<script[^>]*>(.*?)</script>', page, re.S)
+            script = head + '\n' + script
         with open(os.path.join(HERE, 'page.js'), encoding='utf-8') as f:
             browser = f.read()
         tree = Tree()
         tree.feed(body)
         with tempfile.NamedTemporaryFile('w', suffix='.js', encoding='utf-8') as f:
             f.write('const PAGE = %s, SCRIPT = %s;\n' % (json.dumps(tree.top['k']), json.dumps(script))
-                    + browser + START + test + '\nprint("fertig");')
+                    + 'const HEAD = %s;\n' % json.dumps(head) + browser + START + test
+                    + '\nprint("fertig");')
             f.flush()
             r = subprocess.run([JSC, f.name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                timeout=60)
         self.assertEqual(r.stdout.decode(), 'fertig\n')
+
+    def test_saved_light_before_body(self):
+        self.js("""
+            localStorage.setItem("theme", JSON.stringify("light"));
+            document.documentElement = {dataset:{}};
+            (0, eval)(HEAD);
+            same(document.documentElement.dataset.theme, "light");""")
+
+    def test_theme_and_title(self):
+        self.js("""
+            same(id("theme").textContent, "切换浅色");
+            click("theme"); same(document.documentElement.dataset.theme, "light");
+            same(JSON.parse(localStorage.getItem("theme")), "light");
+            click("theme"); same(document.documentElement.dataset.theme, "dark");
+            refresh(data([q])); same(id("answer").textContent, "都忙完了，随时叫我们");
+            refresh(data([proj("q", [{...C, mood:"busy"}])]));
+            same(id("answer").textContent, "大家在忙，你先歇会儿");""")
 
     def test_nobody_is_chosen_at_first(self):
         """Or a letter meant for one project would reach them all."""
@@ -137,7 +160,7 @@ class Script(unittest.TestCase):
         self.js("""
             const was = id("when").textContent, later = data([p({ needs: ["点一下 claude-a"] }), q], NOW + 3600);
             selected = true; refresh(later);
-            same([id("when").textContent, id("answer").textContent], [was, "现在不用你管"]);
+            same([id("when").textContent, id("answer").textContent], [was, "还有任务没完成"]);
             same(document.title, "(1) ForgeBand");      // seen from another window
             selected = false; refresh();
             same([id("when").textContent !== was, id("answer").textContent], [true, "有 1 件事要你管"]);

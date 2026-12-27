@@ -68,7 +68,11 @@ def turn(session):
         if d.get('type') == 'assistant':
             return d['message'].get('stop_reason') in ('tool_use', None), stamp(d)
         if d.get('type') == 'user':
-            return '[Request interrupted by user' not in str(said), stamp(d)
+            stop = ('[Request interrupted by user]', '[Request interrupted by user for tool use]')
+            texts = [said] if isinstance(said, str) else [
+                x.get('text') for x in said or [] if isinstance(x, dict)
+                and x.get('type') == 'text']
+            return not any(isinstance(t, str) and t.startswith(stop) for t in texts), stamp(d)
     return None
 
 

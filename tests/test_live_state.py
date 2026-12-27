@@ -312,6 +312,12 @@ class Records(Case):
                 ((user('做登录页'),), True), ((says('tool_use'),), True), ((says('end_turn'),), False),
                 ((says('end_turn'), user('还有首页')), True),
                 ((says('tool_use'), user('[Request interrupted by user]')), False),
+                ((user([{'type': 'tool_result', 'content': '[Request interrupted by user]'}]),),
+                 True),
+                ((user([{'type': 'text', 'text': '[Request interrupted by user]'}]),), False),
+                ((user([{'type': 'text', 'text': '[Request interrupted by user for tool use]'}]),),
+                 False),
+                ((user('引用 [Request interrupted by user]'),), True),
                 ((says('end_turn'), user('<command-name>/compact</command-name>')), False),
                 ((says('end_turn'), user('x', isMeta=True)), False),
                 ((says('end_turn'), dict(says('tool_use'), isSidechain=True)), False)):

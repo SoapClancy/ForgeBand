@@ -34,6 +34,19 @@ class Said(test_panel.Panel):
         db.close()
 
 
+class TaskMood(Said):
+    def test_owner(self):
+        from forgeband import panel, work
+        self.x.run('task', 'add', '画图')
+        self.x.run('task', 'claim', 1)
+        db = self.db()
+        self.addCleanup(db.close)
+        for state, want in ((True, ('busy', '在做')), (False, ('off', '做到一半')),
+                            (None, ('off', '做到一半'))):
+            with mock.patch('forgeband.people.turn', return_value=(state, self.t)):
+                self.assertEqual(panel.stand(db, work.task(db, 1))[:2], want)
+
+
 class Moods(Said):
     def setUp(self):
         super().setUp()
@@ -63,13 +76,13 @@ class Moods(Said):
         self.x.run('task', 'add', '画图')
         self.x.run('task', 'claim', 1)
         self.turn('free')
-        self.assertEqual(self.words(), '停着，手上有事没做完')
+        self.assertEqual(self.words(), '歇着，任务做到一半')
 
     def test_free_with_a_letter_it_read(self):
         self.a.run('send', '--to', self.x.name, '画图')
         self.x.run('inbox')
         self.turn('free')
-        self.assertEqual(self.words(), '停着，手上有事没做完')
+        self.assertEqual(self.words(), '歇着，还有消息没处理完')
 
     def test_told_to_stop(self):
         self.turn('busy')

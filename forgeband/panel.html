@@ -4,15 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ForgeBand</title>
+<script nonce="{{KEY}}">
+"use strict";
+const stored = (name, none) => { try { return JSON.parse(localStorage.getItem(name)) || none; } catch (e) { return none; } };
+const theme = stored("theme", null);
+if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+</script>
 <style nonce="{{KEY}}">
 :root {
   --page: #ffffff; --ink: #1c1c1a; --soft: #6a6a65; --faint: #92928b; --line: #e8e7e3; --hover: #f6f6f3; --quiet: #f1f0ec;
   --track: #e6e5e0; --fill: #7c8790; --pick: #eef4fb; --blue: #2f6db5; --good: #14994a; --warn: #c98a0b; --bad: #d43636;
   --lift: 0 1px 2px rgb(0 0 0 / .05), 0 8px 28px rgb(0 0 0 / .09);
-  color-scheme: light dark;
+  color-scheme: only light;
+}
+:root[data-theme="dark"] { color-scheme: dark;
+    --page: #1a1a19; --ink: #ecece8; --soft: #a8a7a0; --faint: #807f78; --line: #333230; --hover: #242423; --quiet: #2b2b29;
+    --track: #3a3936; --fill: #9aa6ae; --pick: #1f2a36; --blue: #7db3ee; --good: #3fbf68; --warn: #e5ae35; --bad: #ff6b66;
+    --lift: 0 1px 2px rgb(0 0 0 / .3), 0 8px 28px rgb(0 0 0 / .45);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) { color-scheme: dark;
     --page: #1a1a19; --ink: #ecece8; --soft: #a8a7a0; --faint: #807f78; --line: #333230; --hover: #242423; --quiet: #2b2b29;
     --track: #3a3936; --fill: #9aa6ae; --pick: #1f2a36; --blue: #7db3ee; --good: #3fbf68; --warn: #e5ae35; --bad: #ff6b66;
     --lift: 0 1px 2px rgb(0 0 0 / .3), 0 8px 28px rgb(0 0 0 / .45);
@@ -207,7 +218,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><span>ForgeBand　<span id="when"></span></span><span id="accounts"></span></header>
+  <header><span>ForgeBand　<span id="when"></span></span><span id="accounts"></span><button id="theme" aria-label="切换浅色和深色模式">切换主题</button></header>
   <h1 id="answer">正在读取…</h1>
   <ul class="needs" id="needs" hidden></ul>
   <div class="pills" id="roles" role="group" aria-label="按角色筛选" hidden></div>
@@ -377,8 +388,12 @@ function choices(d) {
 // ---- the projects
 const POWER = { low: "低", medium: "中", high: "高", xhigh: "超高", max: "最高" };
 const runs = a => [(a.about.model || "").replace(a.provider + "-", ""), POWER[a.about.effort] || a.about.effort].filter(Boolean).join(" · ") || "模型未知";
-const stored = (name, none) => { try { return JSON.parse(localStorage.getItem(name)) || none; } catch (e) { return none; } };
 const keep = (name, what) => { try { localStorage.setItem(name, JSON.stringify(what)); } catch (e) { /* only this visit then */ } };
+const systemDark = matchMedia("(prefers-color-scheme: dark)"), root = document.documentElement;
+const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : systemDark.matches;
+const themeLabel = () => $("theme").textContent = dark() ? "切换浅色" : "切换深色";
+$("theme").addEventListener("click", () => { root.dataset.theme = dark() ? "light" : "dark"; keep("theme", root.dataset.theme); themeLabel(); });
+systemDark.addEventListener("change", themeLabel); themeLabel();
 const read = stored("read", {}), opened = stored("opened", {});      // the last answer the user saw; what was folded
 function fold(key, cls, top, inside, open) {
   const box = h("details", cls, top, inside);
@@ -458,7 +473,7 @@ function map(p, team) {
       lines.push([job, right.get(w), "--warn", true]);
     }
   });
-  ["谁在做", "任务", right.size ? "在等谁" : ""].forEach((t, i) => { const e = h("h3", "", t); e.style.gridColumn = i + 1; box.append(e); });
+  ["负责人", "任务", right.size ? "在等谁" : ""].forEach((t, i) => { const e = h("h3", "", t); e.style.gridColumn = i + 1; box.append(e); });
   if (right.size) put(h("div", "waits", ...right.values()), 3, 2, few.length);
   edges.set(box, lines);
   wires.observe(box);
@@ -565,7 +580,7 @@ function agent(p, a) {
   $("line").placeholder = "写给 " + a.name + "…";
   return [h("div", "now", mark(a.mood), a.words),
     facts([["角色", rolesOf(a).join("、")], ["模型", runs(a)], ["上下文", a.about.context !== undefined ? meter("", a.about.context, "", 60, 85) : a.about.context_tokens ? big(a.about.context_tokens) + " token" : ""],
-      ["在做的", p.tasks.filter(t => t.owner === a.name).map(t => link(p, t, (a.doing.find(d => d.title === t.title) || {}).since))], ["等它审的", p.tasks.filter(t => t.waits.includes(a.name)).map(t => link(p, t))]]),
+      ["负责的", p.tasks.filter(t => t.owner === a.name).map(t => link(p, t, (a.doing.find(d => d.title === t.title) || {}).since))], ["等它审的", p.tasks.filter(t => t.waits.includes(a.name)).map(t => link(p, t))]]),
     fold("more", "more", h("summary", "chevron", "更多 "), facts([["项目", p.name], ["加入", clock(a.joined)], ["收信", (a.reach ? "通" : "不通") + (a.proven ? "" : "，还没试过")],
       ["一共用了", a.about.tokens ? big(a.about.tokens) + " token" : ""], ["变过的", full && full.changes ? full.changes.length ? full.changes.map(c => h("div", "", clock(c.at) + "　" + c.body)) : "角色和模型都没变过" : ""]]), false)];
 }
@@ -581,7 +596,7 @@ function task(p, t) {
   const issue = i => event(at + "i" + i.title, i.state ? "ok" : "bad", i.kind, [i.who, i.state].filter(Boolean).join("，"), "", [i.title, i.body].filter(Boolean).join("\n"));
   const story = t.story.map((e, i) => event(at + i, SIGNS[e.what] || "note", e.what, e.who, clock(e.at), e.body)).reverse();
   return [h("div", "now", mark(t.mood), [t.stand, t.main].filter(Boolean).join("，")),
-    facts([[t.stand === "已关闭" ? "谁做的" : "谁在做", t.owner && who(t.owner)], ["在等谁", t.waits.map(w => h("div", "", who(w)))], ["风险", t.risk === "一般" ? "" : t.risk],
+    facts([[t.stand === "已关闭" ? "谁做的" : "负责人", t.owner && who(t.owner)], ["在等谁", t.waits.map(w => h("div", "", who(w)))], ["风险", t.risk === "一般" ? "" : t.risk],
       ["属于", t.near.filter(n => n.whole).map(n => link(p, n))], ["分成了", t.near.filter(n => !n.whole).map(n => link(p, n))]]),
     t.body ? h("section", "", h("h3", "", "要求"), t.body.length < 160 ? h("div", "said", t.body)
       : fold(at + "body", "", h("summary", "", h("div", "peek chevron", h("span", "cut", t.body.split("\n")[0]))), h("div", "said", t.body), false)) : null,
@@ -603,8 +618,10 @@ function draw(d, now) {
   const text = JSON.stringify(d, steady);
   if (!now && text === before) return;
   before = text;
+  const team = d.projects.flatMap(p => p.agents);
   $("answer").textContent = !d.projects.length && !d.wrong ? "还没有项目。让一个 AI 在项目里运行 band join。"
-    : needs.length ? `有 ${needs.length} 件事要你管` : "现在不用你管";
+    : needs.length ? `有 ${needs.length} 件事要你管` : team.some(a => a.mood === "busy") ? "大家在忙，你先歇会儿"
+    : d.projects.some(p => p.tasks.length) ? "还有任务没完成" : !team.length || team.some(a => a.mood !== "idle" || a.unread) ? "暂时没有需要你处理的事" : "都忙完了，随时叫我们";
   $("needs").hidden = !needs.length;
   $("needs").replaceChildren(...needs.map(([text, where]) => h("li", "", mark("bad"), h("span", "", text), h("span", "where", where))));
   $("accounts").replaceChildren(...accounts(d.projects, d.now));

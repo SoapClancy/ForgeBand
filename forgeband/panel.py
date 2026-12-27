@@ -52,7 +52,7 @@ def mood(v):
     if v['busy'] is None:
         return 'bad' if v['stuck'] else 'lost', '说不准，%s没动静' % ago(now() - v['since'])
     if v['doing'] or v['owes']:
-        return 'bad' if v['stuck'] else 'off', '停着，手上有事没做完'
+        return 'bad' if v['stuck'] else 'off', '歇着，任务做到一半' if v['doing'] else '歇着，还有消息没处理完'
     return 'idle', '空闲，' + ('没在收信' if not v['reach'] else '叫得醒' if v['proven'] else '还没试过叫醒')
 
 
@@ -83,10 +83,16 @@ UNION ALL SELECT r.created, r.reviewer, t.id, t.title, CASE r.verdict WHEN 'ok' 
   JOIN tasks t ON t.id = c.task"""
 
 
-def stand(db, t):
+def stand(db, t, moods=None):
     """Where a task stands: a word for the mark, a few for the user, and whom it waits for."""
+    if t['state'] == 'doing':
+        if moods is None:
+            moods = {a['id']: mood(view.agent_view(db, a))[0] for a in people.team(db)}
+        if moods.get(t['owner']) != 'busy':
+            return 'off', '做到一半', []
+        return 'busy', '在做', []
     if t['state'] != 'delivered':
-        return {'open': 'open', 'doing': 'busy'}.get(t['state'], 'ok'), work.STATE[t['state']], []
+        return 'open' if t['state'] == 'open' else 'ok', work.STATE[t['state']], []
     left, stuck = '；'.join(work.missing(db, t)), work.blockers(db, t['id'])
     who = work.asked(db, t) or [people.name_of(db, w) for w in sorted(
         {work.confirmer(db, b) for b in stuck if b['state'] == 'fixed'} - {None})]
@@ -99,8 +105,8 @@ def stand(db, t):
         'wait', '等 %s 审' % '、'.join(who) if who else '还没人审', who)
 
 
-def job(db, t):
-    mark, words, waits = stand(db, t)
+def job(db, t, moods=None):
+    mark, words, waits = stand(db, t, moods)
     return {'id': t['id'], 'title': t['title'], 'parent': t['parent'], 'mood': mark,
             'owner': t['owner'] and people.name_of(db, t['owner']), 'stand': words, 'waits': waits}
 
@@ -135,6 +141,7 @@ def snapshot(db, root):
             'quota': [dict(r, old=quota.old(r)) for r in v['quota']],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']]})
+    moods = {a['id']: a['mood'] for a in agents}
     disputes = [{'title': i['title'], 'says': [
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
             db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
@@ -144,7 +151,7 @@ def snapshot(db, root):
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
             'together': bool(base.get(db, 'paused')),
             'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
-            'tasks': [job(db, t) for t in rows(db, view.TASKS)], 'sent': sent(db),
+            'tasks': [job(db, t, moods) for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
                 dict({k: s[k] for k in ('at', 'who', 'id', 'title', 'what')},
                      main=merged(db, root, s['id'])) for s in steps(
