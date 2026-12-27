@@ -105,7 +105,7 @@ def end(use):
     return max(use['until'], base.woke() + HOLD * bool(SIM.match(use['thing']))) + WAIT
 
 
-def stand(use, running=None):
+def stand(use, running=None, dark=()):
     """'theirs', or 'free'. Between that, what still keeps it from others after its time: a program
     'runs', it is 'unknown' if one does, or whoever had a simulator still 'works'."""
     if now() < end(use):
@@ -113,8 +113,9 @@ def stand(use, running=None):
     running = working() if running is None else running
     if running == '' or runs(use, running):
         return 'runs' if running else 'unknown'
-    # ' ': the user knows better
-    return 'works' if running != ' ' and SIM.match(use['thing']) and at_work(use) else 'free'
+    if running == ' ' or not SIM.match(use['thing']):      # ' ': the user knows better
+        return 'free'
+    return 'unknown' if use['thing'] in dark else 'works' if at_work(use) else 'free'
 
 
 def over(use, running):
@@ -145,10 +146,10 @@ def tell(use, said):
                 mail.post(db, None, [to], 'info', said)
 
 
-def renew(all_, found):
+def renew(all_, found, running):
     """Whatever moves on a simulator keeps it for whoever claimed it. Not what the AI is busy with:
     that may be something else by now."""
-    moved = sims.moved(found, sims.programs())
+    moved = sims.moved(found, running)
     all_.executemany('UPDATE uses SET until = ?1 WHERE thing = ?2 AND until < ?1', [
         (t + HOLD, u) for u, t in moved.items()])
 
@@ -162,7 +163,7 @@ def beat():
             open(path, 'w').close()
             os.utime(path, (now(), now()))
             with closing(shared()) as all_:
-                renew(all_, sims.listed(10))
+                renew(all_, sims.listed(10), sims.programs())
 
 
 def claim(db, agent, words, why, minutes=None, asked=False, at=None):
@@ -181,11 +182,13 @@ def claim(db, agent, words, why, minutes=None, asked=False, at=None):
         if a['left_at'] or a['successor'] or mail.paused(db, a) or quota.until(db, a):
             raise Stop('用户叫停了，额度到线了，或你已经交班：没领。能接着做了，要用再领。')
         with tx(all_):
-            every = rows(all_, 'SELECT * FROM uses')      # an older version may have a thing twice
+            every, dark = rows(all_, 'SELECT * FROM uses'), ()      # old versions wrote some twice
             if not asked and any(SIM.match(u['thing']) and u['thing'] in want and u['who'] != who
                                  and now() >= end(u) for u in every):
-                renew(all_, sims.listed(5))      # once more, now that nobody can change anything
-                running, every = look_(), rows(all_, 'SELECT * FROM uses')
+                seen_ = sims.listed(5), sims.programs()      # now that nobody can change anything
+                renew(all_, *seen_)
+                dark, running = sims.unsure(*seen_, want), look_()
+                every = rows(all_, 'SELECT * FROM uses')
             uses = {key(u['thing']): u for u in every}
             if '编译' in want:      # its own place again, or an unused one, or an old one
                 free = sorted((uses[n]['who'] != who if n in uses else .5, n) for n in (
@@ -194,7 +197,7 @@ def claim(db, agent, words, why, minutes=None, asked=False, at=None):
                 if not free:
                     raise Stop('已经有 %d 个大型编译在跑，等一个完了再来' % BUILDS)
                 want[free[0][1]] = want.pop('编译')
-            lost = [dict(u, next=stand(u, running)) for u in every
+            lost = [dict(u, next=stand(u, running, dark)) for u in every
                     if key(u['thing']) in want and u['who'] != who]
             why_not = {'theirs': '。用户同意也还不行：请用户叫它放掉' * asked,
                        'works': '。到点了，但它还在干活：已经写信问它'}
@@ -305,12 +308,13 @@ def listed():
 def look(weigh=False):
     """What goes on on the simulators: the same for people, for the dashboard and for agents."""
     vendors = {a.PROVIDER for a in people.adapters().values() if a.PROVIDER}
-    uses = [dict(u, path=u['root'], next=stand(u)) for u in seen('SELECT * FROM uses')
-            if SIM.match(u['thing'])]
-    return dict(sims.judge(sims.look(vendors, weigh), uses, vendors), at=now(), taken=[
-        '%s　%s（%s）接手了 %s：原来是 %s（%s）登记的，到点 %s没续' % (
-            base.clock(x['at']), x['agent'], os.path.basename(x['root']), x['name'], x['was'],
-            os.path.basename(x['was_root']), base.ago(x['late'])) for x in seen(
+    uses, there = seen('SELECT *, root AS path FROM uses'), sims.look(vendors, weigh)
+    dark = sims.unsure(there['found'], there['running'], {u['thing'] for u in uses})
+    uses = [dict(u, next=stand(u, dark=dark)) for u in uses if SIM.match(u['thing'])]
+    return dict(sims.judge(there, uses, vendors), at=now(), taken=[{
+        'at': x['at'], 'text': '%s（%s）接手了 %s：原来是 %s（%s）登记的，到点 %s没续' % (
+            x['agent'], os.path.basename(x['root']), x['name'], x['was'],
+            os.path.basename(x['was_root']), base.ago(x['late']))} for x in seen(
                 'SELECT * FROM taken WHERE at > ? ORDER BY at DESC', now() - 86400, of='taken')])
 
 

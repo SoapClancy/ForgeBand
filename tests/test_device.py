@@ -29,6 +29,11 @@ class Shared(Case):
         with open(self.env['BAND_XCRUN'], 'w') as f:
             f.write('#!/bin/sh\ncat "%s"\n' % os.path.join(self.tmp, 'sims'))
         os.chmod(self.env['BAND_XCRUN'], 0o755)
+        with open(os.path.join(self.tool, 'forgeband', 'sims.py'), 'a') as f:      # and those of sims()
+            f.write('\n\neveryone = programs\n\n\ndef programs():\n    some = everyone()\n    with open(%r'
+                    ') as f:\n        up = json.load(f)\n    return some and dict(some, **{u: Program(1, 1, '
+                    '"launchd_sim /x/CoreSimulator/Devices/%%s/data/x" %% u) for u in up})\n' % (
+                        os.path.join(self.tmp, 'up')))
         self.sims()
         with open(os.path.join(self.tool, 'forgeband', 'device.py'), 'a') as f:      # not our phone
             f.write("\n\neverything = working\n\n\ndef working():\n    return '\\n'.join("
@@ -63,7 +68,9 @@ class Shared(Case):
         with open(os.path.join(self.tmp, 'sims'), 'w') as f:
             json.dump({'devices': {'iOS': [
                 {'udid': u, 'name': n, 'state': 'Booted' if u in booted else 'Shutdown'}
-                for u, n in NAMES.items()]}}, f)
+                for u, n in NAMES.items()]}, 'pairs': {}}, f)
+        with open(os.path.join(self.tmp, 'up'), 'w') as f:
+            json.dump(booted, f)
 
     def claim(self, chat, *things, code=0, more=()):
         return chat.run('device', 'claim', *things, '--for', '跑界面测试', *more, code=code,

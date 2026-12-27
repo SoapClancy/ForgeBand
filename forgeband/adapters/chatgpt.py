@@ -15,10 +15,10 @@ PUSH = True
 HOME = os.path.expanduser('~/.codex')
 BINARY = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'
 
-NOTES = """收信：不用开监听。处理完就结束这一轮，有信时会有人叫醒你。
-沙盒会挡住 .git、上网和别的文件夹：审查用 `git archive` 导出到 .forgeband/tmp/，不要建 worktree；
-被挡住就写明没做，默认不申请放行。只有 `band` 写不进这个项目、用户又在这个聊天里直接说过可以申请，才申请这一个文件夹的写入，批了就重试并读回。
-应用自带的定时任务每次都要花额度，用户同意了才用，醒来先删掉它。"""
+NOTES = """收信：不用开监听，处理完就结束这一轮，有信时会有人叫醒你。沙盒会挡住 .git、上网和别的文件夹：
+审查用 `git archive` 导出到 .forgeband/tmp/，不要建 worktree。自己写的代码自己提交：只在给你的目录和分支里，只加自己的
+文件，这时可以申请放行 git add 和 git commit。`band` 写不进这个项目、用户又在这个聊天里直接说过可以申请，才申请这一个
+文件夹的写入，批了就重试并读回。别的被挡住就写明没做，默认不申请。应用自带的定时任务每次都要花额度，用户同意了才用，醒来先删掉它。"""
 
 
 def session(env):

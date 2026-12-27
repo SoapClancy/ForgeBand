@@ -737,19 +737,19 @@ function sim(s) {
 function phones(d) {
   sims = d;
   const on = d.devices.filter(s => s.on).length, a = d.all, at = document.activeElement.dataset.key;
-  const news = d.taken.filter(t => !stored("taken", []).includes(t));      // also what happened while nobody looked
+  const news = d.taken.filter(t => t.at > stored("taken", 0)), said = t => clock(t.at) + "　" + t.text;      // also what happened while nobody looked
   $("taken").hidden = !news.length;
-  $("taken").replaceChildren(...news.map(t => h("p", "", t)), button("知道了", () => { keep("taken", d.taken); phones(d); }, "", "taken"));
+  $("taken").replaceChildren(...news.map(t => h("p", "", said(t))), button("知道了", () => { keep("taken", d.taken[0].at); phones(d); }, "", "taken"));
   $("few").hidden = !on;
   $("few").textContent = `模拟器 ${on} 台开着` + (a ? `，CPU ${Math.round(a.sims[0])}%` : "");
   $("sims").hidden = false;
   $("sims").replaceChildren(...[h("h2", "", "模拟器"),
-    d.ok ? null : h("div", "said", "现在查不到模拟器的情况" + (d.good ? `，上次查到是 ${clock(d.good)}` : "") + "。下面只有登记过的。"),
+    d.ok ? null : h("div", "said", "现在查不到模拟器的情况" + (d.good ? `，上次查到是 ${clock(d.good)}` : "") + (d.devices.length ? "。下面只有登记过的。" : "。")),
     a ? h("div", "account small", meter("整台电脑 CPU", a.cpu, "", 75, 92), meter("内存", a.memory, `共 ${Math.round(a.bytes / 2 ** 30)} GB`, 75, 90), a.busy ? h("span", "tag", "很忙，活在排队") : null) : null,
     a ? h("div", "small", `其中模拟器合计：CPU ${Math.round(a.sims[0])}%，内存 ${gb(a.sims[1])}`) : null,
     ...d.devices.map(sim), d.ok && !d.devices.length ? h("div", "none", "没有开着的模拟器") : null,
     d.off.length ? fold("off", "more", h("summary", "chevron", `另有 ${d.off.length} 台关着 `), h("div", "small", d.off.join("、")), false) : null,
-    d.taken.length ? h("div", "lists", list("一天内谁接手了谁的", d.taken)) : null].filter(Boolean));
+    d.taken.length ? h("div", "lists", list("一天内谁接手了谁的", d.taken.map(said))) : null].filter(Boolean));
   if (at) refocus(at);
   if (last) draw(last);
 }

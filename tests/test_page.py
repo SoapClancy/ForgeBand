@@ -266,15 +266,20 @@ class Sims(unittest.TestCase):
             same([id("needs").hidden, document.title], [true, "ForgeBand"]);""")
 
     def test_who_took_what_stays_until_it_is_read(self):
+        """It is known by when it was, not by the words: those get a date after midnight."""
         self.js(SIMS + """
-            looked(seen([], { taken: ["甲接手了手机"] }));
+            const one = { at: NOW, text: "甲接手了手机" }, two = { at: NOW + 5, text: "乙接手了手机" };
+            looked(seen([], { taken: [one] }));
             says("taken", "甲接手了手机");
-            looked(seen([], { taken: ["甲接手了手机"] }));
+            looked(seen([], { taken: [one] }));
             same(id("taken").hidden, false);
             id("taken").querySelector("button").click(); settle();
             same(id("taken").hidden, true);
-            looked(seen([], { taken: ["乙接手了手机", "甲接手了手机"] }));
-            same(id("taken").textContent, "乙接手了手机知道了");
+            looked(seen([], { taken: [{ ...one, text: "说法变了" }] }));
+            same(id("taken").hidden, true);
+            looked(seen([], { taken: [two, one] }));
+            says("taken", "乙接手了手机");
+            same(id("taken").textContent.includes("甲"), false);
             says("sims", "一天内谁接手了谁的", "甲接手了手机");""")
 
     def test_nobody_answers(self):

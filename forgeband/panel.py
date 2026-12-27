@@ -242,7 +242,8 @@ def data():
     return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses}
 
 
-looked, looking = {'at': 0, 'good': 0}, threading.Lock()
+nothing = {'ok': False, 'devices': [], 'needs': [], 'off': [], 'all': None}
+looked, looking = dict(nothing, at=0, good=0, taken=[]), threading.Lock()
 
 
 def phones():
@@ -250,9 +251,11 @@ def phones():
     service may hang for an hour, so nothing else waits for it."""
     with looking:
         if not looked['at'] or time.monotonic() - looked['since'] > 8:
-            with contextlib.suppress(OSError, sqlite3.Error):
+            try:
                 looked.update(device.look(True))
                 looked['good'] = looked['at'] if looked['ok'] else looked['good']
+            except (OSError, sqlite3.Error):
+                looked.update(nothing, at=now())
             looked['since'] = time.monotonic()
         return dict(looked)
 

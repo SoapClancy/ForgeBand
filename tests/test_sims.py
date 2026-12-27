@@ -71,6 +71,10 @@ class Seen(unittest.TestCase):
             self.assertEqual(sims.tests(self.some, test(9, T, what)).get(9), used, what)
         both = test(9, T, more=' -destination platform=x,id=%s' % B.lower())
         self.assertEqual(sims.tests(self.some, both), {9: {A, B}})
+        for last in ('test', 'clean test', 'test X=1 Y=2', 'test-without-building', '-quiet test'):
+            for name, used in (('iPhone 17 - Claude', {A}), ('iPhone 17 - Claude - 2', {B})):
+                last_ = {9: Program(1, T, 'xcodebuild -destination platform=x,name=%s %s' % (name, last))}
+                self.assertEqual(sims.tests(self.some, last_), {9: used}, last)
         for name, used in (('iPhone 17 - Claude', {A}), ('iPhone 17 - Claude - 2', {B}),
                            ('iPhone 17', set()), ('Apple Watch Ultra 4 - Claude', set())):
             self.assertEqual(sims.tests(self.some, test(9, T, where='name=' + name)), {9: used})
@@ -171,6 +175,7 @@ class Seen(unittest.TestCase):
         one = {'udid': A, 'name': 'x', 'state': 'Booted'}
         for said, good in (('', 0), ('{', 0), ('[]', 0), ('{"devices": {"x": [{}]}}', 0),
                            ('{"devices": {"x": [3]}}', 0), ('{"devices": 3}', 0),
+                           (json.dumps({'devices': {'a.b.iOS-27-3': [one]}}), 0),      # half of it
                            (json.dumps({'devices': {'a.b.iOS-27-3': [one]}, 'pairs': {}}), 1)):
             with open(path, 'w') as f:
                 f.write("#!/bin/sh\nprintf '%%s' '%s'\n" % said)
@@ -314,7 +319,7 @@ class Kept(test_device.Shared):
         self.assertIn('占着 ' + NAMES[WATCH_2], out)      # nobody asked for that one
         self.assertNotIn('占着 ' + NAMES[PHONE_2], out)
         said, = self.taken()
-        self.assertRegex(said, '%s（other）接手了 .*原来是 %s（project）登记的，到点 11 分钟没续' % (
+        self.assertRegex(said['text'], '%s（other）接手了 .*原来是 %s（project）登记的，到点 11 分钟没续' % (
             self.y.name, self.x.name))
         self.later(90000)
         self.assertEqual(self.taken(), [])

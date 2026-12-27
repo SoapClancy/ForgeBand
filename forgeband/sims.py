@@ -14,6 +14,8 @@ from .base import ago, clock, now
 
 QUIET = 7200      # nothing moved for this long: the user is asked if it was forgotten
 TEST = re.compile(r'(/.*?/)?xcodebuild\s(.*?(?<!-scheme)\s)?test(-without-building)?(\s|$)')
+# what may follow the name of a simulator there: the quotes are gone, and a test may come last
+AFTER = r'(?=,|\s*$|\s+(-\w|\w+=|(clean|build|analyze|archive|install|docbuild|test)[\w-]*(\s|$)))'
 Program = collections.namedtuple('Program', 'parent since args')
 LIB = ctypes.CDLL(None)
 
@@ -28,14 +30,14 @@ def output(*command, timeout=30):
 
 
 def listed(timeout=30):
-    """({number: simulator}, [{phone, watch}]), or None if nobody answers."""
+    """({number: simulator}, [{phone, watch}]), or None if nobody answers, or only half of it."""
     try:
         d = json.loads(output(os.environ.get('BAND_XCRUN') or 'xcrun', 'simctl', 'list', '-j',
                               timeout=timeout))
         return ({s['udid']: {'udid': s['udid'], 'name': s['name'], 'on': s['state'] != 'Shutdown',
                              'system': kind.split('.')[-1].replace('-', ' ', 1).replace('-', '.')}
                  for kind, some in d['devices'].items() for s in some},
-                [{p['phone']['udid'], p['watch']['udid']} for p in d.get('pairs', {}).values()])
+                [{p['phone']['udid'], p['watch']['udid']} for p in d['pairs'].values()])
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -54,13 +56,12 @@ def programs():
 
 def tests(sims, running):
     """{number of xcodebuild: simulators} of the tests that run. A build alone uses none."""
-    out = {}
+    out, names = {}, collections.Counter(s['name'] for s in sims.values() if s['on'])
     for pid, p in running.items():
         if TEST.match(p.args):
-            names = [[u for u, s in sims.items() if s['on'] and s['name'] == n]
-                     for n in re.findall(r'name=(.+?)(?=,|\s-\w|\s*$)', p.args)]
             out[pid] = {u.upper() for u in re.findall('id=([0-9A-Fa-f-]{36})', p.args)} | {
-                n[0] for n in names if len(n) == 1}
+                u for u, s in sims.items() if s['on'] and names[s['name']] == 1 and re.search(
+                    'name=' + re.escape(s['name']) + AFTER, p.args)}
     return out
 
 
@@ -93,6 +94,14 @@ def moved(found, running):
         if pair & set(out):
             out.update(dict.fromkeys(pair, max(out[u] for u in pair if u in out)))
     return out
+
+
+def unsure(found, running, some):
+    """Those of `some` that may be in use with no sign of it: a list is missing, or half of it."""
+    (sims, pairs), there = found or ({}, []), inside(running)
+    dark = {u for u, s in sims.items() if s['on'] and u not in there}
+    dark |= {u for p in pairs if p & dark for u in p}
+    return {u for u in some if not found or not running or u in dark}
 
 
 # ---- who, and how much
@@ -154,7 +163,7 @@ def load(running):
     old, t, cores = dict(before), time.monotonic(), os.cpu_count() or 1
     before.update(t=t, clocks=list(clocks), ticks={
         a: x[0] for some in each.values() for a, x in some.items()})
-    if 't' not in old:
+    if 't' not in old or t - old['t'] > 60:      # not what it was in all the time nobody looked
         time.sleep(.5)
         return load(running)
     spent = [(b - a) % 2 ** 32 for a, b in zip(old['clocks'], clocks)]
@@ -210,12 +219,14 @@ def one(seen, group, claims, vendors):
     last = max((seen['moved'][u] for u in group if u in seen['moved']), default=None)
     mine = {(c['agent'], c['path']): c for c in (claims.get(u) for u in group) if c}.values()
     words, roots, tested = who(seen, group, mine, names, vendors)
-    if live and not last or not seen['found']:
+    if not seen['found'] or not seen['running']:
         mood, state = 'lost', '不知道有没有人在用'
     elif tested or any(c['next'] == 'theirs' for c in mine):
         mood, state = ('busy', '在用') if live else ('open', '登记着，还没开')
     elif not live:
         mood, state = 'off', '关着'
+    elif unsure(seen['found'], seen['running'], group):
+        mood, state = 'lost', '不知道有没有人在用'
     elif now() - last < QUIET:
         mood, state = 'idle', '可能在用，%s 还有动静' % clock(last)
     else:
