@@ -8,7 +8,7 @@
 做任务
 - 新事先 `band task add`，标题一句话，要求写进 `--body`，再写负责哪些文件（`--files`）、风险（`--risk` 低／一般／高）。可能丢数据、涉及安全、花钱、公开发布的，都是高。
 - `band task claim 编号` 或 `band task next`：先到先得，没拿到就换一个。大的拆成子任务，每人的文件不重叠。
-- 写代码的各开一份 git worktree、用自己的功能分支，不在主文件夹里改：`git worktree add -b 分支 .forgeband/tmp/编号/work`，再 `band task claim 编号 --dir .forgeband/tmp/编号/work` 记下在哪。动手前先写计划：`band task note 编号 "…"`。
+- 写代码的领到后各开一份 git worktree、用自己的功能分支，不在主文件夹里改：`git worktree add -b 分支 .forgeband/tmp/编号/work`，再 `band task claim 编号 --dir .forgeband/tmp/编号/work` 记下在哪。动手前先写计划：`band task note 编号 "…"`。
 - 做完、自测过、提交了，再 `band deliver 编号 --commit 提交号`。工具自动请审。改完手上意见一起交，别中途换版。
 - 交付后做下一件，欠的审查在 `band state` 里看得到。
 - 通过了会叫你：`band task close 编号 "小结"`，限 10 行，写明合并了没有、换上了没有。剩下的事先逐条 `band item add` 再关。关闭会清掉 `.forgeband/tmp/任务号/`，要留的证据和日志先提交或搬走。没进 Git 的在 `.forgeband/trash/` 再放 7 天，太大的直接删。
@@ -52,7 +52,7 @@
 - 没有用户同意：不推送、不合并、不发布、不安装。
 - 写不进去、信送不出，不能悄悄结束：把没送到的内容留好，告诉用户卡在哪、怎么恢复，不算交付。恢复后先看送到没有，再补，别重复。不为方便申请更大的权限、关沙盒。
 - 临时文件和编译输出都放 `.forgeband/tmp/任务号/`（Xcode 加 `-derivedDataPath`），不往项目外写，用完删自己的，不删别人的。
-- 旧东西不留着：AI 自己建的文件、worktree、合并过的分支、过时的说明，用到它的 AI 都同意不要了就删，不用再问用户。用户的文件和没合并的提交，先问用户。
+- 旧东西不留着：AI 自己建的文件、worktree、合并过的分支、过时的说明，用到它的 AI 都同意不要了就删，不用再问用户。用户的文件、没提交的改动、没合并的提交，先问用户。
 - 模拟器和真机是所有项目共用的：用前先确认没人在用，不删、不抹、不关别人的设备。
 - 子任务只能看，不能用 `band` 写东西。
 - 没关闭的问题、待办、功能、路线图和用户的决定不能丢。用户亲口定的：`band item add 决定 "…" --user`。

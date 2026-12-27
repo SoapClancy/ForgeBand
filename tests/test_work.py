@@ -37,6 +37,9 @@ class Work(Case):
         self.assertIn('工作目录：' + mine, self.a.run('task', 'show', i))
         with open(os.path.join(mine, 'new'), 'w') as f:
             f.write('x')
+        with open(os.path.join(self.project, '.git', 'info', 'exclude'), 'a') as f:
+            f.write('\nlibraries/\n')
+        os.makedirs(os.path.join(mine, 'libraries', 'big'))      # copied, and Git ignores it
         self.git('add', 'new', cwd=mine)
         self.git('commit', '-qm', 'mine', cwd=mine)
         self.assertEqual(self.git('status', '--short'), '')
@@ -45,7 +48,7 @@ class Work(Case):
         self.a.run('deliver', i, '--commit', done)
         self.b.run('review', i, '--commit', done, '--ok')
         self.a.run('task', 'close', i, '好了')
-        self.assertFalse(os.path.exists(mine))
+        self.assertFalse(os.path.exists(mine))      # nothing of it is left lying about
         self.assertEqual(self.git('rev-parse', 'feature/mine').strip(), done)
 
     def test_the_one_with_less_in_hand_reviews(self):
