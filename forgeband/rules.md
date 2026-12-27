@@ -8,7 +8,7 @@
 做任务
 - 新事先 `band task add`，标题一句话，要求写进 `--body`，再写负责哪些文件（`--files`）、风险（`--risk` 低／一般／高）。可能丢数据、涉及安全、花钱、公开发布的，都是高。
 - `band task claim 编号` 或 `band task next`：先到先得，没拿到就换一个。大的拆成子任务，每人的文件不重叠。
-- 写代码的领到后各开一份 git worktree、用自己的功能分支，不在主文件夹里改：`git worktree add -b 分支 .forgeband/tmp/编号/work`，再 `band task claim 编号 --dir .forgeband/tmp/编号/work` 记下在哪。动手前先写计划：`band task note 编号 "…"`。
+- 写代码的各用自己的功能分支。要不要开 git worktree 隔开，自己判断（在同一个文件夹里切分支会影响别人）。要开就领到后再开：`git worktree add -b 分支 .forgeband/tmp/编号/work`，再 `band task claim 编号 --dir .forgeband/tmp/编号/work` 记下在哪。动手前先写计划：`band task note 编号 "…"`。
 - 做完、自测过、提交了，再 `band deliver 编号 --commit 提交号`。工具自动请审。改完手上意见一起交，别中途换版。
 - 交付后做下一件，欠的审查在 `band state` 里看得到。
 - 通过了会叫你：`band task close 编号 "小结"`，限 10 行，写明合并了没有、换上了没有。剩下的事先逐条 `band item add` 再关。关闭会清掉 `.forgeband/tmp/任务号/`，要留的证据和日志先提交或搬走。没进 Git 的在 `.forgeband/trash/` 再放 7 天，太大的直接删。
