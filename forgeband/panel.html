@@ -83,6 +83,10 @@ details.project[open] { padding-bottom: 34px; }
 summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 summary.title { padding: 15px 0; }
+.title .bare { opacity: 0; order: 1; margin-left: -8px; }      /* the arrow stays next to the name */
+.title .tag, .title .gist { order: 2; }
+.title:hover .bare, .title .bare:focus-visible { opacity: 1; }
+@media (hover: none) { .title .bare { opacity: 1; } }
 summary.title:hover h2 { text-decoration: underline; text-underline-offset: 4px; }
 .gist { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-left: auto; color: var(--soft); font-size: 13px; }
 .gist > * { display: inline-flex; align-items: center; gap: 6px; }
@@ -167,10 +171,11 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 #side .head { display: flex; align-items: flex-start; gap: 2px; padding: 18px 14px 0 24px; }
 #side .head h2 { margin-right: auto; padding: 2px 8px 0 0; }
 #side .head h2:focus { outline: none; }
-#naming { padding: 14px 24px 0; }
-#naming div { display: flex; gap: 6px; }
-#naming input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--page); padding: 6px 14px; }
-#naming p { margin: 6px 4px 0; }
+#naming { width: min(400px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 24px; background: var(--page); color: var(--ink); box-shadow: var(--lift); padding: 20px; }
+#naming::backdrop { background: rgb(0 0 0 / .35); }
+#naming div { display: flex; justify-content: flex-end; gap: 6px; }
+#naming input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 999px; background: var(--page); padding: 8px 16px; }
+#naming p { margin: 8px 4px 16px; }
 #facts { padding: 10px 24px 18px; font-size: 14px; }
 #facts.whole { flex: 1; overflow: auto; }
 #facts:not(.whole) { max-height: 46vh; overflow: auto; border-bottom: 1px solid var(--line); }
@@ -251,8 +256,6 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 </form></div>
 <aside id="side" aria-labelledby="whose" hidden>
   <div class="head"><h2 id="whose" tabindex="-1"></h2><button type="button" class="bare" id="back">返回</button><button type="button" class="bare" id="rename">改名</button><button type="button" class="bare" id="leave" aria-label="关闭">✕</button></div>
-  <form id="naming" hidden><div><input id="called" aria-label="新名字" maxlength="24" autocomplete="off" spellcheck="false"><button type="submit">改好了</button><button type="button" class="bare" id="keep">取消</button></div>
-    <p class="small" id="refused" role="status"></p></form>
   <div id="facts"></div>
   <div id="talk" role="log" aria-label="和它的对话"></div>
   <form class="box" id="reply">
@@ -262,6 +265,11 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
       <button class="go" type="submit" aria-label="发送"></button></div>
   </form>
 </aside>
+<dialog id="naming" aria-label="改名"><form>
+  <input id="called" aria-label="新名字" maxlength="24" autocomplete="off" spellcheck="false">
+  <p class="small" id="refused" role="status"></p>
+  <div><button type="button" class="bare" id="keep">取消</button><button type="submit">改好了</button></div>
+</form></dialog>
 <script nonce="{{KEY}}">
 "use strict";
 const $ = id => document.getElementById(id);
@@ -518,10 +526,11 @@ function project(p, now, count) {
   if (p.broken) return h("section", "project", h("div", "title", name), h("div", "said", p.broken));
   const team = p.agents.filter(seen), rest = [p.agents.length ? people(p, team) : h("section", "none", "没有人在"), map(p, team),
     p.steps.length ? h("section", "", h("h3", "", "最近"), p.steps.map(e => step(p, e, now))) : null, kept(p, now)];
-  if (count === 1) return h("section", "project", h("div", "title", name, paused), rest);
+  const call = button("改名", e => { e.preventDefault(); e.stopPropagation(); rename({ project: p.path }, p.name, "只改这一页上的叫法，文件夹不动。清空就用回文件夹的名字。"); }, "bare", "name" + p.path);
+  if (count === 1) return h("section", "project", h("div", "title", name, call, paused), rest);
   const n = m => p.agents.filter(a => a.mood === m).length;      // one line that says what goes on in there
   const gist = h("span", "gist", p.agents.length ? Object.keys(MOODS).filter(n).map(m => h("span", "", mark(m), n(m) + " 个" + MOODS[m])) : "没有人在");
-  return fold(p.path, "project", h("summary", "title chevron", name, paused, news, gist), rest, count < 3 || only.size > 0);
+  return fold(p.path, "project", h("summary", "title chevron", name, call, paused, news, gist), rest, count < 3 || only.size > 0);
 }
 function filter(d) {
   const count = new Map();
@@ -541,7 +550,7 @@ async function get(url, wait) {      // what a newer dashboard says, this page m
   const r = await fetch(url, { signal: AbortSignal.timeout(wait) });
   if (r.headers.get("X-Run") === "{{RUN}}") return r;
   stash();
-  if (![$("body").value, ...drafts.values()].some(x => x.trim()) && $("naming").hidden) location.reload();
+  if (![$("body").value, ...drafts.values()].some(x => x.trim()) && !$("naming").open) location.reload();
   throw NEWER;
 }
 const drafts = new Map(), whom = () => JSON.stringify([shown.project, shown.agent]);      // half a reply to each
@@ -551,7 +560,7 @@ function show(what, back) {
   stash();
   if (!back) trail = shown ? [...trail, shown] : [];
   shown = what; full = null; drawn = "";
-  $("side").hidden = false; $("naming").hidden = true; $("told").textContent = "";
+  $("side").hidden = false; $("told").textContent = "";
   $("line").value = drafts.get(whom()) || ""; $("line").dispatchEvent(new Event("input"));
   draw(last, true);
   $("whose").focus({ preventScroll: true });
@@ -717,22 +726,23 @@ $("reply").addEventListener("submit", async e => {
 });
 $("hold").addEventListener("click", () => act("stop", it(), "", $("told")));
 $("resume").addEventListener("click", () => act("continue", it(), "", $("told")));
-$("rename").addEventListener("click", () => {
-  $("naming").hidden = false;
-  $("called").value = $("whose").textContent;
-  $("refused").textContent = "不能和别的 AI 重名。旧名字以后也还认得。";
-  $("called").select();
-});
-$("keep").addEventListener("click", () => { $("naming").hidden = true; });
+let named = null;      // whose name is being changed: the page may show another by then
+function rename(whose, name, hint) {
+  named = whose;
+  $("called").value = name; $("refused").textContent = hint;
+  $("naming").showModal(); $("called").select();
+}
+$("rename").addEventListener("click", () => rename(it(), $("whose").textContent, "不能和别的 AI 重名。旧名字以后也还认得。"));
+$("keep").addEventListener("click", () => $("naming").close());
 $("naming").addEventListener("submit", async e => {
   e.preventDefault();
-  if (await act("name", it(), $("called").value, $("refused"))) $("naming").hidden = true;
+  if (await act("name", named, $("called").value, $("refused"))) $("naming").close();
 });
 $("leave").addEventListener("click", hide);
 $("back").addEventListener("click", () => { const to = trail.pop(); show(to, true); });
 document.addEventListener("keydown", e => {
-  if (e.key !== "Escape" || !shown || e.isComposing || e.keyCode === 229) return;
-  if ($("naming").hidden) hide(); else $("naming").hidden = true;
+  if (e.key !== "Escape" || !shown || $("naming").open || e.isComposing || e.keyCode === 229) return;
+  hide();
 });
 // ---- the simulators, asked for on their own: their service may hang, and nothing else should wait
 const gb = n => (n / 2 ** 30).toFixed(1) + " GB";

@@ -263,6 +263,33 @@ class Naming(Panel):
         self.assertIn('重名了', self.call(3, gone))      # and who left: its letters are still there
         self.assertEqual(len(set(n.casefold() for n in self.names())), 3)
 
+    def test_a_project_is_called_what_the_user_likes(self):
+        def say(name, project=self.project):
+            out = self.do('name', name, project=project)
+            return out.get('error') or '、'.join(out['bad'])
+        there = self.project + '-2'
+        subprocess.run(['git', 'init', '-q', there], check=True)
+        self.chat('claude-9').run('-C', there, 'join')
+        shown = lambda: {p['path']: p['name'] for p in json.loads(self.ask()[2])['projects']}
+        one, two = (os.path.basename(p) for p in (self.project, there))
+        self.assertEqual(shown(), {self.project: one, there: two})
+        self.assertEqual(say(' 分账  App '), '')
+        self.assertEqual(shown(), {self.project: '分账 App', there: two})
+        self.assertIn('项目 ' + one, self.a.run('state'))      # agents go by the folder
+        for name in ('分账 app', '分账　ＡＰＰ', one.upper()):      # the last is free: it is shown nowhere
+            self.assertEqual('重名了' in say(name, there), name != one.upper(), name)
+        self.assertIn('重名了', say(''))      # its own folder's name went to the other one meanwhile
+        self.assertEqual(say('', there), '')
+        self.assertIn('重名了', say(two))
+        for name in ('x' * 25, 'a\u202eb', 'a\x00b'):
+            self.assertIn('最多 24', say(name), repr(name))
+        self.assertEqual(shown(), {self.project: '分账 App', there: two})
+        self.assertEqual(self.do('send', '来', project=self.project)['done'], ['分账 App'])
+        self.assertEqual(say(''), '')
+        self.assertEqual(shown(), {self.project: one, there: two})
+        self.assertIn('看不懂', json.loads(self.ask('/do', 'POST', json.dumps(
+            {'do': 'name', 'to': [], 'body': ''}).encode(), X_Band=self.key)[2])['error'])
+
     def test_two_at_once_and_the_same_name(self):
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             said = list(pool.map(lambda n: self.do('name', '同名', project=self.project,
@@ -294,7 +321,7 @@ class Naming(Panel):
                      'all', 'ALL', '全部', '用户', '工具', 'claude', 'ChatGPT', 'a\u200bb', 'a\u202eb'):
             self.assertTrue(self.call(1, name), repr(name))
         self.assertEqual(self.names(), before)
-        for to in ({'agents': [1]}, {'project': self.project}, {},
+        for to in ({'agents': [1]}, {},
                    {'project': self.project, 'agents': [1, 2]}, {'project': self.project, 'agents': []}):      # of whom?
             self.assertIn('看不懂', self.do('name', '甲', **to)['error'])
         self.assertIn('没有', self.do('name', '甲', project=self.project, agents=[99])['error'])

@@ -40,6 +40,11 @@ def names(roots):
     return out
 
 
+def title(db, name):
+    """What the user calls the project on this page. Everywhere else it goes by its folder."""
+    return base.get(db, 'title') or name
+
+
 def mood(v):
     """One word for the mark, a few for the user. Where nobody can tell, it says so."""
     if v['paused']:
@@ -233,7 +238,8 @@ def data():
         try:
             db = base.open_box(root, wait=3)
             with contextlib.closing(db):
-                out.append(dict(snapshot(db, root), name=name))
+                called[root] = title(db, name)
+                out.append(dict(snapshot(db, root), name=called[root]))
         except Exception as e:      # one unreadable project must not hide the others
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
                 '这个项目的记录打不开，要你决定怎么办'], 'broken': str(base.failed(root, e))})
@@ -245,6 +251,7 @@ def data():
 
 
 nothing = {'ok': False, 'devices': [], 'needs': [], 'off': [], 'all': None}
+called = {}      # what the page last named each project
 looked, looking = dict(nothing, at=0, good=0, taken=[]), threading.Lock()
 
 
@@ -254,7 +261,7 @@ def phones():
     with looking:
         if not looked['at'] or time.monotonic() - looked['since'] > 8:
             try:
-                looked.update(device.look(True))
+                looked.update(device.look(True, lambda p: called.get(p) or os.path.basename(p)))
                 looked['good'] = looked['at'] if looked['ok'] else looked['good']
             except (OSError, sqlite3.Error):
                 looked.update(nothing, at=now())
@@ -285,6 +292,21 @@ def rename(db, agent, name):
                        (name, old, base.get(db, 'root')))
 
 
+def retitle(db, root, roots, name):
+    """Only on this page: the folder keeps its name, for agents too. Empty goes back to that."""
+    name, own = ' '.join(unicodedata.normalize('NFKC', name).split()), names(roots)
+    if len(name) > 24 or not name.isprintable():
+        raise Stop('项目名最多 24 个字')
+    for r in set(roots) - {root}:
+        other = own[r]
+        with contextlib.suppress(Stop, OSError, sqlite3.Error), contextlib.closing(
+                base.open_box(r, wait=1)) as there:
+            other = title(there, other)
+        if (name or own[root]).casefold() == other.casefold():
+            raise Stop('重名了：「%s」是另一个项目，换一个' % other)
+    base.put(db, 'title', name)
+
+
 def act(do, to, body):
     """Do what the user clicked in every project it is meant for. Returns where it worked, and
     where it did not: one broken project must not keep the others from hearing it."""
@@ -295,13 +317,16 @@ def act(do, to, body):
             continue
         try:
             with contextlib.closing(base.open_box(root, wait=3)) as db:
+                name = title(db, name)
                 with tx(db):
                     ids = [a['id'] for a in people.team(db)
                            if to.get('agents') is None or a['id'] in to['agents']]
                     some = ids if to else None
-                    if not ids and (do != 'continue' or to):
+                    if do == 'name' and 'agents' not in to:
+                        retitle(db, root, roots, body)
+                    elif not ids and (do != 'continue' or to):
                         continue
-                    if do == 'send':
+                    elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'stop':
                         mail.pause(db, some)
@@ -385,9 +410,9 @@ class Page(http.server.BaseHTTPRequestHandler):
             for t in to:      # a number means somebody in one project only
                 if set(t) - {'project', 'agents', 'account'} or 'agents' in t and not t.get(
                         'project') or ask['do'] == 'name' and (
-                            len(to) > 1 or len(t.get('agents') or ()) != 1):
+                            len(to) > 1 or not t.get('project') or len(t.get('agents', 'x')) != 1):
                     raise ValueError('没说清是哪个项目的谁')
-            if ask['do'] in ('send', 'name') and not body:
+            if not body and (ask['do'] == 'send' or ask['do'] == 'name' and 'agents' in to[0]):
                 return self.reply(400, {'error': '还没写内容'})
             got = [act(ask['do'], t, body) for t in to]
             if any(done for done, _ in got):      # say it where nobody was left to hear it
@@ -395,7 +420,7 @@ class Page(http.server.BaseHTTPRequestHandler):
                     t['project'])]) for t, g in zip(to, got)]
             done, bad = (list(dict.fromkeys(x for g in got for x in g[i])) for i in (0, 1))
             left = [t for t, g in zip(to, got) if done and g[1] and not g[0]]      # to try again
-        except (ValueError, KeyError, TypeError, AttributeError) as e:
+        except (ValueError, LookupError, TypeError, AttributeError) as e:
             return self.reply(400, {'error': '看不懂这个请求：%s' % e})
         return self.reply(200, dict({'left': left} if left else {}, done=done, bad=bad)
                           if done or bad else {'error': '没有这样的收件人'})

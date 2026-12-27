@@ -318,16 +318,16 @@ def listed():
         if not SIM.match(u['thing'])]
 
 
-def look(weigh=False):
-    """What goes on on the simulators: the same for people, for the dashboard and for agents."""
+def look(weigh=False, called=os.path.basename):
+    """What goes on on the simulators: the same for all who ask. `called` names a project."""
     vendors = {a.PROVIDER for a in people.adapters().values() if a.PROVIDER}
     uses, there = seen('SELECT *, root AS path FROM uses'), sims.look(vendors, weigh)
     dark = sims.unsure(there['found'], there['running'], {u['thing'] for u in uses})
     uses = [dict(u, next=stand(u, dark=dark)) for u in uses if SIM.match(u['thing'])]
-    return dict(sims.judge(there, uses, vendors), at=now(), taken=[{
+    return dict(sims.judge(dict(there, called=called), uses, vendors), at=now(), taken=[{
         'at': x['at'], 'text': '%s（%s）接手了 %s：原来是 %s（%s）登记的，到点 %s没续' % (
-            x['agent'], os.path.basename(x['root']), x['name'], x['was'],
-            os.path.basename(x['was_root']), base.ago(x['late']))} for x in seen(
+            x['agent'], called(x['root']), x['name'], x['was'],
+            called(x['was_root']), base.ago(x['late']))} for x in seen(
                 'SELECT * FROM taken WHERE at > ? ORDER BY at DESC', now() - 86400, of='taken')])
 
 

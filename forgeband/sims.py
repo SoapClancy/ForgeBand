@@ -204,15 +204,16 @@ NEXT = {'free': '别的 AI 可以接手', 'works': '它还在干活，别的 AI 
 def who(seen, group, mine, names, vendors):
     """(what is known of its users, for people; the projects that use it now; if a test runs)."""
     held, words, roots = [c for c in mine if c['next'] == 'theirs'], [], set()
+    called = seen.get('called', os.path.basename)
     for c in mine:
         words.append(('%s（%s）登记着：%s' if c in held else '%s（%s）登记过，到点没续。%s') % (
-            c['agent'], os.path.basename(c['path']), c['why'] if c in held else NEXT[c['next']]))
+            c['agent'], called(c['path']), c['why'] if c in held else NEXT[c['next']]))
         roots |= {c['path']} if c in held else set()
     sims, running = (seen['found'] or ({},))[0], seen['running']
     some = [pid for pid, used_ in tests(sims, running).items() if used_ & set(group)]
     for pid in some:
         home, vendor = seen['from'].get(pid, (None, None))
-        words.append('%s在跑测试，%s了%s' % (os.path.basename(home) + ' ' if home else '有人', ago(
+        words.append('%s在跑测试，%s了%s' % (called(home) + ' ' if home else '有人', ago(
             now() - running[pid].since), '，%s 开的' % vendor if vendor else ''))
         owners = {p.lower() for n in names for p in n.split(' - ')[1:]} & vendors
         if vendor and owners - {vendor}:
@@ -252,7 +253,7 @@ def one(seen, group, claims, vendors):
     return {'name': ' ＋ '.join(names), 'mood': mood, 'state': state, 'on': bool(live),
             'words': words + ['没登记'] * bool(live and not mine),
             'cpu': sum(x[0] for x in each), 'bytes': sum(x[1] for x in each),
-            'crash': sorted(os.path.basename(r) for r in roots) if len(roots) > 1 else [],
+            'crash': sorted(map(seen.get('called', os.path.basename), roots)) * (len(roots) > 1),
             'facts': [['编号', group], ['系统', kinds], ['开着的应用', apps],
                       ['上次有动静', [clock(last)] if last else []]]}
 

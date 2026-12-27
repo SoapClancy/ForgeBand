@@ -114,6 +114,22 @@ class Script(unittest.TestCase):
             press(id("line"), "Enter"); same(posts.map(x => [x.to, x.body]), [[{ project: "/p", agents: [1] }, "写了一半"]]);
             same(id("line").value, ""); T.hide(); open("/p", 1); same(id("line").value, "");      // sent once""")
 
+    def test_a_new_name_for_a_project_or_a_chat(self):
+        self.js("""
+            const heading = () => id("projects").querySelectorAll(".title")[0], call = () => heading().querySelector(".bare");
+            const folded = heading().parent.open;
+            call().click(); same([id("naming").open, id("called").value, heading().parent.open], [true, "p", folded]);
+            id("called").value = "分账"; refresh(); same(id("called").value, "分账");
+            open("/p", 1); press(id("called"), "Escape"); same(id("side").hidden, false);      // it only closes the question
+            answer = () => ({ done: [], bad: ["重名了"] });
+            id("called").fire("submit"); settle();
+            same([id("naming").open, id("refused").textContent], [true, "重名了"]);
+            answer = () => ({ done: ["p"], bad: [] });
+            id("called").fire("submit"); settle(); same(id("naming").open, false);
+            same(posts.map(x => [x.do, x.to, x.body])[1], ["name", { project: "/p" }, "分账"]);
+            click("rename"); T.show({ project: "/p", agent: 2 }); id("called").value = "甲"; id("called").fire("submit"); settle();
+            same(posts[2].to, { project: "/p", agents: [1] });      // whom it was asked for""")
+
     def test_a_reply_that_did_not_get_out_stays(self):
         self.js("""
             answer = () => ({ done: [], bad: ["p（正被别的程序占着，过一会儿再点一次）"] });

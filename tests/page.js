@@ -22,6 +22,7 @@ class Node0 {
   dispatchEvent(e) { this.fire(e.type); }
   click() { if (!this.disabled) this.fire("click"); }
   focus() { document.activeElement = this; } select() {}
+  showModal() { this.open = true; } close() { this.open = false; }
   requestSubmit() { this.fire("submit"); }
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   *all() { yield this; for (const k of this.kids) yield* k.all(); }
