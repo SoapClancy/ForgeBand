@@ -149,7 +149,8 @@ def snapshot(db, root):
             'about': a['session'] and about(a['adapter'], a['session'], now() // 20) or {},
             'pass': v['pass'], 'quota': [dict(
                 r, old=quota.old(r), warn=quota.line(quota.WARN, r['minutes']),
-                full=quota.line(quota.FULL, r['minutes'])) for r in v['quota']],
+                full=quota.line(quota.FULL, r['minutes']), **{
+                    'pass': quota.passed(db, a, r)}) for r in v['quota']],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']]})
     moods = {a['id']: a['mood'] for a in agents}
@@ -342,6 +343,10 @@ def act(do, to, body):
                             raise Stop('额度还没到提醒线，或者已经真的用完：放行没有用')
                     elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
+                    elif do == 'stop' and every and body and (new := [
+                            a['name'] for a in people.team(db) if not mail.paused(db, a)
+                            and a['id'] not in json.loads(body).get(root, [])]):
+                        raise Stop('没停：刚刚来了 %s，再点一次「停下」' % '、'.join(new))
                     elif do == 'stop':
                         mail.pause(db, some)
                         if every and apart:

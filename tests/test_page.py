@@ -296,11 +296,11 @@ class Script(unittest.TestCase):
     def test_the_user_lets_them_go_on_past_the_line(self):
         self.js("""
             const w = (used, more) => ({ account: "claude", minutes: 300, used, resets: NOW + 9000, at: NOW, warn: 85, full: 95, ...more });
-            const team = (used, more) => data([proj("p", [agent(1, "a", { quota: [w(used)], ...more }), agent(2, "b", { quota: [w(used)] })]), q]);
+            const team = (used, more) => data([proj("p", [agent(1, "a", { quota: [w(used, more)] }), agent(2, "b", { quota: [w(used)] })]), q]);
             const it = () => id("accounts").querySelectorAll("button").find(b => b.textContent === "到线也继续");
             refresh(team(84)); same(!it(), true); refresh(team(99)); same(!it(), true);      // no need yet, and no use any more
             refresh(team(96)); it().click(); settle(); same(posts.map(x => [x.do, x.to]), [["pass", { project: "/p", agents: [1, 2] }]]);
-            refresh(team(96, { pass: NOW + 9300 })); it().click(); settle(); same(posts[1].to, { project: "/p", agents: [2] });
+            refresh(team(96, { pass: true })); it().click(); settle(); same(posts[1].to, { project: "/p", agents: [2] });
             open("/p", 1); same(id("pass").hidden, true); open("/p", 2); same(id("pass").hidden, false);
             click("pass"); same([posts[2].do, posts[2].to], ["pass", { project: "/p", agents: [2] }]);""")
 
@@ -353,6 +353,14 @@ class Clicks(Panel):
         self.later(1)
         x.run('usage', '5h:1:%d' % (self.t + 7200), '7d:98:%d' % (self.t + 80000))
         self.assertIn('到停下线', told(x))
+
+    def test_who_came_in_the_last_seconds_is_not_stopped_unnamed(self):
+        self.chat('claude-2').join()
+        out = self.click('stop', {'project': self.project}, json.dumps({self.project: [1]}))
+        self.assertIn('再点一次', out['bad'][0])
+        self.assertEqual([a['paused'] for a in self.project_data()['agents']], [False, False])
+        self.click('stop', {}, json.dumps({self.project: [1, 2]}))
+        self.assertEqual([a['paused'] for a in self.project_data()['agents']], [True, True])
 
     def test_a_namesake_elsewhere_is_woken_although_this_one_is_out_of_quota(self):
         x, y = self.chat('acme-1'), self.chat('acme-2')

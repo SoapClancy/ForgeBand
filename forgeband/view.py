@@ -31,7 +31,7 @@ def agent_view(db, a):
                       if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
             'reach': mail.reachable(db, a), 'waiting': a['waiting'] if people.expected(a) else None,
             'paused': mail.paused(db, a), 'held': quota.until(db, a),
-            'pass': quota.passed(db, a), 'quota': quota.known(db, a),
+            'pass': quota.going(db, a), 'quota': quota.known(db, a),
             'tight': bool(quota.advice(db, a, remind=False)),
             'stuck': bool((doing or owes) and quiet >= people.IDLE and not people.expected(a))}
 

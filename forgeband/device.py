@@ -264,8 +264,8 @@ def claim(db, agent, words, why, minutes=None, allowed=False, at=None):
                 models = [[u for u in m if u not in want] for m in models]
                 want.update((u, there[u]['name']) for u in pick(models, there, pairs, set(want) | {
                     t for t in uses if uses[t]['who'] == who}, free))
-            mine = {t: u['name'] for t, u in uses.items() if SIM.match(t) and u['who'] == who and (
-                u['until'] > now() or there.get(t, {}).get('on'))}
+            mine = {t: u['name'] for t, u in uses.items() if SIM.match(t) and u['who'] == who
+                    and stand(u, running, dark) != 'free'}      # nobody else could have it yet
             if len(set(mine).union(filter(SIM.match, want))) > max(SIMS, len(mine)):
                 raise Stop('一个 AI 最多同时占 %d 台模拟器，手机、手表、iPad 加起来算。你占着：%s。先放掉'
                            '不用的：band device release "名字"' % (SIMS, '、'.join(
