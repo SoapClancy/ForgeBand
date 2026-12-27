@@ -38,25 +38,39 @@ def names(roots):
     return out
 
 
-def mood(db, v, still):
-    """One word for the colour, a few for the person: what is this chat doing right now?"""
+def mood(v):
+    """One word for the mark, a few for the user. Where nobody can tell, it says so."""
     if v['paused']:
-        since = max(float(p) for p in (v['agent']['paused'], base.get(db, 'paused')) if p)
-        # told so and quiet ever since, or nothing was going on anyway
-        told = v['agent']['seen'] > since and now() - still < v['agent']['seen'] + 120
-        quiet = still >= (people.IDLE if v['doing'] or v['owes'] else 120) and not v['waiting']
-        return ('off', '已停下') if told or quiet else ('wait', '还没停，要等它做完这一步')
+        return {True: ('busy', '还没停，要等它做完这一步'), False: ('off', '已停下')}.get(
+            v['busy'], ('lost', '不确定停没停'))
     if v['held']:
         return 'wait', '额度用完，预计 %s 回来' % base.clock(v['held'])
     if v['waiting']:
         return 'wait', '在等：' + view.short(v['waiting'], 40)
-    if v['stuck']:
-        return 'bad', '手上有事，%s没动' % ago(still)
-    if still < (people.IDLE if v['doing'] or v['owes'] else 120):
+    if v['busy']:
         return 'busy', '在干活'
-    if v['doing']:
-        return 'wait', '手上有事，还没接着做'
-    return ('idle', '空闲，叫得醒') if v['reach'] else ('off', '空闲，收不到信')
+    if v['busy'] is None:
+        return 'bad' if v['stuck'] else 'lost', '说不准，%s没动静' % ago(now() - v['since'])
+    if v['doing'] or v['owes']:
+        return 'bad' if v['stuck'] else 'off', '停着，手上有事没做完'
+    return 'idle', '空闲，' + ('没在收信' if not v['reach'] else '叫得醒' if v['proven'] else '还没试过叫醒')
+
+
+@functools.lru_cache(maxsize=300)
+def landed(root, version, slot):
+    """Is it in the main branch, here or as last fetched? Looked up once per slot of a minute."""
+    refs = ['refs/%s/%s' % (a, b) for b in ('main', 'master') for a in ('heads', 'remotes/origin')]
+    ask = ['for-each-ref', '--format=%(refname)'] + refs
+    with contextlib.suppress(Stop):
+        bad, inside = work.git(root, *ask, '--contains', version)
+        name = (inside or work.git(root, *ask)[1]).split('\n')[0].split('/')[-1]
+        return '这个版本%s %s' % ('已进' if inside else '还没进', name) if name and not bad else ''
+
+
+def merged(db, root, i):
+    c = one(db, "SELECT version FROM candidates JOIN tasks t ON t.id = task WHERE task = ? AND"
+                " t.state = 'closed' AND version IS NOT NULL ORDER BY candidates.id DESC", i)
+    return c and landed(root, c[0], now() // 60) or ''
 
 
 STEPS = """
@@ -102,16 +116,16 @@ def snapshot(db, root):
     agents = []
     for v in team:
         a, still = v['agent'], now() - people.moved(v['agent'])
-        colour, words = mood(db, v, still)
+        colour, words = mood(v)
         agents.append({
             'id': a['id'], 'name': a['name'], 'provider': a['provider'], 'roles': v['roles'],
             'mood': colour, 'words': words, 'quiet': round(still), 'paused': bool(v['paused']),
-            'reach': v['reach'], 'proven': bool(a['wake_ok']), 'unread': v['unread'],
+            'reach': v['reach'], 'proven': v['proven'], 'unread': v['unread'],
             'woken': a['wake_count'], 'account': quota.account(a), 'joined': a['joined'],
             'said': one(db, 'SELECT coalesce(max(id), 0) FROM messages WHERE %s' % ANSWER,
                         a['id'])[0],
             'about': a['session'] and about(a['adapter'], a['session'], now() // 20) or {},
-            'quota': [dict(r) for r in v['quota']],
+            'quota': [dict(r, old=quota.old(r)) for r in v['quota']],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']]})
     disputes = [{'title': i['title'], 'says': [
@@ -126,7 +140,8 @@ def snapshot(db, root):
             'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
             'tasks': [job(db, t) for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
-                {k: s[k] for k in ('at', 'who', 'id', 'title', 'what')} for s in steps(
+                dict({k: s[k] for k in ('at', 'who', 'id', 'title', 'what')},
+                     main=merged(db, root, s['id'])) for s in steps(
                     db, 'GROUP BY id HAVING at = max(at) ORDER BY at DESC LIMIT 4')]}
 
 
@@ -156,7 +171,8 @@ def look(root, agent=None, task=None):
             steps(db, 'WHERE id = ?', task)
         return dict(job(db, t), body=t['body'], risk=work.label(work.RISK, t['risk']),
                     near=[dict(job(db, p), whole=p['id'] == t['parent']) for p in parts],
-                    story=sorted(story, key=lambda s: s['at']), issues=[
+                    story=sorted(story, key=lambda s: s['at']), main=merged(db, root, t['id']),
+                    issues=[
                         {'title': i['title'], 'body': i['body'], 'who': people.name_of(
                             db, i['raiser']), 'kind': work.label(work.KIND, i['kind']),
                          'state': {'open': '', 'fixed': '说是修好了', 'closed': '解决了'}[i['state']]}
@@ -167,7 +183,7 @@ def look(root, agent=None, task=None):
 def fate(db, a, state):
     """How far a letter of the user got with one agent."""
     wait = quota.until(db, a)
-    return {'read': '看到了', 'handled': '做完了', 'dropped': '不用了'}.get(
+    return {'read': '看到了', 'handled': '它说办完了', 'dropped': '不用了'}.get(
         state, '等额度，预计 %s' % base.clock(wait) if wait else '它停着，继续以后才看' if mail.paused(
             db, a) else '还没看') + (
             '，但它走了' if a['left_at'] and state not in ('handled', 'dropped') else '')
