@@ -79,6 +79,35 @@ class OwnFixes(Case):
         self.end(two)
         self.assertEqual(self.states(i), ['fixed'])
 
+        self.b.run('task', 'claim', one)
+        v = self.commit('甲')
+        self.b.run('deliver', one, '--commit', v, '--note', '好了')
+        self.chat('acme-3').join('--role', '审查').run('review', one, '--commit', v, '--ok')
+        self.assertEqual(self.states(i), ['fixed'])
+        self.b.run('task', 'close', one, '好了')      # whoever ends the last of them
+        self.assertEqual(self.states(i), ['closed'])
+
+    def test_only_an_approval_of_the_last_version_counts(self):
+        for risk, end in (('一般', 'closed'), ('低', 'fixed')):
+            self.a.run('task', 'add', '画图', '--risk', risk)
+            t = self.one('SELECT max(id) FROM tasks')[0]
+            self.a.run('task', 'claim', t)
+            mine = self.note(self.a, '待办', '擦窗')
+            self.a.run('item', 'fixed', mine, '修了')
+            v = self.commit('一%d' % t)
+            self.a.run('deliver', t, '--commit', v, '--to', self.b.name, '--note', '好了')
+            self.b.run('review', t, '--commit', v, '--change', '--issue', '一般：线是歪的')
+            its = self.one('SELECT max(id) FROM items')[0]
+            self.a.run('inbox')
+            self.a.run('item', 'fixed', its, '改了')
+            self.b.run('item', 'close', its, '直了')
+            if risk == '一般':      # the first one was never approved, and need not be
+                v = self.commit('二%d' % t)
+                self.a.run('deliver', t, '--commit', v, '--note', '改了')
+                self.b.run('review', t, '--commit', v, '--ok')
+            self.a.run('task', 'close', t, '好了')
+            self.assertEqual(self.states(mine), [end])
+
     def test_with_nothing_in_hand_it_waits(self):
         i = self.note(self.a, '问题', '一般：灯不亮')
         self.a.run('item', 'fixed', i, '修了')
@@ -106,6 +135,16 @@ class OwnFixes(Case):
         self.a.run('item', 'fixed', i, '我自己修了')
         self.end(t)
         self.assertEqual(self.states(i), ['fixed'])
+
+    def test_who_takes_over_goes_on_with_it(self):
+        t = self.begin('甲')
+        i = self.note(self.a, '待办', '擦窗')
+        self.a.run('item', 'fixed', i, '修了')
+        self.later(60)
+        self.a.run('leave', '到这里')
+        old, self.a = self.a, self.chat('acme-3')
+        self.a.run('join', '--role', '开发', '--takeover', old.name)
+        self.assertIn('跟着关了：#%d' % i, self.end(t))
 
     def test_who_takes_over_does_not_confirm_for_the_reviewer(self):
         t = self.begin('甲')
