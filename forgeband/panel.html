@@ -151,10 +151,11 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .step .faint { flex: none; color: var(--faint); font-size: 13px; }
 .more > summary { color: var(--soft); font-size: 14px; }
 .more > summary:hover { color: var(--ink); }
-.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 32px; padding: 14px 0 0; font-size: 14px; }
+/* side by side however many: below a long one nobody would find it */
+.lists { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 20px 24px; padding: 14px 0 0; font-size: 14px; }
 .lists li { padding: 5px 0 5px 16px; overflow-wrap: anywhere; position: relative; }
 .lists li::before { content: "•"; position: absolute; left: 2px; color: var(--faint); }
-.lists li .small { display: block; }
+.lists li .small { display: block; } .lists .short { -webkit-line-clamp: 3; }
 .short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* the board: how many are for and against it, what it says, who signed */
 .remark { display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto; gap: 0 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 10px 8px; border: 0; border-radius: 10px; white-space: normal; text-align: left; }
@@ -163,7 +164,6 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .remark .votes { color: var(--soft); font-size: 13px; line-height: 23px; }
 .remark .tag { margin: 0; }
 /* the simulators: all together, then each */
-.project > .lists { padding: 0; }
 .sim { display: grid; grid-template-columns: 13px minmax(0, 1fr) 4em 5.5em 14px; gap: 0 12px; align-items: start; margin: 0 -8px; padding: 9px 8px; border-radius: 10px; }
 summary.sim:hover { background: var(--hover); }
 .sim > .mark { grid-area: 1 / 1; margin-top: 5px; }
@@ -279,6 +279,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   td:nth-child(5) { grid-column: 2; grid-row: 2; font-size: 14px; }
   .map { display: block; }
   .job { flex-wrap: wrap; margin-top: 8px; }
+  .lists { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); } .lists > .first { order: -1; }
   .job > .small { display: none; }
   .sim { grid-template-columns: 13px minmax(0, 1fr) auto 14px; }
   .sim .cpu { grid-area: 1 / 3; } .sim .bytes { grid-area: 2 / 3; } .sim > .title-of { grid-row: 1 / 4; } .sim.chevron::after { grid-area: 1 / 4; }
@@ -668,16 +669,16 @@ function step(p, e, now) {
   return button([mark(SIGNS[e.sign] || "note"), h("span", "what", e.what), h("span", "cut title-of", e.title), h("span", "faint small who", face(e.who), [e.who, e.main].filter(Boolean).join(T("，"))), h("span", "faint chevron", ago(now - e.at) + " ")],
     () => show({ project: p.path, task: e.id }), "step");
 }
-const list = (title, rows) => h("section", "", h("h3", "", title), h("ul", "", rows.map(r => {
+const list = (title, rows, place) => h("section", place || "", h("h3", "", title), h("ul", "", rows.map(r => {
   const [text, ...more] = [r].flat(), e = h("div", "short", text);
   e.title = text;
   return h("li", "", e, more);
 })));
 function kept(p, now) {
   const lists = Object.entries(p.kept).filter(([, titles]) => titles.length);
-  if (p.disputes.length) lists.push([T("有分歧"), p.disputes.map(d => [d.title, d.says.map(s => h("span", "small", T`${s.who}：${s.body}`))])]);
-  if (p.sent.length) lists.push([T("你最近发的"), p.sent.map(m => [m.body, h("span", "small", [ago(now - m.at), m.to.map(t => t.name + " " + t.state).join(T("、"))].join(T("，")))])]);
-  return lists.length ? fold("kept" + p.path, "more", h("summary", "chevron", T`记着的：${lists.map(([k, r]) => k + " " + r.length).join(T("，"))} `), h("div", "lists", lists.map(([k, r]) => list(k, k === "Done" && r.length > 9 ? [...r.slice(0, 8), T`更早的还有 ${r.length - 8} 条`] : r))), false) : null;
+  if (p.disputes.length) lists.push([T("有分歧"), p.disputes.map(d => [d.title, d.says.map(s => h("span", "small", T`${s.who}：${s.body}`))]), "first"]);
+  if (p.sent.length) lists.push([T("你最近发的"), p.sent.map(m => [m.body, h("span", "small", [ago(now - m.at), m.to.map(t => t.name + " " + t.state).join(T("、"))].join(T("，")))]), "first"]);
+  return lists.length ? fold("kept" + p.path, "more", h("summary", "chevron", T`记着的：${lists.map(([k, r]) => k + " " + r.length).join(T("，"))} `), h("div", "lists", lists.map(([k, r, place]) => list(k, k === "Done" && r.length > 9 ? [...r.slice(0, 8), T`更早的还有 ${r.length - 8} 条`] : r, place))), false) : null;
 }
 const MOODS = { bad: T("有事没做完"), busy: T("在干活"), lost: T("说不准"), wait: T("在等"), idle: T("空闲"), off: T("停着") };
 function project(p, now) {

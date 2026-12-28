@@ -495,7 +495,10 @@ class Script(unittest.TestCase):
             same(lists[2].slice(-2), ["完7", "更早的还有 4 条"]);
             same(box.parent.kids[0].textContent, "记着的：Requirements 1，TODO 12，Done 12 ");
             refresh(data([p({ kept: { Requirements: [], TODO: ["待"], Done: [] } })]));      // no empty column
-            same(document.querySelectorAll(".lists")[0].kids.length, 1);""")
+            same(document.querySelectorAll(".lists")[0].kids.length, 1);
+            // on a phone they stand in one column, and what is short and new stands first
+            refresh(data([p({ kept: { Requirements: ["用蓝色"], TODO: [], Done: [] }, disputes: [{ title: "谁对", says: [] }], sent: [{ at: NOW - 60, body: "快一点", to: [] }] })]));
+            same(document.querySelectorAll(".lists")[0].kids.map(x => [x.kids[0].textContent, x.className]), [["Requirements", ""], ["有分歧", "first"], ["你最近发的", "first"]]);""")
 
     def test_an_answer_shows_on_the_tab(self):
         self.js("""
