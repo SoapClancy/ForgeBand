@@ -5,12 +5,12 @@ import contextlib
 import fcntl
 import functools
 import html
+import http.client
 import http.server
 import json
 import os
 import re
 import secrets
-import signal
 import sqlite3
 import subprocess
 import sys
@@ -777,12 +777,14 @@ def say(text):
 
 
 def running(lock):
-    """[address, copy of the tool, process] of the one that runs. None: `lock` is taken now."""
+    """[address, copy of the tool, KEY] of the one that runs. None: `lock` is taken now, and what
+    a dead one had left in it is gone."""
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         lock.seek(0)
         return (lock.read() + '\n\n').split('\n')[:3]
+    lock.truncate(0)
 
 
 def start():
@@ -794,12 +796,15 @@ def start():
     while time.monotonic() < end:
         with open(os.path.join(base.local(), 'panel.lock'), 'a+') as lock:
             there = running(lock)
-        url, code, pid = there or ('', '', '')
-        if url and (code == base.CODE or not pid):      # before there was a third line, it stays
+        url, code, key = there or ('', '', '')
+        if url and (code == base.CODE or not key):      # before there was a third line, it stays
             return say(url + _notice.last())
         if url:
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(int(pid), signal.SIGTERM)
+            with contextlib.suppress(OSError, http.client.HTTPException), contextlib.closing(
+                    http.client.HTTPConnection(urllib.parse.urlsplit(url).netloc.replace(
+                        *NAMES[:2]), timeout=5)) as c:      # its number may be another's by now
+                c.request('POST', '/do', '{"do": "quit"}', {'X-Band': key})
+                c.getresponse()
         elif not there and (not child or child.poll() is not None):
             if not left:
                 break
@@ -830,8 +835,7 @@ def serve():
         server = Server(('127.0.0.1', 0), Page)
     server.daemon_threads = True
     url, old = ('http://%s:%d/' % (h, server.server_port) for h in NAMES[:2])
-    lock.truncate(0)
-    lock.write('%s\n%s\n%d' % (url, base.CODE, os.getpid()))
+    lock.write('%s\n%s\n%s' % (url, base.CODE, KEY))
     lock.flush()
     say(tr('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。') % (url, old))
     for each in (carry, count, ask_prices, functools.partial(warn, url)):

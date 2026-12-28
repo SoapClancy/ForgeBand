@@ -4,6 +4,7 @@ import os
 import plistlib
 import re
 import signal
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -25,6 +26,12 @@ class Alone(test_panel.Panel):
         with open(os.path.join(self.local, 'panel.lock'), encoding='utf-8') as f:
             return f.read().split('\n')
 
+    def who(self):
+        """Which process has the port that the lock names."""
+        port = re.search(r':(\d+)/', self.said()[0]).group(1)
+        return int(subprocess.run(['/usr/sbin/lsof', '-t', '-sTCP:LISTEN', '-iTCP:' + port],
+                                  stdout=subprocess.PIPE).stdout)
+
     def gone(self, pid):
         try:
             os.kill(pid, 0)
@@ -33,9 +40,9 @@ class Alone(test_panel.Panel):
 
     def end(self):
         try:
-            pid = int(self.said()[2])
+            pid = self.who()
             os.kill(pid, signal.SIGKILL)
-        except (OSError, IndexError):
+        except (OSError, AttributeError, ValueError):      # none was started, or it is closed
             return
         until(lambda: self.gone(pid))
 
@@ -45,41 +52,40 @@ class Alone(test_panel.Panel):
         self.assertRegex(out, r'^http://forgeband\.localhost:\d+/[^\n]*\n$')
         self.port = int(re.search(r':(\d+)/', out).group(1))
         self.assertEqual(self.ask('/')[0], 200)
-        return out.strip(), int(self.said()[2])
+        return out.strip(), self.who()
 
     def test_one_that_runs_stays(self):
         first = self.start()
         self.assertEqual(self.start(), first)
         self.assertIn(first[0], self.a.run('panel'))      # the usual way sees it as well
 
+    def other(self, *key):
+        """As if the one that runs were of another copy of the tool."""
+        url = self.said()[0]
+        with open(os.path.join(self.local, 'panel.lock'), 'w', encoding='utf-8') as f:
+            f.write('\n'.join([url, '/older/copy', *key]))
+
     def test_one_of_another_copy_makes_way(self):
         _, old = self.start()
-        with open(os.path.join(self.local, 'panel.lock'), 'r+', encoding='utf-8') as f:
-            url = f.readline()
-            f.seek(0)
-            f.truncate()
-            f.write('%s/older/copy\n%d' % (url, old))
+        self.other(self.said()[2])
         _, new = self.start()
         self.assertNotEqual(new, old)
         self.assertTrue(self.gone(old))
 
     def test_one_that_does_not_say_which_it_is_stays(self):
         """From before this was there: it cannot be told to go."""
-        self.open()
-        with open(os.path.join(self.local, 'panel.lock'), 'r+', encoding='utf-8') as f:
-            url = f.readline()
-            pid = int(f.read().split('\n')[1])
-            f.seek(0)
-            f.truncate()
-            f.write(url + '/older/copy')
-        self.assertEqual(self.a.run('panel', '--start'), url)
-        self.assertFalse(self.gone(pid))
+        first = self.start()
+        self.other()
+        self.assertEqual(self.start(), first)
 
     def test_what_a_dead_one_left_behind_is_no_address(self):
         self.folder('local')
         with open(os.path.join(self.local, 'panel.lock'), 'w', encoding='utf-8') as f:
-            f.write('http://forgeband.localhost:1/\n%s\n%d' % (REPO, os.getpid()))
-        self.assertNotIn(':1/', self.start()[0])      # and this process here is still alive
+            f.write('http://forgeband.localhost:1/\n%s\nx' % REPO)
+        with open(os.path.join(self.local, 'panel.lock'), 'a+', encoding='utf-8') as lock:
+            self.assertIsNone(panel.running(lock))
+            self.assertEqual(self.said(), [''])      # at once, not only when the new one is ready
+        self.assertNotIn(':1/', self.start()[0])
 
     def test_a_click_on_a_notification_leads_to_its_project_once(self):
         url, _ = self.start()
