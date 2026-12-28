@@ -219,12 +219,13 @@ def look(root, agent=None, task=None):
 
 
 def unseen():
-    """SQL: a letter `m` the user wrote to one agent only, and that one has not read it. What the
-    tool tells for the user was decided, and what went to several is not taken back from one."""
-    return """m.kind = 'user' AND l.state IN ('stored', 'notified') AND NOT %s AND (SELECT count(*)
-        FROM letters WHERE message = m.id AND state != 'dropped') = 1""" % base.begins(
-            '你申请用「%s」，用户说%s', '留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才看得到：'
-            'band board answer %d "…"，做完、换上了再加 --done')
+    """SQL: a letter `m` the user wrote to one agent only, and nobody has read it, nor whoever it
+    replaced. What the tool tells for the user was decided, and what went to several is not taken
+    back from one."""
+    return """m.kind = 'user' AND l.state IN ('stored', 'notified') AND l.read IS NULL AND (SELECT
+        count(*) FROM letters WHERE message = m.id AND state != 'dropped') = 1 AND NOT """ + (
+            base.begins('你申请用「%s」，用户说%s', '留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才'
+                        '看得到：band board answer %d "…"，做完、换上了再加 --done'))
 
 
 # how far a letter got; one that was taken back has a time, one that a successor took over has none
@@ -575,7 +576,7 @@ class Page(http.server.BaseHTTPRequestHandler):
             if not body and (ask['do'] == 'send' or ask['do'] == 'name' and 'agents' in to):
                 return self.reply(400, {'error': tr('还没写内容')})
             done, bad = act(ask['do'], to, body)
-        except (ValueError, LookupError, TypeError, AttributeError) as e:
+        except (ValueError, LookupError, TypeError, AttributeError, OverflowError) as e:
             return self.reply(400, {'error': tr('看不懂这个请求：%s') % e})
         except (Stop, sqlite3.Error, OSError) as e:      # of the board; projects say it themselves
             return self.reply(200, {'error': tr('没记下来：%s') % e})

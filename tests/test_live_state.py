@@ -271,7 +271,7 @@ class Race(Live):
                 p = fork.Process(target=side, args=(who,), daemon=True)
                 p.start()
                 self.addCleanup(p.join, 5)
-            got = dict(says.get(timeout=60) for _ in range(2))
+            got = dict(says.get(timeout=180) for _ in range(2))      # only against hanging
         self.assertEqual(got['x'], got['a'])
         self.assertEqual(len(got['x']), both)
         self.assertEqual(len(set(got['x'])), 2, '两种先后都要碰到，不然什么也没证明')

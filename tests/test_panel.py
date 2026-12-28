@@ -393,7 +393,7 @@ class Naming(Panel):
         self.assertIn('撤不了', back(last(), 1)['bad'][0])
         self.assertIn('都停一下', self.a.run('inbox'))
         for bad in ({'letter': 1}, {'agents': [1]}, {'agents': [1, 2], 'letter': 1},
-                    {'agents': [1], 'letter': '1'}):
+                    {'agents': [1], 'letter': '1'}, {'agents': [1], 'letter': 2 ** 70}):
             self.assertIn('看不懂', self.do('unsend', project=self.project, **bad)['error'])
 
     def test_what_was_taken_back_stays_so_for_a_successor(self):
@@ -411,6 +411,18 @@ class Naming(Panel):
         self.assertEqual(self.do('unsend', project=self.project, agents=[3], letter=first + 1)['bad'], [])
         self.assertNotIn('第', self.one("SELECT group_concat(body) FROM mailbox WHERE fresh AND kind = "
                                        "'user'")[0] or '')
+
+    def test_what_the_one_before_it_read_is_not_taken_back(self):
+        """It may be half done, and only the letter tells the successor to go on with it."""
+        self.do('send', '换掉旧图', project=self.project, agents=[1])
+        n = self.one('SELECT max(id) FROM messages')[0]
+        self.a.run('inbox')
+        self.a.run('leave', '做到一半')
+        c = self.chat('acme-3')
+        c.run('join', '--takeover', self.a.name)
+        self.assertEqual([m['unseen'] for m in self.look(agent=3)['talk']], [False])
+        self.assertIn('撤不了', self.do('unsend', project=self.project, agents=[3], letter=n)['bad'][0])
+        self.assertIn('换掉旧图', c.run('inbox'))
 
     def test_the_tool_wants_no_answer(self):
         self.a.run('task', 'add', '画图')
