@@ -10,7 +10,7 @@ import unittest
 import urllib.parse
 from unittest import mock
 
-from util import REPO, Case, until
+from util import REPO, START, Case, until
 
 
 class Panel(Case):
@@ -98,6 +98,7 @@ class Looking(Panel):
                             ('路线图', '明年搬家'), ('待办', '旧写法')):
             self.a.run('item', 'add', kind, title, *['--user'] * (kind == '决定'))
         self.a.run('item', 'close', '2', '装好了')
+        self.at(START + 9)
         self.a.run('item', 'close', '1', '修好了')
         self.a.run('item', 'replace', '6', '新写法')
         self.a.run('item', 'add', '待办', '擦窗')
