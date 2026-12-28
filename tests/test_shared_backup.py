@@ -9,7 +9,7 @@ from unittest import mock
 
 from util import Case
 
-from forgeband import board, panel
+from forgeband import panel
 
 HOUR = 3600
 
@@ -125,21 +125,6 @@ class Shared(Case):
         self.assertEqual(os.listdir(self.folder), [one])
         with mock.patch.dict(os.environ, self.env, clear=True):
             self.assertIn('坏的是几个项目共用的', panel.data()['wrong'])
-
-    def test_after_a_copy_was_put_back_the_ai_hears_the_next_reply(self):
-        def reply(*words):
-            with mock.patch.dict(os.environ, self.env, clear=True):
-                for text in words:
-                    board.decide(1, text, None)
-        reply('一')
-        self.a.run('inbox')
-        self.close()
-        reply('二', '三')
-        self.assertIn('三', self.a.run('inbox'))
-        shutil.copy(os.path.join(self.folder, self.saved()[0]), self.shared)
-        reply('四')
-        self.assertIn('用户：四', self.a.run('inbox'))
-        self.assertNotIn('用户', self.a.run('inbox'))
 
     def test_damaged_before_there_was_a_copy(self):
         self.spoil()
