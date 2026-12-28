@@ -485,41 +485,53 @@ class Script(unittest.TestCase):
             refresh(data([p({ needs: ["点一下 claude-a"] }), q], NOW + 3610));
             same(id("answer").textContent, "有 1 件事要你管");""")
 
-    def test_a_long_list_shows_its_newest_first(self):
+    def test_each_kind_is_sorted_and_opened_apart(self):
         self.js("""
-            const n = (word, many) => Array.from({ length: many }, (_, i) => ({ id: i + 1, title: word + i, wait: "" }));
-            const box = () => document.querySelectorAll(".lists")[0], rows = i => box().kids[i].kids[1].kids.map(li => li.textContent), below = i => box().kids[i].kids.slice(2);
-            refresh(data([p({ kept: { Requirements: n("用", 1), TODO: n("待", 40), Done: n("完", 10) } })]));
-            same(box().kids.map(x => x.kids[0].textContent), ["Requirements", "TODO", "Done"]);
-            same([0, 1, 2].map(i => rows(i).length), [1, 8, 10]);      // two more are no reason for a button
-            same(box().parent.kids[0].textContent, "记着的：Requirements 1，TODO 40，Done 10 ");      // all of them
-            same(below(1).map(b => b.textContent), ["显示更多，还有 32 条"]); below(1)[0].click();
-            same([rows(1).length, rows(1)[0], below(1).map(b => b.textContent)], [28, "待0", ["显示更多，还有 12 条", "收起"]]);
-            below(1)[0].click(); same([rows(1).length, below(1).map(b => b.textContent)], [40, ["收起"]]);
-            box().scrollLeft = 90; refresh(); same([rows(1).length, box().scrollLeft], [40, 90]);      // it stays as it was put
-            below(1)[0].click(); same([rows(1).length, rows(2).length], [8, 10]);
-            refresh(data([p({ kept: { Requirements: [], TODO: n("待", 1), Done: [] } })]));      // no empty column
-            same(box().kids.length, 1);""")
+            const n = (word, many, more) => Array.from({ length: many }, (_, i) => ({ id: i + 1, title: word + i, wait: "", kind: "待办", at: NOW - i, took: null, ...more && more(i) }));
+            const parts = () => document.querySelectorAll(".kept"), titles = i => parts()[i].querySelectorAll(".short").map(x => x.textContent), head = i => parts()[i].querySelector(".head");
+            const menu = i => head(i).querySelector("select"), flip = i => head(i).querySelector("button"), more = i => parts()[i].kids[2];
+            const took = i => ({ took: { time: 60 * i, written: 0, cost: [5, 900, 0.004, 72][i], least: false, back: [0, 0, 3, 1][i], part: false } });
+            const kept = { TODO: n("待", 70), Done: n("完", 4, took), Requirements: n("用", 1) };
+            refresh(data([p({ kept })]));
+            same(parts().map((x, i) => [x.querySelector("h3").textContent, head(i).kids[1].textContent, titles(i).length, !!menu(i), !!flip(i)]), [["TODO", "70", 3, true, true], ["Done", "4", 3, true, true], ["Requirements", "1", 1, false, false]]);
+            flip(0).click(); same([titles(0).length, flip(0).textContent, more(0).textContent, titles(1).length], [30, "收起", "显示更多，还有 40 条", 3]);      // only this one
+            more(0).click(); refresh(data([p({ kept })], NOW + 60)); same([titles(0).length, more(0).textContent], [60, "显示更多，还有 10 条"]);      // it stays as it was put
+            more(0).click(); same([titles(0).length, !!more(0)], [70, false]); flip(0).click(); same([titles(0).length, flip(0).textContent, !!more(0)], [3, "展开", false]);
+            const sorts = i => menu(i).kids.map(o => o.value), by = (i, how) => { menu(i).value = how; menu(i).fire("change"); return titles(i); };
+            same([sorts(0), sorts(1)], [["new", "old"], ["new", "old", "cost", "time", "written", "back"].filter(x => x !== "written")]);      // only what tells them apart
+            same(["cost", "time", "back", "old", "new"].map(how => by(1, how)), [["完1", "完3", "完0"], ["完3", "完2", "完1"], ["完2", "完3", "完0"], ["完3", "完2", "完1"], ["完0", "完1", "完2"]]);
+            by(1, "cost"); same([titles(0)[0], JSON.parse(localStorage.getItem("sorts"))], ["待0", { Done: "cost" }]); refresh(data([p({ kept })], NOW + 120)); same([menu(1).value, titles(1)[0]], ["cost", "完1"]);
+            const own = n("确", 4, i => ({ mine: i === 2 })); refresh(data([p({ kept: { 等确认: own, TODO: [] } })])); same([parts().length, sorts(0), titles(0)], [1, ["mine", "new", "old"], ["确2", "确0", "确1"]]);      // no empty part
+            refresh(data([p({ kept: { 等确认: own.map(r => ({ ...r, mine: true })) } })])); same(sorts(0), ["new", "old"]);
+            localStorage.setItem("sorts", JSON.stringify({ TODO: "back" })); refresh(data([p({ kept: { TODO: n("待", 2) } })])); same(menu(0).value, "new");      // nothing here was sent back""")
+
+    def test_nothing_moves_under_an_open_menu(self):
+        self.js("""
+            const one = t => data([p({ kept: { TODO: [{ id: 1, title: t, wait: "", kind: "待办", at: NOW }, { id: 2, title: "乙", wait: "", kind: "待办", at: NOW - 9 }] } })]), menu = () => document.querySelector(".kept").querySelector("select"), first = () => document.querySelector(".kept").querySelector(".short").textContent;
+            refresh(one("甲")); menu().fire("pointerdown"); refresh(one("丙")); same(first(), "甲");
+            menu().fire("blur"); refresh(one("丙")); same(first(), "丙");
+            menu().fire("pointerdown"); menu().value = "old"; menu().fire("change"); same(first(), "乙"); refresh(one("丁")); same(document.querySelector(".kept").textContent.includes("丁"), true);
+            menu().fire("pointerdown"); const then = Date.now; Date.now = () => then() + 21000; refresh(one("戊")); same(document.querySelector(".kept").textContent.includes("戊"), true); Date.now = then;      // it was left open""")
 
     def test_each_opens_in_full(self):
         self.js("""
-            const box = () => document.querySelectorAll(".lists")[0], row = i => box().kids[i].kids[1].kids[0].kids[0];
-            const all = { kept: { Requirements: [{ id: 4, title: "用蓝色", wait: "" }], "等确认": [{ id: 5, title: "换门", wait: "等你确认" }] }, disputes: [{ id: 6, title: "谁对", says: [{ who: "甲", body: "我" }, { who: "乙", body: "我" }] }],
+            const card = i => document.querySelectorAll(".card")[i], below = i => [...card(i).querySelectorAll(".small")].map(x => x.textContent);
+            const all = { kept: { "等确认": [{ id: 5, title: "换门", wait: "等你确认", kind: "待办", at: NOW, mine: true }], Requirements: [{ id: 4, title: "用蓝色", wait: "", kind: "决定", at: NOW }] }, disputes: [{ id: 6, title: "谁对", at: NOW, says: [{ who: "甲", body: "我" }, { who: "乙", body: "我" }] }],
               sent: [{ at: NOW - 60, body: "快一点", to: [{ id: 99, name: "走了", state: "看到了" }, { id: A.id, name: A.name, state: "看到了" }] }] };
             refresh(data([p(all)]));
-            same(box().kids.map(x => [x.kids[0].textContent, x.className]), [["Requirements", ""], ["等确认", ""], ["有分歧", "first"], ["你最近发的", "first"]]);      // on a phone those come first
-            same([1, 2].map(i => row(i).kids.map(y => [y.className, y.textContent])), [[["short", "换门"], ["small", "等你确认"]], [["short", "谁对"], ["small", "甲：我"], ["small", "乙：我"]]]);
+            same(document.querySelectorAll(".kept").map(x => x.querySelector("h3").textContent), ["有分歧", "等确认", "Requirements", "你最近发的"]);
+            same([below(0), below(1)[0], below(2)[0].startsWith("决定，"), below(3)[0].includes("走了 看到了、")], [["甲：我", "乙：我"], "等你确认", true, true]);
             globalThis.item = { title: "用蓝色", body: "和海一样", stand: "定下来的，一直有效", mood: "note", kind: "决定", who: "claude-a", user: true, at: NOW, closed: null, task: null, says: [{ who: "claude-b", at: NOW, body: "照做" }] };
-            row(0).click(); settle(); const said = id("facts").textContent;
+            card(2).click(); settle(); const said = id("facts").textContent;
             same(["和海一样", "一直有效", "claude-a，你亲口定的", "照做"].filter(x => !said.includes(x)), []);
-            same([id("whose").textContent, id("talk").hidden, id("reply").hidden, said.includes("做完"), row(0).className], ["用蓝色", true, true, false, "row chevron shown"]);
-            for (const [i, item] of [[1, "5"], [2, "6"]]) { row(i).click(); settle(); same(globalThis.asked.split("item=")[1], item); }
-            T.hide(); row(3).click(); settle(); same([id("whose").textContent.includes(A.name), id("talk").hidden], [true, false]);      // its talk has it in full
-            T.hide(); all.sent[0].to.pop(); refresh(data([p(all)])); same(row(3).className, "row");      // nobody there who has it""")
+            same([id("whose").textContent, id("talk").hidden, id("reply").hidden, said.includes("做完"), card(2).className], ["用蓝色", true, true, false, "card shown"]);
+            for (const [i, item] of [[1, "5"], [0, "6"]]) { card(i).click(); settle(); same(globalThis.asked.split("item=")[1], item); }
+            T.hide(); card(3).click(); settle(); same([id("whose").textContent.includes(A.name), id("talk").hidden], [true, false]);      // its talk has it in full
+            T.hide(); all.sent[0].to.pop(); refresh(data([p(all)])); same([card(3).className, card(3).tag], ["card", "div"]);      // nobody there who has it""")
 
     def test_the_user_says_whether_it_is_done(self):
         self.js("""
-            const all = { kept: { "等确认": [{ id: 5, title: "换门", wait: "等你确认" }, { id: 6, title: "擦窗", wait: "等 claude-a 确认" }] } };
+            const all = { kept: { "等确认": [{ id: 5, title: "换门", wait: "等你确认", at: NOW }, { id: 6, title: "擦窗", wait: "等 claude-a 确认", at: NOW }] } };
             refresh(data([p(all)]));
             const it = more => ({ title: "换门", body: "", stand: "等你确认", mood: "wait", kind: "待办", who: "claude-a", user: true, state: "fixed", at: NOW, closed: null, task: null, by: { id: 7, title: "打扫", stand: "已关闭" }, says: [], ...more });
             const see = (i, more) => { globalThis.item = it(more); T.show({ project: "/p", item: i }); settle(); return ["reply", "done", "undone", "talk"].map(x => id(x).hidden); };
@@ -544,26 +556,27 @@ class Script(unittest.TestCase):
             const took = (agent, who, own, model, effort, time, more) => ({ agent, who, provider: who.split("-")[0], own, model, effort, time, ...more });
             const see = job => { globalThis.job = job; T.show({ project: "/p", task: 1 }); settle(); const c = id("facts").querySelectorAll(".cost"); return [c.length, ...(c.length ? [c[0].kids.map(line => line.kids.map(x => x.textContent)), id("facts").textContent] : [])]; };
             same(see({ begun: null, spent: [] }), [0]);
-            const all = [took(1, A.name, true, "claude-opus-5-6", "xhigh", 1000, { new: 281000, written: 80000, again: 14269000 }),
-              took(1, A.name, true, "claude-haiku-5-5", null, 59, { new: 900, written: 20, again: 0 }), took(2, "chatgpt-b", false, null)];
+            const all = [took(1, A.name, true, "claude-opus-5-6", "xhigh", 1000, { new: 281000, written: 80000, again: 14269000, cost: 6.7, least: false }),
+              took(1, A.name, true, "claude-haiku-5-5", null, 59, { new: 900, written: 20, again: 0, cost: 0, least: true }), took(2, "chatgpt-b", false, null)];
             T.hide(); const [n, lines, said] = see({ begun: NOW - 3700, ended: NOW - 100, spent: all });
-            same(lines, [["", "时间", "写出", "新读", "重读"], [A.name + "　做的"], ["opus-5-6 · 超高", "16 分钟", "8.0 万", "28 万", "1427 万"],
-              ["haiku-5-5", "不到 1 分钟", "20", "900", "0"], ["chatgpt-b　审的"], ["没有这一段的记录，算不出"],
-              ["合计", "17 分钟", "8.0 万", "28 万", "1427 万"]]);
-            same([said.includes("前后 1 小时"), said.includes("到现在"), said.includes("后三列是 token")], [true, false, true]);
+            same(lines, [["", "时间", "写出", "新读", "重读", "价格"], [A.name + "　做的"], ["opus-5-6 · 超高", "16 分钟", "8.0 万", "28 万", "1427 万", "约 $6.7"],
+              ["haiku-5-5", "不到 1 分钟", "20", "900", "0", "—"], ["chatgpt-b　审的"], ["没有这一段的记录，算不出"],
+              ["合计", "17 分钟", "8.0 万", "28 万", "1427 万", "至少 $6.7"]]);
+            same([said.includes("前后 1 小时"), said.includes("到现在"), said.includes("中间三列是 token")], [true, false, true]);
             T.hide(); same([["busy", null], ["wait", null], ["busy", NOW]].map(([mood, ended]) => { const t = see({ mood, begun: NOW - 700, ended, spent: all })[2]; T.hide(); return t.includes("合计") && t.indexOf("正在做的这一步还没算进表里") > t.indexOf("合计"); }), [true, false, false]);
             const one = see({ begun: NOW - 700, ended: null, spent: all.slice(2) });      // nobody knows: no numbers, no total
-            same([one[1], one[2].includes("到现在 11 分钟"), one[2].includes("后三列")], [[["chatgpt-b　审的"], ["没有这一段的记录，算不出"]], true, false]);""")
+            same([one[1], one[2].includes("到现在 11 分钟"), one[2].includes("中间三列")], [[["chatgpt-b　审的"], ["没有这一段的记录，算不出"]], true, false]);""")
 
     def test_what_each_line_took(self):
         self.js("""
-            const took = more => ({ time: 5000, written: 171000, part: false, back: 0, ...more }), row = (n, more) => ({ id: n, title: "事" + n, wait: "", took: null, ...more });
-            refresh(data([p({ tasks: [{ ...task, took: took({ back: 2 }) }], kept: { 进行中: [row(1, { wait: "claude-a 在做", took: took({ part: true, items: 2 }) }), row(1, { task: true, took: took({ time: 0, written: 0, back: 1 }) })],
-              Done: [row(3, { took: took({ time: 20, written: 900, items: 1 }) }), row(4), row(5, { task: true, took: took({ time: 0, written: 0, part: true }) })] } })]));
-            const lines = i => document.querySelectorAll(".lists")[0].kids[i].kids[1].kids.map(li => li.querySelectorAll(".small").map(x => x.textContent));
-            same([lines(0), lines(1)], [[["claude-a 在做", "1 小时 23 分", "写出 17 万 token", "2 条一起做的", "没算全"], ["打回 1 次"]], [["不到 1 分钟", "写出 900 token"], [], []]]);
-            same(document.querySelectorAll(".map")[0].querySelectorAll(".text").map(x => x.querySelectorAll(".small").map(s => s.textContent)), [["1 小时 23 分 · 写出 17 万 token · 打回 2 次"]]);
-            const rows = () => document.querySelectorAll(".lists")[0].querySelectorAll("button"), see = n => { rows()[n].click(); settle(); refresh(); return rows().map(b => b.className.includes("shown")).indexOf(true); };
+            const took = more => ({ time: 5000, written: 171000, part: false, back: 0, cost: 0, ...more }), row = (n, more) => ({ id: n, title: "事" + n, wait: "", kind: "待办", at: NOW, took: null, ...more });
+            refresh(data([p({ tasks: [{ ...task, took: took({ back: 2, cost: 71.6 }) }], kept: { 进行中: [row(1, { wait: "claude-a 在做", took: took({ part: true, items: 2, cost: 0.094 }) }), row(1, { task: true, took: took({ time: 0, written: 0, back: 3 }) })],
+              Done: [row(3, { took: took({ time: 20, written: 900, items: 1 }) }), row(4, { took: took({ cost: 4.13, least: true, back: 1 }) }), row(5, { task: true, took: took({ time: 0, written: 0, part: true }) })] } })]));
+            const at = document.querySelectorAll(".kept")[1].querySelectorAll(".small")[2].textContent, lines = i => document.querySelectorAll(".kept")[i].querySelectorAll(".card").map(c => c.kids.slice(1).flatMap(x => x.kids.length > 1 ? x.kids.map(y => y.textContent) : x.textContent));
+            same([lines(0), lines(1)], [[["约 $0.09", "claude-a 在做", "1 小时 23 分，写出 17 万 token，2 条一起做的，没算全"], ["", "打回 3 次", "待办，" + at]], [[at, "不到 1 分钟，写出 900 token"], ["至少 $4.1", at, "打回 1 次", "1 小时 23 分，写出 17 万 token"], ["待办，" + at]]]);
+            same(document.querySelectorAll(".often").map(x => x.textContent), ["打回 3 次"]);      // the others are no news
+            same(document.querySelectorAll(".map")[0].querySelectorAll(".text").map(x => x.querySelectorAll(".small").map(s => s.textContent)), [["1 小时 23 分 · 写出 17 万 token · 约 $72 · 打回 2 次"]]);
+            const rows = () => document.querySelectorAll(".card"), see = n => { rows()[n].click(); settle(); refresh(); return rows().map(b => b.className.includes("shown")).indexOf(true); };
             same([see(0), see(1)], [0, 1]);      // a task and an item may have the same number
             T.hide(); same(document.activeElement === rows()[1], true);      // back on the line it was opened from
             const box = document.querySelectorAll(".job")[0]; box.click(); settle(); T.hide(); same(document.activeElement.dataset.key.startsWith("task/p"), true);

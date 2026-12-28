@@ -83,6 +83,7 @@ class Case(unittest.TestCase):
                     if not k.startswith(('CLAUDE', 'CODEX', 'ANTIGRAVITY', 'ACME', 'BAND', 'GIT_'))}
         self.env.update(HOME=self.home, BAND_LOCAL=os.path.join(self.tmp, 'local'),
                         BAND_CLOCK=self.clock, BAND_CODEX=os.path.join(self.tmp, 'no-codex'),
+                        BAND_PRICES=os.path.join(self.tmp, 'prices'),      # never the real pages
                         BAND_AGY=os.path.join(self.tmp, 'no-agy'),
                         ACME_FILES=self.files, GIT_CONFIG_GLOBAL='/dev/null',
                         GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',

@@ -9,8 +9,8 @@ Start with the one marked "start here". For Claude and ChatGPT the makers sugges
 | Lightest: errands such as summaries and sorting | Haiku 5.5 $0.1 / $0.5 > $0.5 / $2.5 | GPT-6 Luna $0.1 / $0.5 | |
 
 - The longer the bar, the faster the quota goes. 1× is the one to start with, and the others of that maker are measured against it.
-- The numbers follow the official prices, so they are rough. A higher effort thinks more and uses more, too.
+- “In” and “out” are the makers' own API prices, in dollars for a million tokens, and the numbers follow them. With a subscription you do not really pay this: use it to compare. A higher effort thinks more and uses more, too.
 - Haiku has two numbers because it costs five times as much once a chat is longer than 100,000 tokens, and coding often is. Those of ChatGPT cost more above 270,000, but all by the same share, so their numbers stay.
 - Compare within one maker only: each has a quota of its own. One row means a similar price, not the same ability.
 - Antigravity offers Claude models as well. They have a quota of their own, and you change over by hand in the chat.
-- Taken from the three makers' own pages on 2026-12-28. Models change often: if this looks old, have an AI look again.
+- While the page is up, the tool looks at the three makers' own price pages every 6 hours. What cannot be read stays as it was, and what was never read is from 2026-12-28. New models do not come in by themselves: have an AI add them.

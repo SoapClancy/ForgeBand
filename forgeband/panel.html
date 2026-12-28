@@ -150,13 +150,14 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .step .faint { flex: none; color: var(--faint); font-size: 13px; }
 .more > summary { color: var(--soft); font-size: 14px; }
 .more > summary:hover { color: var(--ink); }
-/* side by side however many: below a long one nobody would find it */
-.lists { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(112px, 1fr); overflow-x: auto; gap: 20px 24px; padding: 14px 0 0; font-size: 14px; }
-.lists li { overflow-wrap: anywhere; position: relative; }
-.lists li::before { content: "•"; position: absolute; top: 5px; left: 2px; color: var(--faint); }
-.lists .row { display: block; position: relative; width: 100%; padding: 5px 20px 5px 16px; border: 0; border-radius: 8px; white-space: normal; text-align: left; }
-.lists .row::after { position: absolute; top: 12px; right: 7px; } .lists .shown { box-shadow: inset 3px 0 var(--blue); } .lists .bare { padding-left: 16px; }
-.lists li .small { display: block; } .lists .row .small { margin-right: -17px; } .lists .short { -webkit-line-clamp: 3; }
+/* what was noted down: a part for each kind, three cards in a row, one on a phone */
+.kept { padding-top: 18px; border-top: 1px solid var(--line); }
+.kept .head { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-bottom: 10px; } .kept h3 { margin: 0; font-size: 16px; color: var(--ink); } .kept .head > span { margin-right: auto; }
+.kept select { margin-left: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: var(--ink); font: inherit; }
+.kept ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(200px, 30%), 1fr)); gap: 10px; font-size: 14px; } .kept li { display: grid; min-width: 0; }
+.card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--hover); white-space: normal; text-align: left; overflow-wrap: anywhere; } button.card:hover { background: var(--quiet); } .card.shown { border-color: var(--blue); background: var(--pick); }
+.card .short { min-height: 3em; margin-bottom: auto; line-height: 1.5; } .card .short + * { margin-top: 6px; } .card .state { display: flex; align-items: center; gap: 8px; } .card b { font-size: 16px; font-weight: 500; white-space: nowrap; }
+.card .state .small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .card .tag { margin: 0 0 0 auto; } .card .often { color: var(--warn); } .kept > .bare { margin-top: 8px; }
 .short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* the board: how many are for and against it, what it says, who signed */
 .remark { display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto; gap: 0 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 10px 8px; border: 0; border-radius: 10px; white-space: normal; text-align: left; }
@@ -220,7 +221,7 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 .models { margin: 20px 0 18px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
 .models > div { display: grid; grid-template-columns: 1.25fr repeat(3, minmax(0, 1fr)); } .models > div + div { border-top: 1px solid var(--line); }
 .models > div > div { padding: 14px 16px; } .models > div > div + div { border-left: 1px solid var(--line); } .models > :first-child { background: var(--hover); font-weight: 500; }
-.models [role="rowheader"] .small { display: block; margin-top: 2px; } .models .none { color: var(--faint); } .models .of { display: none; }
+.models .small { font-weight: 400; } .models [role="rowheader"] .small { display: block; margin-top: 2px; } .models .none { color: var(--faint); } .models .of { display: none; }
 .model + .model { margin-top: 12px; } .model b { font-weight: 500; margin-right: 8px; } .model .rate { display: flex; align-items: center; gap: 9px; margin-top: 5px; color: var(--soft); font-size: 13px; } .model .meter { flex: 0 1 96px; }
 .words pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0 0; }
 @media (max-width: 820px) {
@@ -249,9 +250,9 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 [open] > summary .peek { display: none; }
 .event summary:hover .small { color: var(--ink); }
 .event .said { color: var(--soft); padding: 4px 0 0; }
-.cost { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, auto); gap: 5px 14px; margin: 8px 0 12px; font-size: 14px; }
+.cost { display: grid; grid-template-columns: minmax(0, 1fr) repeat(5, auto); gap: 5px 14px; margin: 8px 0 12px; font-size: 14px; }
 .cost > div { display: contents; } .cost > div > :not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; align-self: end; }
-.cost .small { overflow-wrap: anywhere; } .cost .who { grid-column: 1 / 6; padding-top: 7px; } .cost .none { grid-column: 1 / 6; } .cost .all { padding-top: 7px; font-weight: 500; }
+.cost .small { overflow-wrap: anywhere; } @media (max-width: 480px) { .cost { grid-template-columns: repeat(5, auto); } .cost > div > :first-child { grid-column: 1 / -1; } .card .short { min-height: 0; } } .cost .who, .cost .none { grid-column: 1 / -1; } .cost .who { padding-top: 7px; } .cost .all { padding-top: 7px; font-weight: 500; }
 #talk { flex: 1; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-height: 120px; }
 #talk .none { margin: auto; text-align: center; max-width: 300px; }
 .said + .stamp { margin-top: 3px; font-size: 12px; color: var(--faint); }
@@ -282,7 +283,6 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   td:nth-child(5) { grid-column: 2; grid-row: 2; font-size: 14px; }
   .map { display: block; }
   .job { flex-wrap: wrap; margin-top: 8px; }
-  .lists { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); } .lists > .first { order: -1; }
   .job > .small { display: none; }
   .sim { grid-template-columns: 13px minmax(0, 1fr) auto 14px; }
   .sim .cpu { grid-area: 1 / 3; } .sim .bytes { grid-area: 2 / 3; } .sim > .title-of { grid-row: 1 / 4; } .sim.chevron::after { grid-area: 1 / 4; }
@@ -382,7 +382,8 @@ const span = s => {
 const ago = s => s < 60 ? T("刚刚") : T`${span(s)}前`;
 const ZONE = document.documentElement.dataset.zone || undefined;      // or as this computer has it
 const lasted = s => s < 60 ? T("不到 1 分钟") : span(s);
-const took = r => !r ? [] : [r.time ? lasted(r.time) : "", r.written ? T`写出 ${big(r.written)} token` : "", r.back ? T`打回 ${r.back} 次` : "", r.items > 1 ? T`${r.items} 条一起做的` : "", r.part && (r.time || r.written) ? T("没算全") : ""].filter(Boolean);
+const price = r => { const n = +r.cost.toFixed(r.cost < 1 ? 2 : r.cost < 10 ? 1 : 0); return !r.cost ? "" : r.least ? T`至少 $${n}` : T`约 $${n}`; };
+const took = r => !r ? [] : [r.time ? lasted(r.time) : "", r.written ? T`写出 ${big(r.written)} token` : "", price(r), r.back ? T`打回 ${r.back} 次` : "", r.items > 1 ? T`${r.items} 条一起做的` : "", r.part && (r.time || r.written) ? T("没算全") : ""].filter(Boolean);
 const inZone = (language, how) => { const f = z => new Intl.DateTimeFormat(language, { timeZone: z, ...how }); try { return f(ZONE); } catch { return f(); } };
 const TIME = inZone("en-GB", { hour: "2-digit", minute: "2-digit" }), DATE = inZone(LANG, { month: "short", day: "numeric" }), WEEKDAY = inZone(LANG, { weekday: "short" }), NUMBERS = inZone("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
 const daysOff = t => Math.round((Date.parse(NUMBERS.format(t * 1000)) - Date.parse(NUMBERS.format(Date.now()))) / 864e5);
@@ -680,29 +681,46 @@ const list = (title, rows) => h("section", "", h("h3", "", title), h("ul", "", r
   e.title = text;
   return h("li", "", e, more);
 })));
-function column(p, title, all, place) {      // the newest first; each opens in full
-  const key = "rows" + p.path + "/" + title, many = opened[key] || 8, few = all.length < many + 3 ? all : all.slice(0, many), more = n => () => { opened[key] = n; draw(last, true); };
-  return h("section", place || "", h("h3", "", title), h("ul", "", few.map(r => {
-    const kind = ["item", "task"].find(k => r.show && r.show[k]), text = [h("div", "short", r.title), r.more.filter(Boolean).map(x => h("span", "small", x))];
-    const key = (kind === "task" ? "rowtask" : kind || "sent") + p.path + r.id;
-    return h("li", "", r.show ? button(text, () => { show({ project: p.path, ...r.show }); if (kind === "task") line.set(shown, key); }, "row chevron" + (kind && isShown(p, kind, r.id) ? " shown" : ""), key) : h("div", "row", text));
-  })), few.length < all.length ? button(T`显示更多，还有 ${all.length - few.length} 条`, more(many + 20), "bare", key) : null, many > 8 ? button(T("收起"), more(0), "bare", key + "/less") : null);
+// ---- what was noted down: a part for each kind, sorted and opened apart from the others
+const SORTS = [["mine", T("等你的在前"), r => r.mine], ["new", T("新的在前"), r => r.at], ["old", T("旧的在前"), r => -r.at],
+  ...[["cost", T("价格高的在前")], ["time", T("时间长的在前")], ["written", T("token 多的在前")], ["back", T("打回多的在前")]].map(([k, name]) => [k, name, r => r.took && r.took[k]])];
+let choosing = 0;      // when one of the menus was opened: nothing is drawn anew under it
+function card(p, r) {
+  const t = r.took, facts = took(t && { ...t, cost: 0, back: 0 }), state = r.wait || (facts.length ? clock(r.at) : ""), kind = ["item", "task"].find(k => r.show && r.show[k]);
+  const text = [h("div", "short", r.title), t && (t.cost || t.back) || state ? h("div", "state", t && t.cost ? h("b", "", price(t)) : null, h("span", "small", state), t && t.back ? h("span", "tag" + (t.back > 2 ? " often" : ""), T`打回 ${t.back} 次`) : null) : null,
+    (r.more || [(facts.length ? facts : [r.kind, clock(r.at)]).filter(Boolean).join(T("，"))]).map(x => h("div", "small", x))];
+  const key = (kind === "task" ? "rowtask" : kind || "sent") + p.path + r.id;
+  return h("li", "", r.show ? button(text, () => { show({ project: p.path, ...r.show }); if (kind === "task") line.set(shown, key); }, "card" + (kind && isShown(p, kind, r.id) ? " shown" : ""), key) : h("div", "card", text));
+}
+function cards(p, title, all) {      // each card opens in full
+  const key = "rows" + p.path + "/" + title, many = opened[key] || 3, open = many > 3, more = n => () => { opened[key] = n; draw(last, true); };
+  const sorts = SORTS.filter(([k, , by]) => all.some(by) && !(k === "mine" && all.every(by))), put = stored("sorts", {}), pick = h("select");
+  const [on, , by] = sorts.find(([k]) => k === put[title]) || sorts[0], few = [...all].sort((a, b) => (by(b) || 0) - (by(a) || 0) || b.at - a.at).slice(0, many);
+  options(pick, sorts, on);
+  pick.dataset.key = key + "/sort";
+  pick.addEventListener("pointerdown", () => { choosing = Date.now(); });
+  pick.addEventListener("blur", () => { choosing = 0; });
+  pick.addEventListener("change", () => { choosing = 0; keep("sorts", { ...stored("sorts", {}), [title]: pick.value }); draw(last, true); });
+  const flip = button(open ? T("收起") : T("展开"), more(open ? 0 : 30), "", key);
+  flip.setAttribute("aria-expanded", open);
+  return h("section", "kept", h("div", "head", h("h3", "", title), h("span", "small", all.length), all.length > 1 ? h("label", "small", T("排序"), pick) : null, all.length > 3 ? flip : null),
+    h("ul", "", few.map(r => card(p, r))), open && few.length < all.length ? button(T`显示更多，还有 ${all.length - few.length} 条`, more(many + 30), "bare", key + "/more") : null);
 }
 function kept(p, now) {
-  const lists = Object.entries(p.kept).filter(([, all]) => all.length).map(([k, all]) => [k, all.map(r => ({ ...r, more: [r.wait, ...took(r.took)], show: { [r.task ? "task" : "item"]: r.id } }))]);
-  if (p.disputes.length) lists.push([T("有分歧"), p.disputes.map(d => ({ ...d, more: d.says.map(s => T`${s.who}：${s.body}`), show: { item: d.id } })), "first"]);
-  if (p.sent.length) lists.push([T("你最近发的"), p.sent.map(m => {
+  const lists = Object.entries(p.kept).map(([k, all]) => [k, all.map(r => ({ ...r, show: { [r.task ? "task" : "item"]: r.id } }))]);
+  lists.unshift([T("有分歧"), p.disputes.map(d => ({ ...d, more: d.says.map(s => T`${s.who}：${s.body}`), show: { item: d.id } }))]);
+  lists.push([T("你最近发的"), p.sent.map(m => {
     const to = m.to.find(t => p.agents.some(a => a.id === t.id));      // its talk shows it in full
-    return { id: m.at, title: m.body, more: [[ago(now - m.at), m.to.map(t => t.name + " " + t.state).join(T("、"))].join(T("，"))], show: to && { agent: to.id } };
-  }), "first"]);
-  return lists.length ? fold("kept" + p.path, "more", h("summary", "chevron", T`记着的：${lists.map(([k, all]) => k + " " + all.length).join(T("，"))} `), h("div", "lists", lists.map(([k, all, place]) => column(p, k, all, place))), false) : null;
+    return { id: m.at, at: m.at, title: m.body, more: [[ago(now - m.at), m.to.map(t => t.name + " " + t.state).join(T("、"))].join(T("，"))], show: to && { agent: to.id } };
+  })]);
+  return lists.filter(([, all]) => all.length).map(([k, all]) => cards(p, k, all));
 }
 const MOODS = { bad: T("有事没做完"), busy: T("在干活"), lost: T("说不准"), wait: T("在等"), idle: T("空闲"), off: T("停着") };
 function project(p, now) {
   if (p.broken) return [h("div", "said", p.broken)];
   const team = p.agents.filter(seen);
   return [p.agents.length ? people(p, team) : h("section", "none", T("没有人在")), map(p), free(p),
-    p.steps.length ? h("section", "", h("h3", "", T("最近")), p.steps.map(e => step(p, e, now))) : null, kept(p, now)].filter(Boolean);
+    p.steps.length ? h("section", "", h("h3", "", T("最近")), p.steps.map(e => step(p, e, now))) : null, ...kept(p, now)].filter(Boolean);
 }
 function filter(p) {
   const count = new Map();
@@ -864,16 +882,17 @@ function item(p, i) {
 function cost(t, who) {      // a line for each model at each strength; whose it is stands above its first
   const known = t.spent.filter(r => r.model), KEYS = ["written", "new", "again"], time = lasted, real = t.issues.filter(i => i.real), block = real.filter(i => i.block).length;
   const line = (kind, name, ...cells) => { const e = h("div", "", h("div", kind, name), cells); e.setAttribute("role", "row"); [...e.children].forEach(c => c.setAttribute("role", "cell")); return e; };
-  const numbers = (r, kind = "") => [time(r.time), ...KEYS.map(k => big(r[k]))].map(x => h("div", kind, x));
+  const numbers = (r, kind = "") => [time(r.time), ...KEYS.map(k => big(r[k])), price(r) || "—"].map(x => h("div", kind, x));
   const rows = t.spent.map((r, i) => [
     i && t.spent[i - 1].agent === r.agent ? null : line("who", [who(r.who), h("span", "small", "　" + (r.own ? T("做的") : T("审的")))]),
     r.model ? line("small", runs({ provider: r.provider, about: r }), numbers(r)) : line("small none", T("没有这一段的记录，算不出"))]);
-  const all = Object.fromEntries(["time", ...KEYS].map(k => [k, known.reduce((n, r) => n + r[k], 0)]));
-  const table = h("div", "cost", known.length ? line("", "", ...[T("时间"), T("写出"), T("新读"), T("重读")].map(x => h("div", "small", x))) : null, rows, known.length > 1 ? line("all", T("合计"), numbers(all, "all")) : null);
+  const all = Object.fromEntries(["time", "cost", ...KEYS].map(k => [k, known.reduce((n, r) => n + (r[k] || 0), 0)]));
+  all.least = known.some(r => r.least);
+  const table = h("div", "cost", known.length ? line("", "", ...[T("时间"), T("写出"), T("新读"), T("重读"), T("价格")].map(x => h("div", "small", x))) : null, rows, known.length > 1 ? line("all", T("合计"), numbers(all, "all")) : null);
   table.setAttribute("role", "table"); table.setAttribute("aria-label", T("花了多少"));
   return h("section", "", h("h3", "", T("花了多少")), h("div", "small", t.ended ? T`${clock(t.begun)} 开工，${clock(t.ended)} 关掉，前后 ${time(t.ended - t.begun)}` : T`${clock(t.begun)} 开工，到现在 ${time(last.now - t.begun)}`),
     h("div", "small", [t.versions ? T`交付 ${t.versions} 次` : t.ended ? "" : T("还没交付过"), t.back ? T`打回 ${t.back} 次` : t.versions ? T("没被打回过") : "", real.length ? T`记过 ${real.length} 个问题` : "", block ? T`其中 ${block} 个挡住` : ""].filter(Boolean).join(T("，"))), table,
-    known.length ? h("div", "small", t.mood === "busy" && !t.ended ? T("正在做的这一步还没算进表里。") : "", T("后三列是 token。重读：每一步都要把前面的内容再读一遍，所以数字大。时间只算它在干活的时候，停下来等的不算。手上同时有几件，就算在最后开始的那件里；中途和你说话也算。")) : null);
+    known.length ? h("div", "small", t.mood === "busy" && !t.ended ? T("正在做的这一步还没算进表里。") : "", T("中间三列是 token。重读：每一步都要把前面的内容再读一遍，所以数字大。价格按官网的 API 价估，只是个大概，不是你会员真付的钱。时间只算它在干活的时候，停下来等的不算。手上同时有几件，就算在最后开始的那件里；中途和你说话也算。")) : null);
 }
 function task(p, t) {
   $("whose").textContent = t.title;
@@ -910,7 +929,7 @@ function draw(d, now) {
   const needs = [d.wrong, ...p ? p.needs : away && sims ? sims.needs : []].filter(Boolean);
   const many = d.projects.reduce((n, p) => n + p.needs.length, 0) + (d.wrong ? 1 : 0) + (sims ? sims.needs.length : 0) + asks(d).length;
   document.title = (many ? `(${many}) ` : "") + "ForgeBand";      // wherever it is
-  if (!now && !getSelection().isCollapsed) return;      // somebody may be copying a line
+  if (!now && (!getSelection().isCollapsed || Date.now() - choosing < 20000)) return;      // somebody may be copying a line
   $("when").textContent = T`${clock(away && sims ? sims.at : d.now)} 的情况` + (ZONE ? " · " + ZONE : "");
   const text = JSON.stringify([d, here, sims && [sims.needs, sims.ok, sims.devices.map(s => s.on)]], steady);
   if (!now && text === before) return;
@@ -929,9 +948,7 @@ function draw(d, now) {
   side();
   filter(p);
   wires.disconnect();
-  const lists = () => document.querySelector(".lists") || {}, aside = lists().scrollLeft;
   $("project").replaceChildren(...p ? project(p, d.now) : []);
-  if (aside) lists().scrollLeft = aside;
   choices(d, p);
   if (at) refocus(at);
 }
@@ -1082,10 +1099,10 @@ function options(box, all, on) {
   box.value = all.some(([v]) => v === on) ? on : all.length ? all[0][0] : "";
 }
 async function prompts(d) {
-  if (!words) try { words = await (await get("/prompts", 20000)).json(); } catch (e) { return; }
+  if (!words || words.models.priced !== (d.priced || 0)) try { words = await (await get("/prompts", 20000)).json(); } catch (e) { if (!words) return; }
   if (!TEXTS.includes(here)) return;
   $("fill").hidden = here === "#models";
-  if (here === "#models") return $("texts").querySelector(".models") || $("texts").replaceChildren(models(words.models));
+  if (here === "#models") return $("texts").priced === words.models.priced && $("texts").querySelector(".models") || ($("texts").priced = words.models.priced, $("texts").replaceChildren(models(words.models)));
   const verbs = here === "#commands";
   options($("where"), [...d.projects.map(p => [p.path, p.name]), ["", T("还没用过的项目…")]], wanted === null ? stored("tab", "") : wanted);
   const p = d.projects.find(p => p.path === $("where").value), folder = p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1");
@@ -1106,11 +1123,10 @@ function models(m) {      // one row for each price, one column for each maker
   const one = x => {
     const bar = h("i"), said = x.times.map(t => t >= 1 ? +t.toFixed(1) : "1/" + Math.round(1 / t));
     bar.style.width = Math.max(x.times[1] / 4 * 100, 3) + "%";
-    const e = h("div", "model", h("div", "", h("b", "", x.name), x.first ? h("span", "tag news", T("先用它")) : null), h("div", "rate", h("span", "meter", bar), h("span", "", [...new Set(said)].join(" – ") + "×")));
-    e.title = T`每百万 token：读入 $${x.price[0]}，写出 $${x.price[1]}`;
+    const e = h("div", "model", h("div", "", h("b", "", x.name), x.first ? h("span", "tag news", T("先用它")) : null), h("div", "rate", h("span", "meter", bar), h("span", "", [...new Set(said)].join(" – ") + "×")), h("div", "small", T`读 $${x.price[0]}　写 $${x.price[1]}`));
     return e;
   };
-  const table = at("table", "models", at("row", "", at("columnheader", ""), ...m.makers.map(n => at("columnheader", "", face(n), NAMES[n]))),
+  const table = at("table", "models", at("row", "", at("columnheader", ""), ...m.makers.map(n => at("columnheader", "", face(n), NAMES[n], m.at[n] ? h("div", "small", T`${clock(m.at[n])} 查的`) : null))),
     ...m.rows.map(([name, use, cells]) => at("row", "", at("rowheader", "", h("b", "", name), h("span", "small", use)), ...cells.map((c, i) => at("cell", c.length ? "" : "none", h("span", "of", face(m.makers[i]), NAMES[m.makers[i]]), ...(c.length ? c.map(one) : ["—"]))))));
   table.setAttribute("aria-label", T("该选哪个模型？"));
   return h("div", "", h("p", "small", m.about), table, h("ul", "small", ...m.notes.map(x => h("li", "", x))));

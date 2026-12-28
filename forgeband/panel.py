@@ -19,6 +19,7 @@ import unicodedata
 import urllib.parse
 
 from . import base, board, device, mail, people, quota, spent, view, waiting, work
+from .adapters import _prices
 from .base import Stop, ago, now, one, rows, tr, tx
 
 PORT = 4717
@@ -74,7 +75,7 @@ def taken(root, task, slot):
     """What a task took so far. Reads the chats of all who were at it, so once per minute."""
     with contextlib.closing(base.open_box(root, wait=3)) as db:
         names = {a['id']: (a['name'], a['provider']) for a in rows(db, 'SELECT * FROM agents')}
-        return [dict(r, **dict(zip(('who', 'provider'), names[r['agent']])))
+        return [dict(spent.priced(r), **dict(zip(('who', 'provider'), names[r['agent']])))
                 for r in spent.of(db, task)]
 
 
@@ -143,12 +144,12 @@ def steps(db, more='', *args):
 
 
 # a new wish is to do until it is done, whatever kind it was noted as
-KEPT = {'Requirements': "state != 'closed' AND kind = 'decision' ORDER BY id",
-        'TODO': "state = 'open' AND kind != 'decision' AND NOT %s ORDER BY id" % work.RUNS,
-        '进行中': "state = 'open' AND %s ORDER BY id" % work.RUNS,
-        '等确认': "state = 'fixed' ORDER BY by_user DESC, id",      # the user's own on top
+KEPT = {'等确认': "state = 'fixed'",      # in the order the page shows them
+        '进行中': "state = 'open' AND %s" % work.RUNS,
+        'TODO': "state = 'open' AND kind != 'decision' AND NOT %s" % work.RUNS,
         'Done': "state = 'closed' AND replaced_by IS NULL AND kind != 'decision' AND (kind !="
-                " 'issue' OR id IN (SELECT item FROM says WHERE task)) ORDER BY closed"}
+                " 'issue' OR id IN (SELECT item FROM says WHERE task))",
+        'Requirements': "state != 'closed' AND kind = 'decision'"}
 
 
 def waits(db, i):
@@ -174,10 +175,12 @@ def took(db, root):
 
 def kept(db, each, sums):
     """What was noted down, by how far it is. A task that none of it stands for has its own line."""
-    _, _, doing, sure, done = KEPT
-    out = {name: [{'id': i['id'], 'title': i['title'], 'wait': waits(db, i), 'at': i['closed'],
+    sure, doing, _, done, _ = KEPT
+    out = {name: [{'id': i['id'], 'title': i['title'], 'wait': waits(db, i),
+                   'at': i['closed'] or i['created'], 'kind': work.label(work.KIND, i['kind']),
+                   'mine': i['state'] == 'fixed' and bool(i['by_user']),
                    'took': each.get(i['id'])} for i in rows(
-                       db, 'SELECT * FROM items WHERE %s DESC' % which)]
+                       db, 'SELECT * FROM items WHERE %s ORDER BY closed DESC, id DESC' % which)]
            for name, which in KEPT.items()}
     there = {name: {r['took']['by'] for r in all_ if r['took']} for name, all_ in out.items()}
     over = there[sure] | there[done] | {r[0] for r in rows(
@@ -185,7 +188,8 @@ def kept(db, each, sums):
     for t in rows(db, 'SELECT * FROM tasks ORDER BY id DESC'):
         if t['id'] in sums and t['id'] not in (over if t['closed'] else there[doing]):
             out[done if t['closed'] else doing].append({
-                'id': t['id'], 'title': t['title'], 'wait': under_way(db, t), 'at': t['closed'],
+                'id': t['id'], 'title': t['title'], 'wait': under_way(db, t),
+                'at': t['closed'] or t['claimed'],
                 'took': sums[t['id']], 'task': True})
     out[done].sort(key=lambda r: -r['at'])
     return {tr(name): all_ for name, all_ in out.items()}
@@ -254,7 +258,7 @@ def snapshot(db, root):
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']], 'hands': hands(db, v, colour == 'busy')})
     moods = {a['id']: a['mood'] for a in agents}
-    disputes = [{'id': i['id'], 'title': i['title'], 'says': [
+    disputes = [{'id': i['id'], 'title': i['title'], 'at': i['created'], 'says': [
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
             db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
         for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
@@ -360,12 +364,12 @@ def talk(db, a):
 def sent(db):
     """What the user last wrote here, and how far it got with each recipient."""
     out = []
-    for m in rows(db, "SELECT * FROM messages WHERE kind = 'user' ORDER BY id DESC LIMIT 3"):
+    for m in rows(db, "SELECT * FROM messages WHERE kind = 'user' ORDER BY id DESC LIMIT 30"):
         to = []
         for r in rows(db, 'SELECT a.*, %s FROM letters l JOIN agents a ON a.id = l.recipient'
                           ' WHERE l.message = ? ORDER BY a.id' % FATE, m['id']):
             to.append({'id': r['id'], 'name': r['name'], 'state': fate(db, r, r['state'])})
-        out.append({'at': m['created'], 'body': m['body'], 'to': to})
+        out.append({'at': m['created'], 'body': view.short(m['body'], 300), 'to': to})
     return out
 
 
@@ -390,7 +394,7 @@ def data():
         if type(e) is sqlite3.DatabaseError:      # not only busy: it would look as if all was gone
             wrong = wrong or tr('坏的是') + base.damaged(e)
     return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses,
-            'board': said, 'asks': asks}
+            'board': said, 'asks': asks, 'priced': _prices.stamp()}
 
 
 nothing = {'ok': False, 'devices': [], 'needs': [], 'off': [], 'all': None}
@@ -584,14 +588,17 @@ def models():
     about, table, notes = base.page('models.md').strip().split('\n\n')
     head, _, *lines = [[c.strip() for c in x[1:-1].split('|')] for x in table.split('\n')]
     one = re.compile(r'([^;*$]+?)(\*?) \$([\d.]+) / \$([\d.]+)(?: > \$[\d.]+ / \$([\d.]+))?')
-    cells = [[one.findall(c) for c in x[1:]] for x in lines]
-    first = [next(float(m[3]) for x in cells for m in x[i] if m[1]) for i in range(len(head) - 1)]
+    cells = [[[(n.strip(), star, *_prices.listed(maker, n, i, o, more or o))
+               for n, star, i, o, more in one.findall(c)] for maker, c in zip(head[1:], x[1:])]
+             for x in lines]
+    first = [next(m[3] for x in cells for m in x[i] if m[1]) for i in range(len(head) - 1)]
     return {'about': about, 'makers': head[1:], 'notes': notes[2:].split('\n- '), 'rows': [
-        [*re.split('：|: ', x[0], 1), [[{'name': n.strip(), 'first': bool(star), 'price': [i, o],
-                                        'times': [float(x) / per for x in (o, more or o)]}
+        [*re.split('：|: ', x[0], 1), [[{'name': n, 'first': bool(star), 'price': [i, o],
+                                        'times': [o / per, more / per]}
                                        for n, star, i, o, more in c]
                                       for c, per in zip(row, first)]]
-        for x, row in zip(lines, cells)]}
+        for x, row in zip(lines, cells)], 'priced': _prices.stamp(),
+            'at': {maker: known['at'] for maker, known in _prices.load().items()}}
 
 
 class Page(http.server.BaseHTTPRequestHandler):
@@ -725,6 +732,13 @@ def count():
                 spent.keep(root, seen)
 
 
+def ask_prices():
+    while True:
+        with contextlib.suppress(OSError):      # the disk is full
+            _prices.keep()
+        time.sleep(3600)      # each page is asked once in some hours; what failed, sooner
+
+
 def say(text):
     print(text, flush=True)      # whoever started this in the background needs the address
 
@@ -753,7 +767,7 @@ def serve():
     lock.write(url + '\n' + base.CODE)
     lock.flush()
     say(tr('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。') % (url, old))
-    for each in (carry, count):
+    for each in (carry, count, ask_prices):
         threading.Thread(target=each, daemon=True).start()
     try:
         server.serve_forever()

@@ -7,6 +7,7 @@ import contextlib
 import json
 
 from . import base, people, work
+from .adapters import _prices
 from .base import now, rows, tx
 
 GAP = 600      # no step takes longer: it waited for the user, or the computer slept
@@ -102,6 +103,11 @@ def reckon(db, i):
     return out
 
 
+def priced(r):
+    known = _prices.cost(r) if r['model'] else None
+    return dict(r, cost=known or 0, least=bool(r['model']) and known is None)
+
+
 def of(db, i):
     """As it was put away; until then, as it is now."""
     kept = base.get(db, 'spent-%d' % i)
@@ -115,9 +121,10 @@ def brief(db, root):
         db, "SELECT substr(key, 7) + 0, value FROM meta WHERE key LIKE 'spent-%'"))
     back, out = work.sent_back(db), {}
     for i, in rows(db, "SELECT id FROM tasks WHERE state IN ('doing', 'delivered', 'closed')"):
-        known = [r for r in found.get(i, ()) if r['model']]
+        known = [priced(r) for r in found.get(i, ()) if r['model']]
         out[i] = {'time': sum(r['time'] for r in known), 'back': back.get(i, 0),
                   'written': sum(r['written'] for r in known),
+                  'cost': sum(r['cost'] for r in known), 'least': any(r['least'] for r in known),
                   'part': len(known) < len(found.get(i, ()))}
     return out
 

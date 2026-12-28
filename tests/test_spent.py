@@ -526,11 +526,13 @@ class Shown(Panel, Spent):
         self.assertEqual([(t['begun'], t['ended']) for t in (one, two, three)], [
             (START, START + 50), (START + 60, None), (None, None)])
         row = {'agent': 1, 'who': '小王', 'provider': 'claude', 'own': True, 'model': OPUS[0],
-               'effort': 'xhigh', 'time': 30, 'new': 5, 'written': 1, 'again': 0}
+               'effort': 'xhigh', 'time': 30, 'new': 5, 'written': 1, 'again': 0,
+               'cost': 0, 'least': True}      # nobody knows a price here
         self.assertEqual([t['spent'] for t in (one, two, three)], [
             [row], [dict(row, new=7, written=2)], []])
         kept = json.loads(self.ask('/data')[2])['projects'][0]['kept']      # as the lists show it
-        self.assertEqual(kept['Done'][0]['took'], {'time': 30, 'written': 1, 'part': False, 'back': 0})
+        self.assertEqual(kept['Done'][0]['took'], {
+            'time': 30, 'written': 1, 'part': False, 'back': 0, 'cost': 0, 'least': True})
         until(lambda: json.loads(self.ask('/data')[2])['projects'][0]['tasks'][0]['took']['written'])
 
 

@@ -261,13 +261,13 @@ class Tasks(Follows):
         self.at(START + 200)
         self.end(1)
         self.assertEqual(self.rows('Done'), [
-            ('加灯', False, (0, 2)), ('加门铃', False, (0, 2)), ('刷墙', True, (0, None))])      # the newest first
+            ('加门铃', False, (0, 2)), ('加灯', False, (0, 2)), ('刷墙', True, (0, None))])      # the newest first
         self.at(START + 300)
         self.link(self.begin('铺路'), self.note('修路'))
         self.a.run('task', 'drop', 4, '不要了')
         self.assertEqual((self.rows('进行中'), self.rows('TODO')), ([], [('修路', False, None)]))
         self.end(self.begin('种树'))
-        self.assertEqual([r[0] for r in self.rows('Done')], ['种树', '加灯', '加门铃', '刷墙'])
+        self.assertEqual([r[0] for r in self.rows('Done')], ['种树', '加门铃', '加灯', '刷墙'])
 
     def test_how_often_it_was_sent_back(self):
         n, item = self.begin('做灯'), self.note('加灯')
@@ -442,10 +442,13 @@ class Answers(Follows):
         self.assertEqual(self.say('undone', '门是歪的')['bad'], [])
         self.assertIn('门是歪的', c.run('inbox'))
 
-    def test_the_users_own_come_first(self):
+    def test_the_users_own_are_marked(self):
+        """The page puts them first."""
         i = self.note('擦窗')
         self.a.run('item', 'fixed', i, '擦了')
-        self.assertEqual([n for n, _ in self.where()['等确认']], [self.item, i])
+        with contextlib.closing(self.db()) as db:
+            all_ = panel.kept(db, {}, {})['等确认']
+        self.assertEqual([(r['id'], r['mine']) for r in all_], [(i, False), (self.item, True)])
 
     def test_only_one_item_of_one_project(self):
         for bad in ({'item': 'x'}, {'item': None}, {'agents': [1]}, {'project': None},
