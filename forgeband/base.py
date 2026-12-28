@@ -10,6 +10,7 @@ import re
 import shlex
 import sqlite3
 import struct
+import threading
 import time
 import uuid
 import zoneinfo
@@ -89,7 +90,7 @@ def door():
 
 LANGUAGES = {'zh': 'zh-CN', 'en': 'en'}      # and what a browser calls them
 HERE = os.path.dirname(os.path.realpath(__file__))
-zoned = False      # only times on the page: an AI compares those of a command with its own clock
+here = threading.local()
 
 
 def chosen():
@@ -123,9 +124,20 @@ def language():
     return 'en' if chosen().get('language') == 'en' else 'zh'
 
 
+@contextlib.contextmanager
+def zoned():
+    """In here times are for the page, in the zone the user chose. Those in letters are not: an AI
+    compares them with its own clock."""
+    here.zoned = True
+    try:
+        yield
+    finally:
+        here.zoned = False
+
+
 def zone():
     with contextlib.suppress(KeyError, ValueError, OSError):      # or else as this computer has it
-        return zoneinfo.ZoneInfo(chosen()['zone']) if zoned and chosen().get('zone') else None
+        return zoneinfo.ZoneInfo(chosen()['zone']) if getattr(here, 'zoned', False) else None
 
 
 @functools.lru_cache(1)

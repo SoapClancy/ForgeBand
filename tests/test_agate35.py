@@ -23,7 +23,7 @@ class Switch(Case):
     def test_bad_settings(self):
         local = Path(self.env['BAND_LOCAL'])
         local.mkdir(exist_ok=True)
-        with patch.dict(os.environ, self.env, clear=True), patch.object(base, 'zoned', True):
+        with patch.dict(os.environ, self.env, clear=True), base.zoned():
             for data in ('{"language":', '{"language":"en","zone":42}'):
                 (local / 'settings.json').write_text(data)
                 panel.mood(dict(paused=False, held=self.t))

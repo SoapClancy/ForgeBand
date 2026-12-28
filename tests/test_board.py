@@ -99,8 +99,10 @@ class Board(Panel):
         for bad in ('', '  ', '……', '长' * 81, 'a\x1b[31mb'):
             self.x.run('board', 'say', bad, code=2)
         self.x.run('board', 'say', '长' * 80)
+        self.x.run('board', 'say', 'A letter is short, so there may be more of them ⚠️ ' + 'x' * 250)
+        self.x.run('board', 'say', 'x' * 321, code=2)
         self.x.run('board', 'say', '-', stdin='两行\n变一行\n')
-        self.assertIn('2｜两行 变一行｜', self.x.run('board', 'list'))
+        self.assertIn('3｜两行 变一行｜', self.x.run('board', 'list'))
 
     def test_the_user_decides_and_the_makers_hear_of_it(self):
         self.x.run('board', 'say', LIST)

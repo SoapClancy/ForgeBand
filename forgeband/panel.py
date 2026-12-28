@@ -184,6 +184,7 @@ ANSWER = """sender = ?1 AND kind = 'info' AND reply_to
             AND NOT EXISTS (SELECT 1 FROM letters WHERE message = messages.id)"""
 
 
+@base.zoned()
 def look(root, agent=None, task=None):
     """One agent or one task in full, only when the user opens it."""
     if root not in base.projects()[0]:
@@ -248,6 +249,7 @@ def sent(db):
     return out
 
 
+@base.zoned()
 def data():
     out, (roots, wrong) = [], base.projects()
     for root, name in names(roots).items():
@@ -276,6 +278,7 @@ called = {}      # what the page last named each project
 looked, looking = dict(nothing, at=0, good=0, taken=[], waits=[]), threading.Lock()
 
 
+@base.zoned()
 def phones():
     """The simulators: one look for all windows, and only while somebody has the page open. Their
     service may hang for an hour, so nothing else waits for it."""
@@ -577,7 +580,7 @@ def serve():
         return
     except OSError:
         server = Server(('127.0.0.1', 0), Page)
-    server.daemon_threads = base.zoned = True
+    server.daemon_threads = True
     url, old = ('http://%s:%d/' % (h, server.server_port) for h in NAMES[:2])
     lock.truncate(0)
     lock.write(url + '\n' + base.CODE)

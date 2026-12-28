@@ -38,8 +38,10 @@ def everything(called=None):
     """What is written there. `called`: what the user calls the projects."""
     votes = device.seen('SELECT * FROM votes ORDER BY rowid', of='votes')
     said = device.seen('SELECT * FROM replies ORDER BY rowid', of='replies')
+    last = {a['remark']: a['state'] for a in said if a['state']}
+    state = lambda r: 'part' if last.get(r['id']) == 'part' else r['state']
     return [{'id': r['id'], 'at': r['at'], 'body': r['body'], 'by': sign(r, called),
-             'state': r['state'], 'stand': tr(STATES[r['state']]),
+             'state': state(r), 'stand': tr(STATES[state(r)]),
              'up': [sign(v, called) for v in votes if v['remark'] == r['id'] and v['up']],
              'down': [sign(v, called) for v in votes if v['remark'] == r['id'] and not v['up']],
              'replies': [{'at': a['at'], 'by': sign(a, called) if a['name'] else '', 'body': (
@@ -77,7 +79,7 @@ def the(db, n):
 
 def room(text, size):
     """That many characters, or four times as many where one is only a letter."""
-    return size if any('\u2e80' < c < '\uffef' for c in text) else 4 * size
+    return size if any('\u2e80' < c < '\ufe00' for c in text) else 4 * size
 
 
 def say(db, agent, body, other=False, at=None):
@@ -127,7 +129,7 @@ def answer(db, agent, n, body, done=False, at=None):
     if not body:
         raise Stop(tr('回什么？写一句'))
     with closing(shared()) as board, tx(board):
-        if done and the(board, n)['state'] not in ('yes', 'part'):
+        if done and the(board, n)['state'] != 'yes':
             raise Stop(tr('用户还没定要做第 %d 条。先回一句说清楚，等他定') % n)
         reply(board, n, body, 'done' if done else None, agent['name'], base.get(db, 'root'), at)
     return tr('回在第 %d 条下面了，用户在面板上看得到') % n
@@ -137,8 +139,9 @@ def reply(board, n, body, state, name=None, root=None, at=None):
     the(board, n)
     board.execute('INSERT INTO replies VALUES (?, ?, ?, ?, ?, ?)', (
         n, at or now(), name, root, body, state))
-    if state:
-        board.execute('UPDATE remarks SET state = ? WHERE id = ?', (state, n))
+    if state:      # an older tool reads this board too, and does not know 'part'
+        board.execute('UPDATE remarks SET state = ? WHERE id = ?', (
+            'yes' if state == 'part' else state, n))
 
 
 def decide(n, body, state):
