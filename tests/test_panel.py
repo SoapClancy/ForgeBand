@@ -388,10 +388,14 @@ class Naming(Panel):
         self.assertIn('撤不了', back(last(), 1)['bad'][0])
         self.assertEqual(talk()[-1], ('画新图', '看到了', False))
 
-        self.do('send', '都停一下', project=self.project)      # to all of them
-        self.assertFalse(talk()[-1][2] or talk(2)[-1][2])
-        self.assertIn('撤不了', back(last(), 1)['bad'][0])
+        self.do('send', '都停一下', project=self.project)      # to all: each has its own copy
+        self.assertEqual([talk()[-1], talk(2)[-1]], [('都停一下', '还没看', True)] * 2)
         self.assertIn('都停一下', self.a.run('inbox'))
+        self.assertIn('撤不了', back(last(), 1)['bad'][0])
+        self.assertEqual(back(last(), 2)['bad'], [])
+        self.assertEqual([talk()[-1], talk(2)[-1]], [('都停一下', '看到了', False), ('都停一下', '撤回了', False)])
+        self.assertNotIn('都停一下', self.b.run('inbox'))
+        self.assertEqual([t['state'] for t in self.project_data()['sent'][0]['to']], ['看到了', '撤回了'])
         for bad in ({'letter': 1}, {'agents': [1]}, {'agents': [1, 2], 'letter': 1},
                     {'agents': [1], 'letter': '1'}, {'agents': [1], 'letter': 2 ** 70}):
             self.assertIn('看不懂', self.do('unsend', project=self.project, **bad)['error'])

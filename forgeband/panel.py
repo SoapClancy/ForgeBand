@@ -219,13 +219,11 @@ def look(root, agent=None, task=None):
 
 
 def unseen():
-    """SQL: a letter `m` the user wrote to one agent only, and nobody has read it, nor whoever it
-    replaced. What the tool tells for the user was decided, and what went to several is not taken
-    back from one."""
-    return """m.kind = 'user' AND l.state IN ('stored', 'notified') AND l.read IS NULL AND (SELECT
-        count(*) FROM letters WHERE message = m.id AND state != 'dropped') = 1 AND NOT """ + (
-            base.begins('你申请用「%s」，用户说%s', '留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才'
-                        '看得到：band board answer %d "…"，做完、换上了再加 --done'))
+    """SQL: a letter `m` of the user that this agent has not read, nor whoever it replaced. Each
+    of several has its own copy. What the tool tells for the user is decided, so that stays."""
+    return "m.kind = 'user' AND l.state IN ('stored', 'notified') AND l.read IS NULL AND NOT " + (
+        base.begins('你申请用「%s」，用户说%s', '留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才'
+                    '看得到：band board answer %d "…"，做完、换上了再加 --done'))
 
 
 # how far a letter got; one that was taken back has a time, one that a successor took over has none
@@ -380,9 +378,9 @@ def act(do, to, body):
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'unsend':      # reading takes the same lock: one of them is first
                         if not db.execute("""UPDATE letters SET state = 'dropped', handled = ? WHERE
-                                recipient = ? AND message IN (SELECT m.id FROM messages m JOIN
-                                letters l ON l.message = m.id WHERE m.id = ? AND %s)""" % (
-                                    unseen()), (now(), ids[0], to['letter'])).rowcount:
+                                (message, recipient) IN (SELECT m.id, l.recipient FROM messages m
+                                JOIN letters l ON message = m.id WHERE m.id = ? AND recipient = ?
+                                AND %s)""" % unseen(), (now(), to['letter'], ids[0])).rowcount:
                             raise Stop(tr('撤不了：它已经看到了，或者已经撤回过'))
                     elif do == 'stop' and 'known' in to and (new := [
                             a['name'] for a in people.team(db) if not mail.paused(db, a)
