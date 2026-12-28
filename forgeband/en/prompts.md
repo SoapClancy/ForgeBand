@@ -1,5 +1,5 @@
 # Open a new chat
-Open a new chat in Claude, ChatGPT or Antigravity, choose this project as its working folder, and paste the text into it. Antigravity asks to run band outside its sandbox: agree. If you do not want to be asked each time, see "Antigravity asks every time" at the bottom.
+Open a new chat in Claude, ChatGPT or Antigravity, choose this project as its working folder, and paste the text into it. If Antigravity asks to run band outside its sandbox, choose to always allow it; if it does not ask, there is nothing to do.
 
 ## The first builder
 When: this project starts to use ForgeBand, or somebody has to split up the work.
@@ -191,7 +191,7 @@ When: chats you open from now on should use this version when they hear "use For
 python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text = (tool / "skill/en/SKILL.md").read_text("utf-8").replace("{" + "band}", shlex.quote(str(tool / "band"))); homes = [d for d in map(pathlib.Path.home().joinpath, (".claude", ".codex", ".gemini/config")) if d.is_dir()]; [((d / "skills/forgeband").mkdir(parents=True, exist_ok=True), (d / "skills/forgeband/SKILL.md").write_text(text, "utf-8")) for d in homes]; print("Installed:" if homes else "Found no AI app to install it for", *homes)' {folder}
 
 ## Antigravity asks every time
-When: its sandbox cannot see ForgeBand, so it asks you each time it runs band. There, under Settings > Permissions > Tool permissions > Terminal commands, press Add, choose Allow and paste this line. Its manual says it then no longer asks about band. That is not tried yet: if it still asks, agree each time.
+When: its sandbox cannot see ForgeBand, so it may ask you before it runs band. Choose "always allow" there and it stops asking. If there is no such choice, go to Settings > Permissions > Tool permissions > Terminal commands, click Add, choose Allow, and paste this line.
 {tool}
 
 ## See the quota of Antigravity | terminal

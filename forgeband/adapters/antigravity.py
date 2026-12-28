@@ -12,11 +12,12 @@ from .. import base
 from .generic import stamp
 
 PROVIDER = ACCOUNT = 'gemini'
+OTHERS = ('gemini · claude',)      # no chat can have a name with spaces
 SKILLS = '~/.gemini/config/skills'
 ICON = '/Applications/Gemini.app/Contents/Resources/AppIcon.icns'
 STEPS = ('USER_INPUT', 'PLANNER_RESPONSE', 'GENERIC', 'SYSTEM_MESSAGE')      # seen so far
 ASK = 600      # look the quota up at most this often
-WINDOWS = {'gemini-5h': 300, 'gemini-weekly': 10080}      # free accounts have only the second
+WINDOWS = {'5h': 300, 'weekly': 10080}      # free accounts have only the second
 POWERS = ('none', 'low', 'medium', 'high', 'xhigh', 'max')
 
 NOTES = """你的沙盒看不到这个工具，也挡住 .git、上网和别的文件夹。运行 `band`、写 Git、上网时，给 run_command 加上
@@ -106,10 +107,14 @@ def look_up(path):
                          stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+def account(session):
+    """Paid accounts can choose Claude models too, and those count apart from Gemini's."""
+    return OTHERS[0] if about(session.split(':')[-1])['model'].startswith('claude') else None
+
+
 def quota(session):
     """What it said last. It is asked again only after this chat has done something."""
-    if not about(session)['model'].startswith('gemini'):
-        return None      # other models have a limit of their own, not seen so far
+    mine = {'gemini': 'gemini-', 'claude': '3p-'}[about(session)['model'].split('-')[0]]
     path = os.path.join(base.local(), 'gemini-usage.json')
     at = os.path.getmtime(path) if os.path.exists(path) else 0
     if life(session) > at:
@@ -118,8 +123,8 @@ def quota(session):
     with open(path, encoding='utf-8') as f:
         groups = json.load(f)['command']['data']['groups']
     return {'at': at, 'windows': [{
-        'minutes': WINDOWS[b['id']], 'used': round(100 - 100 * b['remaining_fraction'], 1),
-        'resets': stamp({'timestamp': b['reset_time']})}
+        'minutes': WINDOWS[b['window']], 'used': round(100 - 100 * b['remaining_fraction'], 1),
+        'resets': stamp({'timestamp': b['reset_time']}) if b.get('reset_time') else None}
         for g in groups for b in g['buckets']
-        if b['id'] in WINDOWS and type(b['remaining_fraction']) in (int, float)
+        if b['id'] in [mine + w for w in WINDOWS] and type(b['remaining_fraction']) in (int, float)
         and 0 <= b['remaining_fraction'] <= 1]}

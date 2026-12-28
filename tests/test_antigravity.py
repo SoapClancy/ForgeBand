@@ -118,17 +118,44 @@ class Antigravity(Case):
                          (2, ['gemini-usage.json', 'gemini-usage.json.asked']))
 
     def test_a_paid_account_has_five_hours_too(self):
-        """As the real one answered on 2026-12-28; Claude models there have windows of their own."""
-        day = {'reset_time': '2026-12-28T18:27:39Z', 'remaining_fraction': 1}
-        self.looked_up(dict(day, id='gemini-weekly', reset_time='2027-01-04T13:27:39Z'),
-                       dict(day, id='gemini-5h', remaining_fraction=0.25),
-                       dict(day, id='3p-weekly'), dict(day, id='3p-5h'))
-        os.rename(os.path.join(self.tmp, 'said'),
-                  os.path.join(self.folder('local'), 'gemini-usage.json'))
+        """As the real one answered on 2026-12-28. Claude models there have windows of their own,
+        without a time while they are full, and now and then they are not told at all."""
+        def answer(*more):
+            self.looked_up({'id': 'gemini-weekly', 'window': 'weekly', 'remaining_fraction': 1,
+                            'reset_time': '2027-01-04T13:27:39Z'},
+                           {'id': 'gemini-5h', 'window': '5h', 'remaining_fraction': 0.25,
+                            'reset_time': '2026-12-28T18:27:39Z'}, *more)
+            os.replace(os.path.join(self.tmp, 'said'),
+                       os.path.join(self.folder('local'), 'gemini-usage.json'))
+        gemini = [{'minutes': 10080, 'used': 0, 'resets': 1799069259},
+                  {'minutes': 300, 'used': 75, 'resets': 1798482459}]
+        answer({'id': '3p-weekly', 'window': 'weekly', 'remaining_fraction': 0.9},
+               {'id': '3p-5h', 'window': '5h', 'remaining_fraction': 1})
         self.record(SAID, DONE)
+        self.assertEqual((self.known('quota')['windows'], self.known('account')), (gemini, None))
+        self.record(SAID, dict(DONE, model='claude-opus-5-5-high'))
+        self.assertEqual(self.known('account'), 'gemini · claude')
         self.assertEqual(self.known('quota')['windows'], [
-            {'minutes': 10080, 'used': 0, 'resets': 1799069259},
-            {'minutes': 300, 'used': 75, 'resets': 1798482459}])
+            {'minutes': 10080, 'used': 10, 'resets': None},
+            {'minutes': 300, 'used': 0, 'resets': None}])
+        answer()
+        self.assertEqual(self.known('quota')['windows'], [])
+        self.record(SAID, dict(DONE, model='another-one'))
+        self.assertEqual((self.known('quota'), self.known('account')), (None, None))
+
+    def test_one_that_changes_to_claude_is_not_held_by_the_limit_of_gemini(self):
+        """The user picks the model in the chat; from its next step on, the other limit counts."""
+        self.record(SAID, DONE)
+        x = self.chat('gemini-1', ANTIGRAVITY_ROOT_CONVERSATION_ID='gemini-1')
+        x.run('join', '--role', '开发')
+        x.run('usage', '5h:100:%d' % (self.t + 3600))
+        self.assertIn('额度用完', x.run('state'))
+        self.record(SAID, DONE, WAKES, dict(DONE, model='claude-opus-5-5-high'))
+        self.assertIn('额度未知', x.run('state'))
+        x.run('usage', '5h:20:%d' % (self.t + 3600))
+        self.assertIn('已用 20%', x.run('state'))
+        self.record(SAID, DONE)
+        self.assertIn('额度用完', x.run('state'))
 
     def test_a_quota_that_cannot_be_looked_up(self):
         """Not signed in, or no such app: unknown, and not tried again all the time."""
@@ -150,7 +177,7 @@ class Antigravity(Case):
             with open(path, 'w') as f:
                 f.write(odd)
             self.assertIsNone(self.known('quota'), odd)
-        self.record(SAID, dict(DONE, model='claude-opus-5-5'))
+        self.record(SAID, dict(DONE, model='another-one'))
         self.looked_up()
         self.assertIsNone(self.known('quota'))
         self.assertEqual(self.times(), 0)

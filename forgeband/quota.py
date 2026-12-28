@@ -19,7 +19,8 @@ ASK = 900                            # where only a chat can look it up: how old
 
 
 def account(agent):
-    return people.adapter(agent).ACCOUNT or agent['name']
+    a = people.adapter(agent)
+    return a.ask('account', agent['session']) or a.ACCOUNT or agent['name']
 
 
 def line(levels, minutes):
@@ -60,7 +61,7 @@ def refresh(db, extra=()):
                 shared.execute("UPDATE probes SET who = '', at = ? WHERE account = ? AND who = ?",
                                (seen, p['account'], p['who']))
         # not those under the name of one chat: another project may have one that is called the same
-        common = {a.ACCOUNT for a in people.adapters().values()}
+        common = {n for a in people.adapters().values() for n in (a.ACCOUNT, *a.OTHERS)}
         found += [tuple(r) for r in rows(shared, 'SELECT * FROM readings') if r[0] in common]
         keep(shared, [r for r in found + [tuple(r) for r in rows(
             db, 'SELECT * FROM readings')] if r[0] in common])

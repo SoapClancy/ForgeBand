@@ -8,6 +8,7 @@ import time
 
 PROVIDER = None    # name prefix, e.g. 'acme'. None: the agent says who it is with `join --new`
 ACCOUNT = None     # chats that share one quota share this name. None: every chat has its own
+OTHERS = ()        # further quotas, for some of its models: `account` says which chat uses one
 PUSH = False       # True: an idle chat can be woken from outside with wake()
 SKILLS = '~/.agents/skills'
 MANUAL_QUOTA = False       # True: only the chat itself can look its quota up, and has to tell
@@ -65,6 +66,11 @@ def life(session):
 
 def turn(session):
     """(does a turn run, since when) as the app itself wrote it down, or None."""
+    return None
+
+
+def account(session):
+    """One of OTHERS while this chat uses such a model. None: the usual one."""
     return None
 
 

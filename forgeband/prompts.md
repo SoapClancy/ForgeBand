@@ -1,5 +1,5 @@
 # 新开一个聊天
-先在 Claude、ChatGPT 或 Antigravity 里新开一个聊天，工作文件夹选这个项目，再把话贴进去。Antigravity 会申请在沙盒外运行 band，点同意；不想每次都点，看最下面「Antigravity 每次都问」。
+先在 Claude、ChatGPT 或 Antigravity 里新开一个聊天，工作文件夹选这个项目，再把话贴进去。Antigravity 弹窗问能不能在沙盒外运行 band，就选「一直允许」；没弹就不用管。
 
 ## 第一个开发
 用在：这个项目刚开始用 ForgeBand，或者要有人把事情拆开。
@@ -191,7 +191,7 @@ ForgeBand 换新版了，以后都用 `{band}`，你记住的旧路径（包括�
 python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text = (tool / "skill/SKILL.md").read_text("utf-8").replace("{" + "band}", shlex.quote(str(tool / "band"))); homes = [d for d in map(pathlib.Path.home().joinpath, (".claude", ".codex", ".gemini/config")) if d.is_dir()]; [((d / "skills/forgeband").mkdir(parents=True, exist_ok=True), (d / "skills/forgeband/SKILL.md").write_text(text, "utf-8")) for d in homes]; print("装好了：" if homes else "没找到装在这台电脑上的 AI", *homes)' {folder}
 
 ## Antigravity 每次都问
-用在：它的沙盒看不到 ForgeBand，每次运行 band 都要你点同意。在它的 Settings > Permissions > Tool permissions > Terminal commands 里点 Add，选 Allow，贴这一行。照它的说明，以后 band 就不问了；还没真的试过，照样问就每次点同意。
+用在：它的沙盒看不到 ForgeBand，运行 band 时可能弹窗要你点同意。弹窗里选「一直允许」，以后就不问了。弹窗里没有这一项，就在它的 Settings > Permissions > Tool permissions > Terminal commands 里点 Add，选 Allow，贴这一行。
 {tool}
 
 ## 看得到 Antigravity 的额度 | terminal
