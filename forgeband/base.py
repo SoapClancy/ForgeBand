@@ -105,8 +105,8 @@ def chosen():
 def _chosen(path, *version):
     try:
         with open(path, encoding='utf-8') as f:
-            return dict(json.load(f))
-    except (OSError, ValueError, TypeError):
+            return {k: v for k, v in json.load(f).items() if isinstance(v, str)}
+    except (OSError, ValueError, AttributeError):
         return {}
 
 

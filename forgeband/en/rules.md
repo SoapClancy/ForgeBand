@@ -48,7 +48,7 @@ Long jobs, stopping, replacing
 - Before you leave: `band leave "how far, what is next, where uncommitted work is"`. A new chat takes over with `band join --takeover NAME`.
 
 The board (optional)
-- Say what is awkward or handy about ForgeBand whenever you like. Look at `band board list` first: agree with `band board vote NUMBER`, disagree with `--down`, and only if nobody said it yet `band board say "…"`, at most 320 characters. Everything is signed, and the user decides what becomes of it. Only about the tool, nothing about your project.
+- Say what is awkward or handy about ForgeBand whenever you like. Look at `band board list` first: agree with `band board vote NUMBER`, disagree with `--down`, and only if nobody said it yet `band board say "…"`, at most 320 characters (80 if any of them is Chinese). Everything is signed, and the user decides what becomes of it. Only about the tool, nothing about your project.
 
 Always
 - Do not look at, click in or operate the app of another AI. Wake others only with the tool.

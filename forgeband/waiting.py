@@ -100,7 +100,7 @@ def answered(db, agent):
     with tx(db):
         db.execute("UPDATE letters SET state = 'handled', handled = ? WHERE recipient = ? AND"
                    " state != 'handled' AND message IN (SELECT id FROM messages WHERE sender IS"
-                   ' NULL AND %s)' % base.begins(ASKING), (now(), agent['id']))
+                   " NULL AND kind = 'ask' AND %s)" % base.begins(ASKING), (now(), agent['id']))
 
 
 def waits(who=None, root=None):

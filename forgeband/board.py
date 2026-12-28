@@ -77,7 +77,7 @@ def the(db, n):
 
 def room(text, size):
     """That many characters, or four times as many where one is only a letter."""
-    return size if any(c > '\u2e80' for c in text) else 4 * size
+    return size if any('\u2e80' < c < '\uffef' for c in text) else 4 * size
 
 
 def say(db, agent, body, other=False, at=None):

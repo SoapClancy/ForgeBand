@@ -381,7 +381,7 @@ def act(do, to, body):
 
 
 def zone():
-    return str(base.chosen().get('zone') or '')
+    return base.chosen().get('zone', '')
 
 
 def run():
