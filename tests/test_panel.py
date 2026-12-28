@@ -416,6 +416,57 @@ class Naming(Panel):
         self.assertNotIn('第', self.one("SELECT group_concat(body) FROM mailbox WHERE fresh AND kind = "
                                        "'user'")[0] or '')
 
+    def test_taken_back_from_one_and_handed_on_by_the_other(self):
+        """Both had a copy, and one goes on for the other. It is gone only if both were taken back;
+        and no copy can be taken back any more once one of them was read."""
+        def send(*cases):
+            for case in cases:
+                self.do('send', '第%s句' % '和'.join(case), project=self.project, agents=pair)
+                n = self.one('SELECT max(id) FROM messages')[0]
+                for who, how in zip(pair, case):
+                    if how == '撤':
+                        self.assertEqual(self.do('unsend', project=self.project, agents=[who],
+                                                 letter=n)['bad'], [])
+
+        def after(cases):
+            a.run('join', '--takeover', b.name)
+            got = {m['body'][1:-1]: (m['state'], m['unseen']) for m in self.look(agent=pair[0])['talk']}
+            self.assertEqual(got, {'和'.join(c): x for c, x in cases.items()})
+            out = a.run('inbox')
+            for case in cases:
+                self.assertEqual('第%s句' % '和'.join(case) in out, case != ('撤', '撤'), case)
+
+        a, b, pair = self.a, self.b, [1, 2]      # the one who goes on never looked
+        send(('没读', '读'), ('撤', '读'))
+        b.run('inbox')
+        send(('没读', '没读'), ('没读', '撤'), ('撤', '没读'), ('撤', '撤'))
+        b.run('leave', '做到一半')
+        after({('没读', '读'): ('还没看', False), ('撤', '读'): ('还没看', False),
+               ('没读', '没读'): ('还没看', True), ('没读', '撤'): ('还没看', True),
+               ('撤', '没读'): ('还没看', True), ('撤', '撤'): ('撤回了', False)})
+        a, b, pair = self.chat('acme-5').join(), self.chat('acme-6').join(), [3, 4]
+        send(('读', '读'))
+        b.run('inbox')
+        send(('读', '没读'), ('读', '撤'))
+        a.run('inbox')
+        b.run('leave', '做到一半')
+        after({c: ('看到了', False) for c in (('读', '读'), ('读', '没读'), ('读', '撤'))})
+
+    def test_what_goes_from_hand_to_hand_was_not_taken_back(self):
+        self.do('send', '画图', project=self.project)
+        n = self.one('SELECT max(id) FROM messages')[0]
+        self.do('unsend', project=self.project, agents=[1], letter=n)
+        told = lambda: [t['state'] for t in self.project_data()['sent'][0]['to']]
+        self.assertEqual(told(), ['撤回了', '还没看'])
+        self.b.run('leave', '换人')
+        self.a.run('join', '--takeover', self.b.name)      # for whom it still has to be done
+        self.assertEqual(told(), ['还没看', '不用了'])
+        self.a.run('leave', '换人')      # it never looked
+        c = self.chat('acme-7')
+        c.run('join', '--takeover', self.a.name)
+        self.assertEqual(told(), ['不用了', '不用了', '还没看'])
+        self.assertIn('画图', c.run('inbox'))
+
     def test_what_the_one_before_it_read_is_not_taken_back(self):
         """It may be half done, and only the letter tells the successor to go on with it."""
         self.do('send', '换掉旧图', project=self.project, agents=[1])

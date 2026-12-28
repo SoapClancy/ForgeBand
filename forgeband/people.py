@@ -241,16 +241,16 @@ def _hand_over(db, old, new):
     db.execute("UPDATE tasks SET owner = ? WHERE owner = ? AND state IN ('doing', 'delivered')",
                (new, old))
     db.execute('INSERT OR IGNORE INTO roles SELECT ?, role FROM roles WHERE agent = ?', (new, old))
-    # A test letter was only about the old chat's own wake-up path. `read` stays: work has begun,
-    # and who was asked the same and did its own share has the rest to do now.
+    # A test letter was only about the old chat's own wake-up path. `read` stays: work has begun.
+    # Who did its own share of the same, or whose copy was taken back, has the rest to do now.
     db.execute("INSERT INTO letters (message, recipient, state, read) SELECT id, ?, 'stored', read"
                " FROM letters JOIN messages ON id = message WHERE recipient = ? AND kind != 'test'"
-               " AND state IN ('stored', 'notified', 'read') ON CONFLICT DO UPDATE SET state = CASE"
-               " WHEN state = 'handled' AND excluded.read AND message IN (SELECT id FROM messages"
-               " WHERE job IS NULL) THEN 'stored' ELSE state END, read = coalesce(read,"
-               ' excluded.read)', (new, old))
-    db.execute("UPDATE letters SET state = 'dropped' WHERE recipient = ?"
-               " AND state IN ('stored', 'notified', 'read')", (old,))
+               " AND state NOT IN ('handled', 'dropped') ON CONFLICT DO UPDATE SET state = CASE"
+               " WHEN state = 'dropped' AND handled OR state = 'handled' AND excluded.read AND"
+               " message IN (SELECT id FROM messages WHERE job IS NULL) THEN 'stored' ELSE state"
+               ' END, read = coalesce(read, excluded.read)', (new, old))
+    db.execute("UPDATE letters SET state = 'dropped', handled = NULL WHERE recipient = ?"
+               " AND state NOT IN ('handled', 'dropped')", (old,))
 
 
 # ---- signs of life
