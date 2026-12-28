@@ -223,8 +223,8 @@ def unseen():
     tool tells for the user was decided, and what went to several is not taken back from one."""
     return """m.kind = 'user' AND l.state IN ('stored', 'notified') AND NOT %s AND (SELECT count(*)
         FROM letters WHERE message = m.id AND state != 'dropped') = 1""" % base.begins(
-            '你申请用「%s」，用户说%s', '留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才看得到：band '
-            'board answer %d "…"，做完、换上了再加 --done')
+            '你申请用「%s」，用户说%s', '留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才看得到：'
+            'band board answer %d "…"，做完、换上了再加 --done')
 
 
 # how far a letter got; one that was taken back has a time, one that a successor took over has none
@@ -249,7 +249,8 @@ def talk(db, a):
             for m in rows(db, """SELECT m.*, %s, %s AS unseen FROM messages m
                 LEFT JOIN letters l ON l.message = m.id AND l.recipient = ?1
                 WHERE m.kind = 'user' AND l.state IS NOT NULL OR m.id IN (SELECT id FROM
-                messages WHERE %s) ORDER BY m.id DESC LIMIT 40""" % (FATE, unseen(), ANSWER), a['id'])][::-1]
+                messages WHERE %s) ORDER BY m.id DESC LIMIT 40""" % (
+                    FATE, unseen(), ANSWER), a['id'])][::-1]
 
 
 def sent(db):
@@ -257,8 +258,8 @@ def sent(db):
     out = []
     for m in rows(db, "SELECT * FROM messages WHERE kind = 'user' ORDER BY id DESC LIMIT 3"):
         to = []
-        for r in rows(db, 'SELECT a.*, ' + FATE + ' FROM letters l JOIN agents a ON a.id = l.recipient'
-                          ' WHERE l.message = ? ORDER BY a.id', m['id']):
+        for r in rows(db, 'SELECT a.*, %s FROM letters l JOIN agents a ON a.id = l.recipient'
+                          ' WHERE l.message = ? ORDER BY a.id' % FATE, m['id']):
             to.append({'name': r['name'], 'state': fate(db, r, r['state'])})
         out.append({'at': m['created'], 'body': m['body'], 'to': to})
     return out
@@ -379,8 +380,8 @@ def act(do, to, body):
                     elif do == 'unsend':      # reading takes the same lock: one of them is first
                         if not db.execute("""UPDATE letters SET state = 'dropped', handled = ? WHERE
                                 recipient = ? AND message IN (SELECT m.id FROM messages m JOIN
-                                letters l ON l.message = m.id WHERE m.id = ? AND %s)""" % unseen(), (
-                                    now(), ids[0], to['letter'])).rowcount:
+                                letters l ON l.message = m.id WHERE m.id = ? AND %s)""" % (
+                                    unseen()), (now(), ids[0], to['letter'])).rowcount:
                             raise Stop(tr('撤不了：它已经看到了，或者已经撤回过'))
                     elif do == 'stop' and 'known' in to and (new := [
                             a['name'] for a in people.team(db) if not mail.paused(db, a)
