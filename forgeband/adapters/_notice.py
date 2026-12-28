@@ -76,10 +76,14 @@ def show(title, words, url):
     many = tr('%d 件事要你管') % len(words) if len(words) > 1 else ''
     if os.environ.get('BAND_NOTICE'):
         return run(os.environ['BAND_NOTICE'], title, many, '\n'.join(words[:2]), url)
-    path = app()
+    path, said = app(), os.path.join(base.local(), 'notice.txt')
     write(os.path.join(base.local(), 'notice.url'), url)
-    write(os.path.join(base.local(), 'notice.txt'), '\n'.join([title, many, *words[:2]]))
-    run('open', '-g', '-W', path)      # without taking the screen; until it is done
+    write(said, '\n'.join([title, many, *words[:2]]))
+    try:      # without taking the screen, until it is done. `-n`: the one before may still be going
+        run('open', '-n', '-g', '-W', path)      # away, and would not begin again
+    finally:
+        with contextlib.suppress(OSError):      # or the next click would show this, not the page
+            os.remove(said)
 
 
 def tell(found):

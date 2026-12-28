@@ -84,9 +84,16 @@ class Told(Case):
                 mock.patch.object(_notice, 'write', lambda p, t: wrote.update({os.path.basename(p): t})):
             del os.environ['BAND_NOTICE']
             _notice.show('甲', [odd], 'http://x.test/')
-        self.assertEqual(run, [('open', '-g', '-W', '/x.app')])
+        self.assertEqual(run, [('open', '-n', '-g', '-W', '/x.app')])      # each a new one
         self.assertEqual(wrote, {'notice.url': 'http://x.test/',
                                  'notice.txt': '甲\n\n"; rm -rf ~ $(date) `date` \\ 多行'})
+
+    def test_what_did_not_get_out_is_not_left_for_the_next_click(self):
+        with mock.patch.dict(os.environ), mock.patch.object(_notice, 'app', lambda: '/x.app'), \
+                mock.patch.object(_notice, 'run', side_effect=OSError('error -600')):
+            del os.environ['BAND_NOTICE']
+            _notice.tell({'/p': ('甲', 'http://x.test/', [('a', '乙')])})
+        self.assertEqual(sorted(os.listdir(base.local())), ['notice.url', 'notices.json'])
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'only a Mac has such apps')
