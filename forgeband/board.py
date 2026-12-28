@@ -178,11 +178,11 @@ def heard(db, agent):
     key, new = 'heard-%d' % agent['id'], ()
     with suppress(OSError, sqlite3.Error):      # a broken board keeps nobody from its letters
         new = device.seen(
-            'SELECT a.*, r.body AS mine FROM replies a JOIN remarks r ON r.id = a.remark'
-            ' WHERE r.who = ? AND a.at > ? ORDER BY a.at', device.me_as(db, agent),
-            float(base.get(db, key) or 0), of='replies')
+            'SELECT a.*, a.rowid AS n, r.body AS mine FROM replies a JOIN remarks r'
+            ' ON r.id = a.remark WHERE r.who = ? AND a.rowid > ? ORDER BY a.rowid',      # not `at`:
+            device.me_as(db, agent), int(base.get(db, key) or 0), of='replies')      # may be late
     if new:
-        base.put(db, key, repr(new[-1]['at']))
+        base.put(db, key, str(new[-1]['n']))
     return ''.join('你在留言板写的第 %d 条「%s…」有人回了。%s：%s\n' % (
         a['remark'], a['mine'][:12], sign(a) if a['name'] else '用户', '，'.join(
             x for x in (STATES.get(a['state']), a['body']) if x)) for a in new)

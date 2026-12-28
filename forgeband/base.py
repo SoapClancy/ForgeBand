@@ -75,7 +75,8 @@ def local():
 def door():
     """The folder to call this tool by: `current` is whichever of the copies is in use."""
     fixed = re.sub('/versions/[^/]+$', '/current', CODE)
-    return fixed if os.path.isfile(fixed + '/band') else CODE
+    beside = os.path.dirname(os.path.realpath(fixed)) == os.path.dirname(CODE)
+    return fixed if beside and os.access(fixed + '/band', os.X_OK) else CODE
 
 
 # ---- where the project is
