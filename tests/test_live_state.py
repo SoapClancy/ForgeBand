@@ -118,8 +118,11 @@ class Turns(Live):
         self.assertIn('卡住的只停那一件', out)
         self.x.run('task', 'claim', 1)
         self.assertIn('没办完的：任务 1。卡住的只停那一件', self.x.run('end'))
-        self.x.run('pause')
-        self.assertNotIn('接着做', self.x.run('end'))      # it is to stop
+        self.a.run('task', 'add', '做尾页')
+        self.x.run('usage', '5h:96:%d' % (self.t + 3600))
+        out = self.x.run('end')      # it is to stop, and could not take one
+        self.assertNotIn('接着做', out)
+        self.assertNotIn('没人接的任务', out)
 
     def test_stopped_by_the_user_or_the_quota_it_may_end_with_letters_unread(self):
         self.x.run('pause')

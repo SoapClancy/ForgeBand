@@ -187,13 +187,12 @@ def c_end(db, c):
     if not mail.finish(db, c.me):
         print('先别收工，还有没读的信。办完再 band end。')
         return c_inbox(db, c)
-    left, held = '、'.join(mail.left(db, c.me['id'])), device.held(db, c.me)
-    more = [] if people.apart(db, c.me['id']) else work.spare(db, c.me)
-    if more:
-        left += '、' * bool(left) + '没人接的任务 %d 个（band task next）' % len(more)
-    if left and not mail.paused(db, c.me) and not quota.until(db, c.me):
-        left += '。卡住的只停那一件：有哪件不用等人，就别停，接着做。'
-    print('收工了，结束这一轮。' + (left and '没办完的：' + left) + (
+    left, held = mail.left(db, c.me['id']), device.held(db, c.me)
+    go = not (mail.paused(db, c.me) or quota.until(db, c.me) or people.apart(db, c.me['id']))
+    more = work.spare(db, c.me) if go else []
+    left += ['没人接的任务 %d 个（band task next）' % len(more)] * bool(more)
+    print('收工了，结束这一轮。' + ('没办完的：' + '、'.join(left)) * bool(left) + (
+        '。卡住的只停那一件：有哪件不用等人，就别停，接着做。' * bool(left and go)) + (
         held and '还占着 %s：用完了就先关掉、band device release，再结束；下一轮还要用就不用管。' % '、'.join(
             u['name'] for u in held) or ''))
     c.over = True
