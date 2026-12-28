@@ -288,24 +288,30 @@ def note(db, agent, text):
     db.execute('INSERT INTO events (at, agent, body) VALUES (?, ?, ?)', (now(), agent, text))
 
 
-def backups(folder):
+def shelf(root=None):
+    """Where the copies go and what they are called: a team's, or those of what all share."""
+    return (os.path.join(root, BOX, 'backup'), 'band') if root else (
+        os.path.join(local(), 'backup'), 'machine')
+
+
+def backups(folder, what):
     """The copies this tool made, oldest first. By the time of the file: names follow the local
     clock, which goes back an hour in autumn."""
     out = []
     with contextlib.suppress(OSError):
         for name in os.listdir(folder):
-            if re.fullmatch(r'band-\d{8}-\d{6}-\d{3}\.db', name):
+            if re.fullmatch(what + r'-\d{8}-\d{6}-\d{3}\.db', name):
                 with contextlib.suppress(OSError):
                     out.append((os.lstat(os.path.join(folder, name)).st_mtime, name))
     return [name for _, name in sorted(out)]
 
 
-def backup(db, root, keep=10):
+def backup(db, root=None, keep=10):
     """Put a whole copy into backup/, also while others write. It is checked first, or a quietly
     damaged database would push out the good copies. Only a complete one gets a real name.
     Returns what went wrong, if anything."""
-    folder, t = os.path.join(root, BOX, 'backup'), time.time()
-    name = 'band-%s-%03d.db' % (time.strftime('%Y%m%d-%H%M%S', time.localtime(t)), t % 1 * 1000)
+    (folder, what), t = shelf(root), time.time()
+    name = time.strftime(what + '-%Y%m%d-%H%M%S-', time.localtime(t)) + '%03d.db' % (t % 1 * 1000)
     part = os.path.join(folder, 'part-%d-%s' % (os.getpid(), uuid.uuid4().hex))      # nobody has it
     if os.path.islink(folder):      # another project may use it too, and lose its copies here
         return '%s 是通到别处的链接，别的项目可能也在用。换成真的文件夹才备份' % folder
@@ -317,7 +323,7 @@ def backup(db, root, keep=10):
         if found != 'ok':
             return '数据库里有坏的地方（%s），这次没有备份，以前的都留着' % found
         os.replace(part, os.path.join(folder, name))
-        for old in backups(folder)[:-keep]:
+        for old in backups(folder, what)[:-keep]:
             with contextlib.suppress(FileNotFoundError):      # another chat was faster
                 os.remove(os.path.join(folder, old))
     except (OSError, sqlite3.Error) as e:
@@ -331,9 +337,34 @@ def backup(db, root, keep=10):
                         os.remove(left.path)
 
 
+def backup_shared(every=4 * 3600):
+    """The same for what all projects share, but not for every task: ten copies of one hour are no
+    better than one. Who may not write it leaves it to the next. Returns what the user must hear."""
+    folder, what = shelf()
+    try:
+        last = [os.path.getmtime(os.path.join(folder, n)) for n in backups(folder, what)[-1:]]
+        if last and 0 <= time.time() - last[0] < every:      # one from the future does not count
+            return None
+        with contextlib.closing(machine()) as db:
+            return backup(db)
+    except (OSError, sqlite3.OperationalError):
+        return None
+    except sqlite3.DatabaseError as e:
+        return '坏的是' + damaged(e)
+
+
+def damaged(why):
+    """What to say of the one that all projects share. In a copy, who holds what is out of date."""
+    folder, what = shelf()
+    saved = [os.path.join(folder, n) for n in backups(folder, what)[-1:]]
+    return '几个项目共用的 %s（%s）。把它挪走就行（有 machine.db-journal 也一起挪），会自己重建，但留言板从头来%s。占着设备的要重新登记' % (
+        os.path.join(local(), 'machine.db'), why, '；想找回留言，挪走以后再把一份备份复制成 machine.db，'
+        '最新的是 %s，用哪份由用户决定' % saved[0] if saved else '')
+
+
 def broken(root, why):
     box = os.path.join(root, BOX)
-    saved = backups(os.path.join(box, 'backup'))[::-1]
+    saved = backups(*shelf(root))[::-1]
     return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。%s' % (
         why, os.path.join(box, 'band.db'), '没有备份，怎么办由用户决定。' if not saved else
         '备份在 %s，从新到旧：%s\n恢复哪一份由用户决定。恢复时先让所有聊天停下，把 band.db、'
@@ -359,8 +390,7 @@ def failed(root, e):
         with contextlib.suppress(sqlite3.Error), \
                 contextlib.closing(raw(os.path.join(box, 'band.db'), 3)) as db:
             if one(db, 'PRAGMA integrity_check')[0] == 'ok':      # then it is the other one
-                return Stop('团队数据库是好的，坏的是几个项目共用的 %s（%s）。请用户把它挪走，会自己重建；'
-                            '占着设备的要重新登记。' % (os.path.join(local(), 'machine.db'), e))
+                return Stop('团队数据库是好的，坏的是%s。请用户决定，别自己动。' % damaged(e))
         return broken(root, e)
     if isinstance(e, PermissionError) or re.search(
             'readonly|unable to open|not permitted|authorization denied', text):
@@ -441,7 +471,7 @@ def open_box(root, create=False, wait=30):
 
 def machine():
     """What all projects on this computer share. Whoever opens it must be able to do without it:
-    in a sandbox it cannot be written, and nobody makes copies of it."""
+    in a sandbox it cannot be written, and a copy of it may be hours old."""
     path = os.path.join(local(), 'machine.db')
     private(local())
     db = raw(path, 3)
@@ -474,9 +504,9 @@ def projects():
             known.update((real(r[0]), 1) for r in rows(db, 'SELECT root FROM projects'
                                                            ' ORDER BY added'))
     except (OSError, sqlite3.Error) as e:
-        wrong = '项目名单读不出来（%s），可能漏了项目：%s' % (e, os.path.join(local(), 'machine.db'))
-        if type(e) is sqlite3.DatabaseError:      # damaged, not only busy
-            wrong += '。把它挪走就行，各个项目会自己重新登记'
+        wrong = '项目名单读不出来，可能漏了项目。' + (
+            '坏的是' + damaged(e) if type(e) is sqlite3.DatabaseError else      # not only busy
+            '%s（%s）' % (os.path.join(local(), 'machine.db'), e))
     there = [r for r in dict.fromkeys(real(r) for r in list(known))      # one may be a link now
              if os.path.isdir(os.path.join(r, BOX))]
     if twice(there):

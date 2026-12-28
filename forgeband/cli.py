@@ -343,6 +343,9 @@ def c_task(db, c):
         else:
             with contextlib.suppress(sqlite3.Error):      # the next one that is closed does it
                 clean.words(db)
+        shared = base.backup_shared()
+        if shared:
+            print('共用数据库没备份成：%s。请告诉用户。' % shared)
         for line in clean.files(db, c.root, a.id, here) + clean.size(c.root):
             print(line)
 
