@@ -124,7 +124,7 @@ class Between(Case):
         too, and write the new pair here."""
         here = os.path.dirname(os.path.realpath(base.__file__))
         rules = hashlib.sha256(base.read(os.path.join(here, 'rules.md')).encode()).hexdigest()
-        self.assertEqual((base.VERSION, rules[:12]), ('0.6.8', 'cdf88f4861ed'))
+        self.assertEqual((base.VERSION, rules[:12]), ('0.6.9', '5d524f05601e'))
         skill = base.read(os.path.join(here, '..', 'skill', 'SKILL.md'))
         self.assertEqual(skill.count(base.VERSION), 2)
 

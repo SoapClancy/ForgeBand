@@ -108,6 +108,19 @@ class Turns(Live):
         self.assertIn('收工了', out)
         self.assertIn('未读 1', out)
 
+    def test_the_end_says_what_could_go_on(self):
+        """The user: one thing that waits, also for the user, is no reason to stop with the rest."""
+        self.assertNotIn('接着做', self.x.run('end'))
+        self.a.run('task', 'add', '做首页')
+        self.a.run('task', 'add', '只给设计', '--role', '设计')
+        out = self.x.run('end')
+        self.assertIn('没人接的任务 1 个', out)
+        self.assertIn('卡住的只停那一件', out)
+        self.x.run('task', 'claim', 1)
+        self.assertIn('没办完的：任务 1。卡住的只停那一件', self.x.run('end'))
+        self.x.run('pause')
+        self.assertNotIn('接着做', self.x.run('end'))      # it is to stop
+
     def test_stopped_by_the_user_or_the_quota_it_may_end_with_letters_unread(self):
         self.x.run('pause')
         with contextlib.closing(self.db()) as db:

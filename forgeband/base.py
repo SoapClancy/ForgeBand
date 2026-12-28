@@ -10,7 +10,7 @@ import struct
 import time
 import uuid
 
-VERSION = '0.6.8'
+VERSION = '0.6.9'
 SCHEMA = 1
 BOX = '.forgeband'
 CODE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))

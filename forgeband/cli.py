@@ -188,6 +188,11 @@ def c_end(db, c):
         print('先别收工，还有没读的信。办完再 band end。')
         return c_inbox(db, c)
     left, held = '、'.join(mail.left(db, c.me['id'])), device.held(db, c.me)
+    more = [] if people.apart(db, c.me['id']) else work.spare(db, c.me)
+    if more:
+        left += '、' * bool(left) + '没人接的任务 %d 个（band task next）' % len(more)
+    if left and not mail.paused(db, c.me) and not quota.until(db, c.me):
+        left += '。卡住的只停那一件：有哪件不用等人，就别停，接着做。'
     print('收工了，结束这一轮。' + (left and '没办完的：' + left) + (
         held and '还占着 %s：用完了就先关掉、band device release，再结束；下一轮还要用就不用管。' % '、'.join(
             u['name'] for u in held) or ''))

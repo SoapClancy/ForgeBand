@@ -128,15 +128,19 @@ def claim(db, me, i, workdir):
     return task(db, i)
 
 
-def claim_next(db, me, workdir):
-    """The oldest task without an owner in the team that fits my roles. Only one gets it."""
-    with tx(db):
-        running(db, me)
-        t = one(db, "SELECT id, owner FROM tasks WHERE (state = 'open' OR state = 'doing' AND"
+def spare(db, me):
+    """The tasks without an owner in the team that fit my roles, the oldest first."""
+    return rows(db, "SELECT id, owner FROM tasks WHERE (state = 'open' OR state = 'doing' AND"
                     ' owner IN (SELECT id FROM agents WHERE left_at IS NOT NULL))'
                     ' AND (role IS NULL OR role IN (SELECT role FROM roles WHERE agent = ?)) AND'
                     ' NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent = tasks.id AND c.state'
-                    " NOT IN ('closed', 'dropped')) ORDER BY id LIMIT 1", me['id'])
+                    " NOT IN ('closed', 'dropped')) ORDER BY id", me['id'])
+
+
+def claim_next(db, me, workdir):
+    """Only one gets it."""
+    with tx(db):
+        t = running(db, me) or next(iter(spare(db, me)), None)
         if t:
             _take(db, me, t['id'], workdir, t['owner'] and one(
                 db, 'SELECT * FROM agents WHERE id = ?', t['owner']))
