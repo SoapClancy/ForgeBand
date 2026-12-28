@@ -139,10 +139,16 @@ def c_join(db, c):
         if part:
             print('\n' + part)
     if most and not apart:
-        db.execute('UPDATE agents SET rules = NULL WHERE id = ?', (i,))
-        print(tr('\n还没完：规则要单独看，不然会被截断。现在运行 %s rules，照着做。') % mail.command(
-            c.root, c.as_name))
+        in_pieces(db, c)
     print()
+
+
+def in_pieces(db, c):
+    with tx(db):
+        db.execute('UPDATE agents SET rules = NULL WHERE id = ?', (c.me['id'],))
+        db.execute('DELETE FROM meta WHERE key = ?', ('rules-%d' % c.me['id'],))
+    print(tr('\n还没完：规则要单独看，不然会被截断。现在运行 %s rules，照着做。') % mail.command(
+        c.root, c.as_name))
 
 
 def c_leave(db, c):
@@ -169,6 +175,8 @@ def c_role(db, c):
         base.note(db, c.me['id'], tr('%s角色：%s') % (
             tr('放下') if c.a.drop else tr('担任'), tr('、').join(c.a.roles)))
     if was and not people.apart(db, c.me['id']):
+        if people.adapter(c.me).MOST:
+            return in_pieces(db, c)
         print(rules_text(db, c.me, c.as_name, c.root))      # it has never seen those
     print(cards(db, c.me, c.root) or tr('你现在没有角色'))
 
@@ -186,15 +194,18 @@ def c_state(db, c):
 def c_rules(db, c):
     some = pages(c.me, rules_text(db, c.me, c.as_name, c.root) + '\n\n' + cards(
         db, c.me, c.root))
-    n = min(max(c.a.part or 1, 1), len(some))
+    key = 'rules-%d' % c.me['id']
+    was = (base.get(db, key) or '').split()      # in order, or one would be left out
+    n = min(max(c.a.part or 1, 1), len(some), (int(was[1]) if was[:1] == [base.VERSION] else 0) + 1)
     print(some[n - 1].strip('\n'))
     if n < len(some):
+        base.put(db, key, '%s %d' % (base.VERSION, n))
         return print(tr('\n还没完，单独运行：%s rules %d') % (mail.command(c.root, c.as_name), n + 1))
     db.execute('UPDATE agents SET rules = ? WHERE id = ?', (base.VERSION, c.me['id']))
 
 
 def c_inbox(db, c):
-    if c.a.id:
+    if getattr(c.a, 'id', None):      # `end` hands out letters too
         m = one(db, 'SELECT * FROM mailbox WHERE id = ? AND recipient = ?', c.a.id, c.me['id'])
         if not m:
             raise Stop(tr('没有给你的信 %d') % c.a.id)
@@ -230,7 +241,7 @@ def deaf(db, c):
     if not me['wake_ok'] or people.adapter(me).PUSH and me['session'] or (      # others wake it
             people.apart(db, me['id']) or mail.paused(db, me)):
         return False
-    if db.execute('DELETE FROM meta WHERE key = ?', (key,)).rowcount:
+    if base.get(db, key):
         return False
     for _ in range(16):      # what was started a moment ago needs some seconds
         if mail.reachable(db, me):
@@ -248,10 +259,11 @@ def c_end(db, c):
     if not mail.finish(db, c.me):
         print(tr('先别收工，还有没读的信。办完再 band end。'))
         return c_inbox(db, c)
+    db.execute('DELETE FROM meta WHERE key = ?', ('deaf-%d' % c.me['id'],))
     left, held = mail.left(db, c.me['id']), device.held(db, c.me)
     go = not (mail.paused(db, c.me) or quota.until(db, c.me) or people.apart(db, c.me['id']))
-    more = work.spare(db, c.me, not set(people.roles_of(db, c.me['id'])) <= {'review', 'research'}
-                      ) if go else []
+    roles = set(people.roles_of(db, c.me['id']))
+    more = work.spare(db, c.me, not roles or bool(roles - {'review', 'research'})) if go else []
     left += [tr('没人接的任务 %d 个（band task next）') % len(more)] * bool(more)
     print(tr('收工了，结束这一轮。') + (tr('没办完的：') + tr('、').join(left)) * bool(left) + (
         tr('。卡住的只停那一件：有哪件不用等人，就别停，接着做。') * bool(left and go)) + (

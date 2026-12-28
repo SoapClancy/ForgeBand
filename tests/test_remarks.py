@@ -164,8 +164,22 @@ class Pieces(Case):
         self.assertIn('规则有新版', x.run('who'))
         x.run('rules')
         self.assertIn('规则有新版', x.run('who'))      # there was more
-        x.run('rules', 2)
+        self.assertNotIn('还没完', x.run('rules', 2))
         self.assertNotIn('规则有新版', x.run('who'))
+        self.assertNotIn('还没完', x.run('rules', 2))      # it may look again
+        x.run('join')      # it starts over, also if it had read the first one before
+        self.assertIn('rules 2', x.run('rules', 2))
+        self.assertIn('规则有新版', x.run('who'))
+        self.assertNotIn('还没完', x.run('rules', 2))
+
+    def test_who_only_used_simulators_gets_them_in_pieces_too(self):
+        x = self.chat('gemini-1', ANTIGRAVITY_ROOT_CONVERSATION_ID='gemini-1')
+        self.assertNotIn('还没完', x.run('join', '--role', '只用模拟器'))
+        self.assertNotIn('规则有新版', x.run('who'))
+        out = x.run('role', '审查')
+        self.assertIn('还没完', out)
+        self.assertLess(len(out.encode()), 9500)
+        self.assertIn('规则有新版', x.run('who'))
 
     def test_others_read_it_all_at_once(self):
         out = self.chat('claude-1').run('join', '--role', '审查')
