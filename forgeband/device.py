@@ -342,7 +342,8 @@ def release(db, agent, words, leave_on=False, here=False, at=None):
         there = not leave_on and any(SIM.match(u['thing']) for u in mine) and simulators()[0] or {}
         on = [u['thing'] for u in mine if there.get(u['thing'], {}).get('on')]
         if on:
-            raise Stop(tr('还开着，先关掉再放，不然别人领不到：\n%s\n不是你开的、不该你关，就加 --leave-on')
+            raise Stop(tr('还开着，先关掉再放，不然别人领不到：\n%s\n你自己装的测试应用不要了，'
+                          '关之前先卸载（数据会一起没了）。不是你开的、不该你关，就加 --leave-on')
                        % '\n'.join('xcrun simctl shutdown ' + x for x in on))
         mine = [u for u in mine if all_.execute('DELETE FROM uses WHERE (thing, who, root, since)'
                 ' = (:thing, :who, :root, :since)', dict(u)).rowcount]      # if nothing changed it

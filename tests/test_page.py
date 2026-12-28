@@ -215,7 +215,13 @@ class Script(unittest.TestCase):
             // its task is not counted twice, and one that somebody else has is
             const fix = hand("T", { job: "fix", task: 1, do: "在改" }), jobs = () => document.querySelectorAll(".job").length;
             same([said({ ...busy, hands: [fix] }, [t])[0], jobs()], ["在干活在改：T", 1]);
-            same([said({ ...busy, hands: [fix, hand("看颜色")] }, [{ ...t, owner: "别人" }])[0], jobs()], ["在干活　手上 2 件在改：T", 2]);""")
+            same([said({ ...busy, hands: [fix, hand("看颜色")] }, [{ ...t, owner: "别人" }])[0], jobs()], ["在干活　手上 2 件在改：T", 2]);
+            // a letter opens where it stands, one with work to do opens the task
+            said({ ...busy, hands: [hand("很长的信", { letter: 7 }), hand("另一封", { letter: 8 })] });
+            const whole = () => document.querySelectorAll(".job").map(j => !!j.querySelector(".whole")), tap = n => { document.querySelectorAll(".job")[n].click(); settle(); };
+            same(whole(), [false, false]); tap(0); same([whole(), id("side").hidden], [[true, false], true]);
+            refresh(); same(whole(), [true, false]); tap(0); same(whole(), [false, false]);
+            said({ ...busy, hands: [{ ...fix, letter: 9 }] }, [{ ...t, owner: "别人" }]); tap(0); same(id("side").hidden, false);""")
 
     def test_only_what_it_has_not_seen_can_be_taken_back(self):
         self.js("""

@@ -4,6 +4,7 @@ import contextlib
 import os
 import sqlite3
 import sys
+import time
 
 from . import base, board, clean, device, mail, people, quota, view, waiting, work
 from .base import Stop, now, one, rows, tr, tx
@@ -14,10 +15,23 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 def rules_text(db, agent, as_name, root):
     if people.apart(db, agent['id']):      # its card says it all
         return tr('规则 %s（命令都写成 %s …）') % (base.VERSION, mail.command(root, as_name))
-    text = base.page('rules.md')
-    notes = tr(people.adapter(agent).NOTES).format(band=mail.command(root, as_name))
     return with_tmp(root, tr('规则 %s（命令都写成 %s …）\n%s\n\n你这家的特点\n%s') % (
-        base.VERSION, mail.command(root, as_name), text, notes))
+        base.VERSION, mail.command(root, as_name), base.page('rules.md'),
+        notes(agent, as_name, root)))
+
+
+def notes(agent, as_name, root):
+    return tr(people.adapter(agent).NOTES).format(band=mail.command(root, as_name))
+
+
+def pages(agent, text):
+    """Some apps leave out the middle of what a command prints: then it comes in pieces."""
+    most, out = people.adapter(agent).MOST, ['']
+    for line in text.split('\n'):
+        if most and out[-1] and len((out[-1] + line).encode()) > most:
+            out.append('')
+        out[-1] += line + '\n'
+    return out
 
 
 def with_tmp(root, text):
@@ -52,6 +66,13 @@ def status(db, agent, as_name, over=False):
 
 def text_of(value):
     return sys.stdin.read().strip() if value == '-' else value
+
+
+def lengthy(text):
+    n = view.tokens(text or '')
+    if n > 500:
+        print(tr('写了约 %d token，有点长，对方读它也花额度。下次信里只留要点（改了什么、要看哪里、没试过什么），'
+                 '其余写进文件，给个位置。') % n)
 
 
 def told(db, ids):
@@ -111,10 +132,16 @@ def c_join(db, c):
     if not people.roles_of(db, i):
         print(tr('你还没有角色：band role %s（可以几个）') % '/'.join(
             t for t, _ in people.role_cards().values()))
-    for part in (rules_text(db, c.me, c.as_name, c.root), cards(db, c.me, c.root),
-                 sims() if people.apart(db, i) else view.page(db, c.root, c.me)):
+    apart, most = people.apart(db, i), people.adapter(c.me).MOST
+    for part in ([notes(c.me, c.as_name, c.root)] if most and not apart else [
+            rules_text(db, c.me, c.as_name, c.root), cards(db, c.me, c.root)]) + [
+                sims() if apart else view.page(db, c.root, c.me)]:
         if part:
             print('\n' + part)
+    if most and not apart:
+        db.execute('UPDATE agents SET rules = NULL WHERE id = ?', (i,))
+        print(tr('\n还没完：规则要单独看，不然会被截断。现在运行 %s rules，照着做。') % mail.command(
+            c.root, c.as_name))
     print()
 
 
@@ -157,18 +184,29 @@ def c_state(db, c):
 
 
 def c_rules(db, c):
+    some = pages(c.me, rules_text(db, c.me, c.as_name, c.root) + '\n\n' + cards(
+        db, c.me, c.root))
+    n = min(max(c.a.part or 1, 1), len(some))
+    print(some[n - 1].strip('\n'))
+    if n < len(some):
+        return print(tr('\n还没完，单独运行：%s rules %d') % (mail.command(c.root, c.as_name), n + 1))
     db.execute('UPDATE agents SET rules = ? WHERE id = ?', (base.VERSION, c.me['id']))
-    print(rules_text(db, c.me, c.as_name, c.root))
-    print('\n' + cards(db, c.me, c.root))
 
 
 def c_inbox(db, c):
+    if c.a.id:
+        m = one(db, 'SELECT * FROM mailbox WHERE id = ? AND recipient = ?', c.a.id, c.me['id'])
+        if not m:
+            raise Stop(tr('没有给你的信 %d') % c.a.id)
+        return print(view.message(db, m))
     old, new = mail.inbox(db, c.me['id'])
     for head, some in (tr('你上次没做完的（先看看是不是其实已经做了，做了就 band done 编号）：'), old), (tr('新的：'), new):
         if some:
             print(head)
         for m in some:
-            print(view.message(db, m) + (view.already_done(db, c.me['id'], m) if m in old else ''))
+            again = m in old
+            print(view.message(db, m, again) + (
+                view.already_done(db, c.me['id'], m) if again else ''))
     if not old and not new:
         print(tr('没有信'))
     print(board.heard(db, c.me), end='')
@@ -186,13 +224,34 @@ def c_inbox(db, c):
         print(hint)
 
 
+def deaf(db, c):
+    """Letters have woken it before, and now nothing listens: said once, then it may end."""
+    me, key = c.me, 'deaf-%d' % c.me['id']
+    if not me['wake_ok'] or people.adapter(me).PUSH and me['session'] or (      # others wake it
+            people.apart(db, me['id']) or mail.paused(db, me)):
+        return False
+    if db.execute('DELETE FROM meta WHERE key = ?', (key,)).rowcount:
+        return False
+    for _ in range(16):      # what was started a moment ago needs some seconds
+        if mail.reachable(db, me):
+            return False
+        time.sleep(0.5)
+    base.put(db, key, now())
+    return True
+
+
 def c_end(db, c):
+    if deaf(db, c):
+        return print(tr('先别收工：你没在收信，结束以后来信叫不醒你。先在后台运行 %s watch，再 band end。\n'
+                        '用户让你别听了，或者实在开不了：直接再运行一次 band end。') % mail.command(
+                            c.root, c.as_name))
     if not mail.finish(db, c.me):
         print(tr('先别收工，还有没读的信。办完再 band end。'))
         return c_inbox(db, c)
     left, held = mail.left(db, c.me['id']), device.held(db, c.me)
     go = not (mail.paused(db, c.me) or quota.until(db, c.me) or people.apart(db, c.me['id']))
-    more = work.spare(db, c.me) if go else []
+    more = work.spare(db, c.me, not set(people.roles_of(db, c.me['id'])) <= {'review', 'research'}
+                      ) if go else []
     left += [tr('没人接的任务 %d 个（band task next）') % len(more)] * bool(more)
     print(tr('收工了，结束这一轮。') + (tr('没办完的：') + tr('、').join(left)) * bool(left) + (
         tr('。卡住的只停那一件：有哪件不用等人，就别停，接着做。') * bool(left and go)) + (
@@ -229,6 +288,7 @@ def c_send(db, c):
                       c.a.task or m and m['task'], m and m['candidate'], reply_to=c.a.re)
     print(tr('信 %d 已存好，给 %s') % (n, tr('、').join(people.name_of(db, i) for i in ids)) + (
         tr('：') + why if why else ''))
+    lengthy(body)
     return [] if c.a.info else ids
 
 
@@ -359,8 +419,10 @@ def c_task(db, c):
 
 
 def c_deliver(db, c):
-    v, asked, dirty = work.deliver(db, c.me, c.a.id, c.a.commit, os.getcwd(), text_of(c.a.note),
+    note = text_of(c.a.note)
+    v, asked, dirty = work.deliver(db, c.me, c.a.id, c.a.commit, os.getcwd(), note,
                                    c.a.to, c.a.re or ())
+    lengthy(note)
     print(tr('任务 %d 已交付：%s') % (c.a.id, v['version'] or tr('（没有提交号）')))
     if dirty:
         print(tr('注意：工作目录里还有没提交的改动，不在这个版本里。'))
@@ -378,8 +440,9 @@ def c_review(db, c):
     a = c.a
     if a.ok == a.change:
         raise Stop(tr('--ok 和 --change 选一个'))
-    left = work.review(db, c.me, a.id, a.commit, a.ok, text_of(a.body), a.issue or (),
-                       a.close or (), a.angle)
+    body = text_of(a.body)
+    left = work.review(db, c.me, a.id, a.commit, a.ok, body, a.issue or (), a.close or (), a.angle)
+    lengthy(body)
     print(tr('记下了。') + (tr('还差：%s') % tr('；').join(left.values()) if left else tr(
         '任务 %d 可以收尾了。') % a.id))
     if a.change and work.again(db, a.id):
@@ -395,8 +458,9 @@ def c_review(db, c):
 def c_item(db, c):
     a, do = c.a, c.a.do
     if do == 'list':
-        sql = 'SELECT * FROM items ORDER BY id' if a.all else view.ITEMS
-        print('\n'.join(view.items(db, c.me, sql)) or tr('没有条目'))
+        some = [('', view.items(db, c.me, 'SELECT * FROM items ORDER BY id'))] if a.all else [
+            (tr('%s（%d）') % (h, len(x)) + '\n', x) for h, x in view.heaps(db, c.me)]
+        print('\n'.join(h + '\n'.join(x) for h, x in some) or tr('没有条目'))
         return
     if do == 'show':
         i = one(db, 'SELECT * FROM items WHERE id = ?', a.id)
@@ -453,8 +517,8 @@ def parser():
     cmd('role', tr('担任或放下角色'), ('roles', {'nargs': '+'}), ('--drop', flag))
     cmd('who', tr('谁在'))
     cmd('state', tr('现在怎么样，一页'))
-    cmd('rules', tr('规则全文'))
-    cmd('inbox', tr('收信'))
+    cmd('rules', tr('规则全文'), ('part', dict(num, nargs='?', help=tr('第几段，太长才分段'))))
+    cmd('inbox', tr('收信；写编号就再看那封的全文'), ('id', dict(num, nargs='?')))
     cmd('send', tr('发信'), ('body', text), ('--to', {}), ('--re', num), ('--task', num),
         ('--info', dict(flag, help=tr('只是知会，不叫醒对方'))))
     cmd('end', tr('收工：这一轮的最后一条命令。有没读的信就先给你'))

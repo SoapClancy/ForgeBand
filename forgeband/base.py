@@ -15,7 +15,7 @@ import time
 import uuid
 import zoneinfo
 
-VERSION = '0.7.0'
+VERSION = '0.7.1'
 SCHEMA = 1
 BOX = '.forgeband'
 CODE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))

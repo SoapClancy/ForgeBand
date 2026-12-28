@@ -2,10 +2,10 @@
 name: forgeband
 description: Several AI chats (Claude, ChatGPT or others) work together in one project, sharing out tasks, reviewing each other, exchanging letters and going on when the quota is back; or they only share simulators. Use it when the user says ForgeBand, band, let several AIs work together, join the team, or take over from another chat.
 metadata:
-  version: "0.7.0"
+  version: "0.7.1"
 ---
 
-# ForgeBand 0.7.0
+# ForgeBand 0.7.1
 
 The tool prints the rules and where things stand; they are not repeated here.
 

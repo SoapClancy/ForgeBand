@@ -11,6 +11,7 @@ ACCOUNT = None     # chats that share one quota share this name. None: every cha
 OTHERS = ()        # further quotas, for some of its models: `account` says which chat uses one
 PUSH = False       # True: an idle chat can be woken from outside with wake()
 SKILLS = '~/.agents/skills'
+MOST = None        # bytes a command may print before the app leaves out the middle. None: enough
 MANUAL_QUOTA = False       # True: only the chat itself can look its quota up, and has to tell
 ICON = None        # a picture in its installed app, shown beside the name. None: a letter
 

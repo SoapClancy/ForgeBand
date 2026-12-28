@@ -148,10 +148,19 @@ def item_line(i, whole=False):
             '\n' + i['body'] if whole and i['body'] else '')
 
 
-ITEMS = "SELECT * FROM items WHERE state != 'closed' ORDER BY severity IS NOT 'block'," \
-        " disputed DESC, kind != 'issue', id"
+HEAPS = '没修好的', '等确认的', '待办', '决定'
+ITEMS = "SELECT *, CASE WHEN state = 'fixed' THEN 1 WHEN kind = 'issue' THEN 0 WHEN kind =" \
+        " 'decision' THEN 3 ELSE 2 END AS heap FROM items WHERE state != 'closed' ORDER BY heap," \
+        " severity IS NOT 'block', disputed DESC, id"
 TASKS = "SELECT * FROM tasks WHERE state NOT IN ('closed', 'dropped')" \
         ' ORDER BY coalesce(parent, id), id'
+
+
+def heaps(db, me):
+    """What is not closed, by what it asks for: in one heap nobody sees what is left to do."""
+    lines = list(zip([i['heap'] for i in rows(db, ITEMS)], items(db, me, ITEMS)))
+    some = [(tr(h), [x for k, x in lines if k == n]) for n, h in enumerate(HEAPS)]
+    return [(h, found) for h, found in some if found]
 
 
 def page(db, root, me=None, after=''):
@@ -166,10 +175,13 @@ def page(db, root, me=None, after=''):
     events = [tr('%s %s：%s') % (
         base.clock(e['at']), people.name_of(db, e['agent']), short(e['body']))
               for e in rows(db, 'SELECT * FROM events ORDER BY id DESC LIMIT 6')]
+    open_ = heaps(db, me)
     parts = [(tr('需要用户'), needs_user(db, team), 'band state'),
              (tr('谁在'), [team_line(v) for v in team], 'band who'),
-             (tr('没关闭的任务'), tasks, 'band task list'), (tr('没关闭的条目'), items(db, me, ITEMS),
-             'band item list'), (tr('你发出的，还没做完'), mine, None), (tr('最近'), events, None)]
+             (tr('没关闭的任务'), tasks, 'band task list'),
+             (tr('没关闭的条目：') + tr('、').join('%s %d' % (h, len(x)) for h, x in open_),
+              sum((x for _, x in open_), []), 'band item list'),
+             (tr('你发出的，还没做完'), mine, None), (tr('最近'), events, None)]
     size = 40
     while True:
         out = [tr('项目 %s（%s）%s') % (os.path.basename(root), root, tr('｜用户叫停中') * bool(
@@ -187,7 +199,8 @@ def page(db, root, me=None, after=''):
         size -= 3
 
 
-def message(db, m):
+def message(db, m, again=False):
+    """`again`: its reader has had the whole of it before."""
     who = people.name_of(db, m['sender']) if m['sender'] or m['kind'] == 'user' else tr('工具')
     head = tr('信 %d｜%s｜%s') % (m['id'], who, base.clock(m['created']))
     if m['kind'] == 'test':
@@ -207,8 +220,11 @@ def message(db, m):
         head += tr('｜回复信 %d') % m['reply_to']
     # what it quotes must not look like a letter of its own, least of all like one from the user
     more = m['job'] == 'review' and c and work.since_review(db, m['recipient'], c)
-    return head + ''.join('\n' + re.sub('(?m)^(?=(信|Letter) *\\d+ *[｜|])', '> ', x)
-                          for x in (m['body'], more) if x)
+    text = ''.join('\n' + re.sub('(?m)^(?=(信|Letter) *\\d+ *[｜|])', '> ', x)
+                   for x in (m['body'], more) if x)
+    if again and len(text) > 200:
+        text = '\n' + short(text, 80) + tr('\n（上次给你看过，全文：band inbox %d）') % m['id']
+    return head + text
 
 
 def already_done(db, me_id, m):

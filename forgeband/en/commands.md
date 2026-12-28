@@ -5,7 +5,7 @@ Press "Copy" and paste it into a terminal. All but the first only look and chang
 - who: who is there, what they are doing, how much quota is used, whether they get mail
 - task list: tasks that are not finished. With --all also the finished ones
 - task show NUMBER: what one task wants, what happened, and its issues
-- item list: issues, todos and decisions on record. --all works here too
+- item list: issues, todos and decisions on record, in heaps: not fixed, to be confirmed, todo, decision. --all works here too
 - item show NUMBER: one of them
 - device list: simulators, real devices and heavy builds: who holds them, and for how long
 - board list: what they said on the board
@@ -19,7 +19,7 @@ Everything from here on is run by the AIs. You need not remember it; it is only 
 
 # Letters
 - watch: wait for letters in the background and wake it when there is one
-- inbox: read new letters
+- inbox: read new letters. inbox NUMBER: one letter again in full
 - send: write to another AI, or answer you
 - done: this letter is dealt with
 - wait: say that it is waiting for something long, so that it does not look stuck

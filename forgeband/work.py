@@ -129,13 +129,15 @@ def claim(db, me, i, workdir):
     return task(db, i)
 
 
-def spare(db, me):
-    """The tasks without an owner in the team that fit my roles, the oldest first."""
+def spare(db, me, any_=True):
+    """The tasks without an owner in the team that fit my roles, the oldest first. `any_`: also
+    those that name no role."""
     return rows(db, "SELECT id, owner FROM tasks WHERE (state = 'open' OR state = 'doing' AND"
                     ' owner IN (SELECT id FROM agents WHERE left_at IS NOT NULL))'
-                    ' AND (role IS NULL OR role IN (SELECT role FROM roles WHERE agent = ?)) AND'
+                    ' AND (role IS NULL AND ? OR role IN (SELECT role FROM roles WHERE agent = ?))'
+                    ' AND'
                     ' NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent = tasks.id AND c.state'
-                    " NOT IN ('closed', 'dropped')) ORDER BY id", me['id'])
+                    " NOT IN ('closed', 'dropped')) ORDER BY id", any_, me['id'])
 
 
 def claim_next(db, me, workdir):

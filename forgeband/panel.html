@@ -138,7 +138,7 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .node, .job { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; text-align: left; background: var(--page); border-radius: 12px; padding: 9px 13px; }
 .node { font-size: 14px; }
 .node.nobody, .node.still { border: 1px solid var(--line); cursor: default; } .node.nobody { border-style: dashed; color: var(--soft); } .whose { display: none; }
-.job .short { flex: 1; min-width: 0; white-space: normal; }
+.job .short, .job .whole { flex: 1; min-width: 0; white-space: normal; }
 .job.part { margin-left: 26px; width: calc(100% - 26px); }
 .job.shown, .node.shown { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .job .who { display: none; }
@@ -621,7 +621,7 @@ function things(p, a) {      // what the row counts, and the picture shows
   const own = p.tasks.filter(t => t.owner === a.name), asked = p.tasks.filter(t => t.owner !== a.name && t.waits.includes(a.name));
   return [...own.map(t => task(t, t.waits.length ? T("等审查") : t.stand, t.waits.length ? t.waits : t.mood === "wait" && t.stand === T("还没人审") ? [t.stand] : [], true)),
     ...asked.map(t => task(t, (its(t) || { do: T("等它审") }).do, t.owner ? [t.owner] : [])),
-    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, stand: x.do, on: [x.who], click: x.task ? () => show({ project: p.path, task: x.task }) : () => talkTo(p, a) }))];
+    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, stand: x.do, on: [x.who], whole: "letter" + p.path + x.letter, click: () => { if (x.job) return show({ project: p.path, task: x.task }); const k = "letter" + p.path + x.letter; opened[k] = !opened[k]; draw(last, true); } }))];
 }
 function map(p) {
   const a = front(p);
@@ -642,8 +642,8 @@ function map(p) {
   if (!few.length) put(h("div", "job nobody", T("手上没有登记着的事")), 2, 2, 1);
   few.forEach((x, i) => {
     const near = i && x.part && [few[i - 1].id, few[i - 1].part].includes(x.part);
-    const e = put(button([mark(x.mood), h("span", "short", x.text), h("span", "small", x.stand), h("span", "small who", [x.mine ? "" : x.on[0], x.stand].filter(Boolean).join(T("，")))],
-      x.click, "job" + (near ? " part" : "") + (x.id && isShown(p, "task", x.id) ? " shown" : ""), "task" + p.path + (x.id || "letter" + i)), 2, i + 2, 1);
+    const e = put(button([mark(x.mood), h("span", opened[x.whole] ? "whole" : "short", x.text), h("span", "small", x.stand), h("span", "small who", [x.mine ? "" : x.on[0], x.stand].filter(Boolean).join(T("，")))],
+      x.click, "job" + (near ? " part" : "") + (x.id && isShown(p, "task", x.id) ? " shown" : ""), x.whole || "task" + p.path + x.id), 2, i + 2, 1);
     e.title = x.text;
     lines.push([left, e, { busy: "--good", fix: "--warn" }[x.mood] || "--faint", false]);
     for (const w of x.on) {

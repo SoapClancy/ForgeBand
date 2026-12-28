@@ -158,7 +158,8 @@ def hands(db, v, busy):
                       ' ORDER BY m.id', v['agent']['id']):
         who = tr('你') if m['kind'] == 'user' else tr('工具')
         out.append({'task': m['task'], 'job': m['job'], 'do': do(m['job'] or m['kind'], m['read']),
-                    'text': m['title'] if m['job'] else view.short(m['body'], 160), 'at': m['read'],
+                    'text': m['title'] if m['job'] else view.short(m['body'], 1500),
+                    'at': m['read'], 'letter': m['id'],
                     'who': people.name_of(db, m['sender']) if m['sender'] else who})
     return sorted(out, key=lambda x: -(x['at'] or 0))
 

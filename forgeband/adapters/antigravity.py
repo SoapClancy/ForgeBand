@@ -14,6 +14,7 @@ from .generic import stamp
 PROVIDER = ACCOUNT = 'gemini'
 OTHERS = ('gemini · claude',)      # no chat can have a name with spaces
 SKILLS = '~/.gemini/config/skills'
+MOST = 8500        # measured: of 14.5 KB it showed 9.9, without the middle
 ICON = '/Applications/Gemini.app/Contents/Resources/AppIcon.icns'
 STEPS = ('USER_INPUT', 'PLANNER_RESPONSE', 'GENERIC', 'SYSTEM_MESSAGE')      # seen so far
 ASK = 600      # look the quota up at most this often
