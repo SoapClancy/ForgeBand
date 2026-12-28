@@ -382,6 +382,8 @@ def c_review(db, c):
                        a.close or (), a.angle)
     print(tr('记下了。') + (tr('还差：%s') % tr('；').join(left.values()) if left else tr(
         '任务 %d 可以收尾了。') % a.id))
+    if a.change and work.again(db, a.id):
+        print(work.again(db, a.id))
     owner = work.task(db, a.id)['owner']
     if not left and one(db, 'SELECT left_at FROM agents WHERE id = ?', owner)[0]:
         print(tr('负责人已经交班：你可以 band task claim %d，再收尾。') % a.id)

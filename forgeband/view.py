@@ -66,6 +66,15 @@ def needs_user(db, team):
                       " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"
                       " coalesce(t.risk, 'high') = 'high')"):
         out.append(tr('定一下：%s（双方谈不拢）') % short(i['title']))
+    for t in rows(db, "SELECT * FROM tasks WHERE state NOT IN ('closed', 'dropped')"):
+        c = work.live(db, t['id'])      # until it passes, or there is another version
+        bad = c and [r['created'] for r in work.verdicts(db, c) if r['verdict'] == 'change']
+        if bad and work.returned(db, t['id']) > 2:
+            said = one(db, 'SELECT body FROM says WHERE task = ? AND created >= ? AND %s ORDER BY'
+                       ' id DESC' % base.begins(*work.FOR_USER), t['id'], min(bad))
+            out.append(tr('第 %d 次没过审查：%s（%s）。%s') % (work.returned(db, t['id']), short(
+                t['title']), people.name_of(db, t['owner']), short(said[0], 400) if said else tr(
+                    '它还没写卡在哪')))
     for t in rows(db, "SELECT * FROM tasks WHERE state = 'delivered'"):
         if work.lacking(db, t) > len(work.reviewers(db, t)) and not all(v['paused'] for v in team):
             out.append(tr('再开一个聊天来审：%s（能审它的人不够）') % short(t['title']))

@@ -153,6 +153,20 @@ class English(Case):
         self.assertEqual(HAN.findall(out), [], out)
         return out
 
+    def test_what_the_user_reads_when_it_fails_three_times(self):
+        a, b = self.chat('claude-1').join(), self.chat('claude-2').join()
+        self.say(a, 'task', 'add', 'Sort')
+        self.say(a, 'task', 'claim', 1)
+        for n in '123':
+            v = self.commit(n)
+            self.say(a, 'inbox')
+            self.say(a, 'deliver', 1, '--commit', v)
+            out = self.say(b, 'review', 1, '--commit', v, '--change', '--issue', 'block: Empty lists fail')
+        begin = re.search(r'begin with "([^"]+)" or "([^"]+)"', out).groups()
+        for head in begin:      # word for word, or the page would not know it
+            self.say(a, 'task', 'note', 1, head + ' it fails on empty lists')
+            self.assertIn(head + ' it fails on empty lists', self.say(a, 'state'))
+
     def test_from_joining_to_closing(self):
         a, b = self.chat('claude-1').join('--role', 'build'), self.chat('acme-1').join('--role', 'Review')
         self.assertIn('At the start of each turn', self.say(a, 'join'))

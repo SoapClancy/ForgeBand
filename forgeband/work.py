@@ -12,6 +12,7 @@ SEVERITY = {'挡住': 'block', '一般': 'normal', '小': 'minor'}
 KIND = {'问题': 'issue', '待办': 'todo', '功能': 'feature', '路线图': 'roadmap', '决定': 'decision'}
 NEEDED = {'low': 0, 'normal': 1, 'high': 2}      # reviewers who did not write it
 STATE = {'open': '没人接', 'doing': '在做', 'delivered': '已交付', 'closed': '已关闭', 'dropped': '不做了'}
+FOR_USER = '等你定', '接着在改，有空看一眼'      # how a note for the user begins
 
 
 def key(table, text, what):
@@ -432,6 +433,22 @@ def missing(db, t):
     return out
 
 
+def returned(db, i):
+    return one(db, "SELECT count(DISTINCT candidate) FROM reviews JOIN candidates c ON c.id ="
+                   " candidate WHERE task = ? AND verdict = 'change'", i)[0]
+
+
+def again(db, i):
+    """What both sides hear when another version was sent back."""
+    n = returned(db, i)
+    if n == 2:
+        return tr('已经有 2 版被退回了。同一类毛病就先别补：换做法，还是砍小？要用户定的现在就问。')
+    return n > 2 and tr(
+        '已经有 %d 版被退回了，网页上会告诉用户。写的人用大白话写给他看：band task note %d "…"，开头要写「%s：」或「%s：」，'
+        '再写卡在哪、试过什么、建议怎么办。还是同一类毛病，就停这一件等他定，别的照做；不然接着改，收尾时也在聊天里'
+        '告诉他。') % (n, i, *map(tr, FOR_USER))
+
+
 def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
     running(db, me)
     t = task(db, i)
@@ -470,11 +487,8 @@ def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
         base.note(db, me['id'], tr('审了任务 %s：%s') % (i, tr('通过') if ok else tr('要改')))
         left = missing(db, t)
         if not ok:
-            n = one(db, "SELECT count(DISTINCT candidate) FROM reviews JOIN candidates c ON c.id ="
-                        " candidate WHERE task = ? AND verdict = 'change'", i)[0]
-            more = tr('已经有 %d 版被退回了。和以前是同一类毛病的话，先停下想换做法，别接着补。') % n
             mail.post(db, me['id'], [t['owner']], 'ask', '\n'.join(filter(None, (
-                body, n > 1 and more))), task=i, candidate=c['id'], job='fix')
+                body, again(db, i)))), task=i, candidate=c['id'], job='fix')
         settle(db, me, i)
     return left
 
