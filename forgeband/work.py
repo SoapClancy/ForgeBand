@@ -624,10 +624,10 @@ def finish(db, me, i):
 
 def answered(db, n, good, text):
     """The user looked at what it had asked for: it is done, or what is still wrong with it. That
-    goes to who did it."""
+    goes to who did it, and no task does it until one says so again."""
     user, row = {'id': None}, item(db, n)
-    if row['state'] != 'fixed':
-        raise Stop(tr('这条现在不在等确认，刷新看看'))
+    if row['state'] != 'fixed' or not row['by_user']:
+        raise Stop(tr('这条现在不是在等你确认，刷新看看'))
     if good:
         other = _close(db, user, n, tr('：').join(x for x in (tr('看过了，做好了'), text) if x), True)
         if other:
@@ -635,12 +635,14 @@ def answered(db, n, good, text):
         return
     who = people.heir(db, one(db, 'SELECT agent FROM says WHERE item = ? ORDER BY id DESC', n)[0])
     db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
+    db.execute('UPDATE says SET task = NULL WHERE item = ?', (n,))
     there = who in [a['id'] for a in people.team(db)]
     tell(db, user, n, tr('没做好：%s') % text + (
         '' if there else '\n' + tr('（做它的 AI 已经不在，没人收到这句话）')), 'item')
     if there:
-        mail.post(db, None, [who], 'user', tr('「%s」没做好：%s\n（#%d 放回待办了）') % (
-            row['title'], text, n))
+        mail.post(db, None, [who], 'user', tr(
+            '「%s」没做好：%s\n（#%d 放回待办了，接着做：band item do %d --task 编号）') % (
+                row['title'], text, n, n))
 
 
 # ---- items: issues, to-dos, features, roadmap, decisions

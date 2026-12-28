@@ -493,6 +493,16 @@ class Naming(Panel):
                     {'agents': [1], 'letter': '1'}, {'agents': [1], 'letter': 2 ** 70}):
             self.assertIn('看不懂', self.do('unsend', project=self.project, **bad)['error'])
 
+    def test_true_is_not_number_one(self):
+        self.do('send', '别走', project=self.project, agents=[1])
+        n = self.one('SELECT max(id) FROM messages')[0]
+        for do, to in (('send', {'agents': [True]}), ('stop', {'agents': [True]}), ('stop', {'agents': [1.0]}),
+                       ('name', {'agents': [True]}), ('unsend', {'agents': [True], 'letter': n}),
+                       ('unsend', {'agents': [1], 'letter': True}), ('board', {'remark': True, 'state': 'yes'}),
+                       ('ask', {'ask': True, 'state': 'yes'})):
+            self.assertIn('看不懂', self.do(do, '甲', **dict(to, project=self.project)).get('error', ''), (do, to))
+        self.assertEqual([self.one('SELECT max(id) FROM messages')[0], self.names()[0]], [n, self.a.name])
+
     def test_what_was_taken_back_stays_so_for_a_successor(self):
         for text in ('第一句', '第二句'):
             self.do('send', text, project=self.project, agents=[1])

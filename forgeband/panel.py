@@ -610,27 +610,30 @@ class Page(http.server.BaseHTTPRequestHandler):
             return self.reply(400, {'error': tr('太长了，或者没有内容')})
         try:
             ask = json.loads(self.rfile.read(size))
-            body = (ask.get('body') or '').strip()
+            body, to = (ask.get('body') or '').strip(), ask.get('to') or {}
+            to, = to if isinstance(to, list) else [to]      # one project: they are independent
+            for n in [to[k] for k in ('item', 'letter', 'remark', 'ask') if k in to] + to.get(
+                    'agents', []):
+                if type(n) is not int or n < 1:      # True would be number 1
+                    raise ValueError(n)
             if ask['do'] == 'board':
-                told = board.decide(int(ask['to']['remark']), body, ask['to'].get('state'))
+                told = board.decide(to['remark'], body, to.get('state'))
                 clicked.set()
                 return self.reply(200, {'done': told or [tr('留言板')], 'bad': [] if told else [
                     tr('做 ForgeBand 的项目里现在没有 AI，还没人收到')]})
             if ask['do'] == 'choose':
-                base.choose(ask['to']['name'], str(ask['to']['value'] or ''))
+                base.choose(to['name'], str(to['value'] or ''))
                 return self.reply(200, {'done': ['ok'], 'bad': []})
             if ask['do'] == 'ask':
-                told = device.decide(int(ask['to']['ask']), ask['to'].get('state'))
+                told = device.decide(to['ask'], to.get('state'))
                 clicked.set()
                 return self.reply(200, {'done': [told], 'bad': []})
             if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass', 'unsend',
                                  'done', 'undone'):
                 raise ValueError(ask['do'])
-            to = ask.get('to') or {}
-            to, = to if isinstance(to, list) else [to]      # one project: they are independent
-            own = isinstance(to.get('item'), int) and 'agents' not in to
-            one_of = {'done': own, 'undone': own, 'name': len(to.get('agents', 'x')) == 1, 'unsend':
-                      len(to.get('agents', '')) == 1 and isinstance(to.get('letter'), int)}
+            own = 'item' in to and 'agents' not in to
+            one_of = {'done': own, 'undone': own, 'name': len(to.get('agents', 'x')) == 1,
+                      'unsend': len(to.get('agents', '')) == 1 and 'letter' in to}
             if set(to) - {'project', 'agents', 'account', 'known', 'letter', 'item'} or not to.get(
                     'project') and (ask['do'] != 'back' or 'agents' in to) or not one_of.get(
                         ask['do'], True):

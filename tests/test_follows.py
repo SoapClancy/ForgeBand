@@ -260,7 +260,8 @@ class Answers(Follows):
         letter = self.a.run('inbox')
         self.assertIn('「换门」没做好：门是歪的', letter)
         self.assertIn('用户在面板上等回话', letter)
-        self.assertIn('不在等确认', self.say('undone', '还是歪的')['bad'][0])      # an old page
+        self.assertIn('不是在等你确认', self.say('undone', '还是歪的')['bad'][0])      # an old page
+        self.assertIsNone(self.look(item=self.item)['by'])      # nobody does it until one says so
         self.link(self.begin('再换'), self.item)      # and once more
         self.end(2)
         self.assertEqual(self.states(self.item), ['fixed'])
@@ -285,7 +286,8 @@ class Answers(Follows):
         self.assertEqual([n for n, _ in self.where()['等确认']], [self.item, i])
 
     def test_only_one_item_of_one_project(self):
-        for bad in ({'item': 'x'}, {'item': None}, {'agents': [1]}, {'project': None}):
+        for bad in ({'item': 'x'}, {'item': None}, {'agents': [1]}, {'project': None},
+                    {'item': True}, {'item': 0}, {'item': 1.0}):
             self.assertIn('看不懂', self.say('done', **bad)['error'], bad)
         self.assertIn('没有条目', self.say('done', item=77)['bad'][0])
         self.assertEqual(self.states(self.item), ['fixed'])
