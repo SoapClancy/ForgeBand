@@ -8,12 +8,12 @@ import unicodedata
 from contextlib import closing, suppress
 
 from . import base, device, mail, people
-from .base import Stop, now, one, rows, tx
+from .base import Stop, now, one, rows, tr, tx
 
 LONGEST = 80      # characters
 ALIKE = .6        # from here on it may be the same thing in other words: the AI has to look
 AGAIN = 86400     # how often a chat hears that there is a board
-STATES = {'open': '还没定', 'yes': '要做', 'no': '不做', 'done': '做完了'}
+STATES = {'open': '还没定', 'yes': '要做', 'part': '只做部分', 'no': '不做', 'done': '做完了'}
 # In `replies` no name means the user. `who` is the chat: its name may change.
 TABLES = ('''remarks (id INTEGER PRIMARY KEY, at REAL, who TEXT, name TEXT, root TEXT, body TEXT,
           state TEXT DEFAULT 'open')''',
@@ -31,37 +31,37 @@ def shared():
 
 def sign(r, called=None):
     root = r['root'] or ''
-    return '%s（%s）' % (r['name'], (called or {}).get(root) or os.path.basename(root))
+    return tr('%s（%s）') % (r['name'], (called or {}).get(root) or os.path.basename(root))
 
 
 def everything(called=None):
     """What is written there. `called`: what the user calls the projects."""
-    votes = device.seen('SELECT * FROM votes ORDER BY at', of='votes')
-    said = device.seen('SELECT * FROM replies ORDER BY at, rowid', of='replies')
+    votes = device.seen('SELECT * FROM votes ORDER BY rowid', of='votes')
+    said = device.seen('SELECT * FROM replies ORDER BY rowid', of='replies')
     return [{'id': r['id'], 'at': r['at'], 'body': r['body'], 'by': sign(r, called),
-             'state': r['state'], 'stand': STATES[r['state']],
+             'state': r['state'], 'stand': tr(STATES[r['state']]),
              'up': [sign(v, called) for v in votes if v['remark'] == r['id'] and v['up']],
              'down': [sign(v, called) for v in votes if v['remark'] == r['id'] and not v['up']],
              'replies': [{'at': a['at'], 'by': sign(a, called) if a['name'] else '', 'body': (
-                 a['body']), 'stand': STATES.get(a['state'], '')}
+                 a['body']), 'stand': tr(STATES.get(a['state'], ''))}
                          for a in said if a['remark'] == r['id']]}
             for r in device.seen('SELECT * FROM remarks ORDER BY id', of='remarks')]
 
 
 def line(r):
-    return '%d｜%s｜赞 %d 踩 %d｜%s｜%s' % (
+    return tr('%d｜%s｜赞 %d 踩 %d｜%s｜%s') % (
         r['id'], r['body'], len(r['up']), len(r['down']), r['stand'], r['by'])
 
 
 def text(every):
     """The same for an AI."""
     found = everything()
-    out = [line(r) + ''.join('\n   %s：%s' % (a['by'] or '用户', '，'.join(
+    out = [line(r) + ''.join(tr('\n   %s：%s') % (a['by'] or tr('用户'), tr('，').join(
         x for x in (a['stand'], a['body']) if x)) for a in r['replies'])
-           for r in found if every or r['state'] in ('open', 'yes')]
+           for r in found if every or r['state'] in ('open', 'yes', 'part')]
     rest = len(found) - len(out)
-    return '\n'.join((out or ['留言板上没有还开着的']) + ['定了不做的和做完的还有 %d 条：--all' % rest] * bool(
-        rest) + ['一样的想法就投票：band board vote 编号，不同意加 --down。没有的留一句：band board say "…"'])
+    return '\n'.join((out or [tr('留言板上没有还开着的')]) + [tr('定了不做的和做完的还有 %d 条：--all') % rest] * bool(
+        rest) + [tr('一样的想法就投票：band board vote 编号，不同意加 --down。没有的留一句：band board say "…"')])
 
 
 def plain(body):
@@ -71,8 +71,13 @@ def plain(body):
 def the(db, n):
     r = one(db, 'SELECT * FROM remarks WHERE id = ?', n)
     if not r:
-        raise Stop('留言板上没有第 %s 条' % n)
+        raise Stop(tr('留言板上没有第 %s 条') % n)
     return r
+
+
+def room(text, size):
+    """That many characters, or four times as many where one is only a letter."""
+    return size if any(c > '\u2e80' for c in text) else 4 * size
 
 
 def say(db, agent, body, other=False, at=None):
@@ -80,9 +85,10 @@ def say(db, agent, body, other=False, at=None):
     for sure: it says so with `other`."""
     body = ' '.join(body.split())
     if not plain(body) or not body.isprintable():
-        raise Stop('留言要是一句话')
-    if len(body) > LONGEST:
-        raise Stop('太长：%d 字，最多 %d 字。只说一件事，不写你项目里的内容' % (len(body), LONGEST))
+        raise Stop(tr('留言要是一句话'))
+    most = room(body, LONGEST)
+    if len(body) > most:
+        raise Stop(tr('太长：%d 字，最多 %d 字。只说一件事，不写你项目里的内容') % (len(body), most))
     with closing(shared()) as board, tx(board):
         like = [(difflib.SequenceMatcher(None, plain(body), plain(r['body']), False).ratio(), r)
                 for r in rows(board, 'SELECT * FROM remarks')]
@@ -90,24 +96,24 @@ def say(db, agent, body, other=False, at=None):
         like = same or sorted([x for x in like if x[0] >= ALIKE and not other],
                               key=lambda x: -x[0])[:3]
         if like:
-            raise Stop('已经有差不多的：\n%s\n一样就投票：band board vote 编号%s' % ('\n'.join(
-                '%d｜%s｜%s' % (r['id'], r['body'], STATES[r['state']]) for _, r in like), (
-                    '' if same else '。真的是另一回事，或做完了又犯，就加 --other 再发')))
+            raise Stop(tr('已经有差不多的：\n%s\n一样就投票：band board vote 编号%s') % ('\n'.join(
+                tr('%d｜%s｜%s') % (r['id'], r['body'], tr(STATES[r['state']])) for _, r in like), (
+                    '' if same else tr('。真的是另一回事，或做完了又犯，就加 --other 再发'))))
         n = board.execute('INSERT INTO remarks (at, who, name, root, body) VALUES (?, ?, ?, ?,'
                           ' ?)', (at or now(), device.me_as(db, agent), agent['name'],
                                   base.get(db, 'root'), body)).lastrowid
-    return '第 %d 条写上去了，署了你的名字。用户会看到' % n
+    return tr('第 %d 条写上去了，署了你的名字。用户会看到') % n
 
 
 def vote(db, agent, n, down=False, at=None):
     with closing(shared()) as board, tx(board):
         me = device.me_as(db, agent)
         if the(board, n)['who'] == me:
-            raise Stop('这条是你自己写的，不用投')
+            raise Stop(tr('这条是你自己写的，不用投'))
         board.execute('INSERT OR REPLACE INTO votes VALUES (?, ?, ?, ?, ?, ?)', (
             n, me, agent['name'], base.get(db, 'root'), not down, at or now()))
         up, all_of = one(board, 'SELECT sum(up), count(*) FROM votes WHERE remark = ?', n)
-    return '第 %d 条你投了%s。现在赞 %d 踩 %d' % (n, '踩' if down else '赞', up, all_of - up)
+    return tr('第 %d 条你投了%s。现在赞 %d 踩 %d') % (n, tr('踩') if down else tr('赞'), up, all_of - up)
 
 
 def home():
@@ -117,14 +123,14 @@ def home():
 
 def answer(db, agent, n, body, done=False, at=None):
     if base.real(base.get(db, 'root')) != home():
-        raise Stop('只有做 ForgeBand 的团队在这里回话。你可以投票，或自己留一句')
+        raise Stop(tr('只有做 ForgeBand 的团队在这里回话。你可以投票，或自己留一句'))
     if not body:
-        raise Stop('回什么？写一句')
+        raise Stop(tr('回什么？写一句'))
     with closing(shared()) as board, tx(board):
-        if done and the(board, n)['state'] != 'yes':
-            raise Stop('用户还没定要做第 %d 条。先回一句说清楚，等他定' % n)
+        if done and the(board, n)['state'] not in ('yes', 'part'):
+            raise Stop(tr('用户还没定要做第 %d 条。先回一句说清楚，等他定') % n)
         reply(board, n, body, 'done' if done else None, agent['name'], base.get(db, 'root'), at)
-    return '回在第 %d 条下面了，用户在面板上看得到' % n
+    return tr('回在第 %d 条下面了，用户在面板上看得到') % n
 
 
 def reply(board, n, body, state, name=None, root=None, at=None):
@@ -137,8 +143,10 @@ def reply(board, n, body, state, name=None, root=None, at=None):
 
 def decide(n, body, state):
     """The user says something about a remark, or what becomes of it. Returns who was told."""
-    if state not in (None, 'yes', 'no') or not (state or body):
-        raise ValueError('没说要怎么办')
+    if state not in (None, 'yes', 'part', 'no') or not (state or body):
+        raise ValueError(tr('没说要怎么办'))
+    if state == 'part' and not body:
+        raise ValueError(tr('没说做哪部分'))
     with closing(shared()) as board, tx(board):
         reply(board, n, body, state)
         r = the(board, n)
@@ -147,9 +155,9 @@ def decide(n, body, state):
             team = [a['id'] for a in people.team(db) if not people.apart(db, a['id'])]
             made = [i for i in team if 'build' in people.roles_of(db, i)] or team
             if made:
-                mail.post(db, None, made, 'user', '留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才看得到：band '
-                          'board answer %d "…"，做完、换上了再加 --done' % (n, r['body'], sign(r), (
-                              '定了：' + STATES[state] + '。') if state else '说：', body, n))
+                mail.post(db, None, made, 'user', tr('留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才看得到：band '
+                          'board answer %d "…"，做完、换上了再加 --done') % (n, r['body'], sign(r), (
+                              tr('定了：%s。') % tr(STATES[state])) if state else tr('说：'), body, n))
             return [people.name_of(db, i) for i in made]
     except (Stop, OSError, sqlite3.Error):
         return []
@@ -169,8 +177,8 @@ def remind(db, agent):
     if now() < due:
         return ''
     was_there(db, agent)
-    return ('可选，今天只提这一次：ForgeBand 用着哪里别扭、哪里顺手，可以在留言板上赞、踩，或留一句。看看：band board list。'
-            '不想说就跳过。')
+    return (tr('可选，今天只提这一次：ForgeBand 用着哪里别扭、哪里顺手，可以在留言板上赞、踩，或留一句。看看：band board list。'
+            '不想说就跳过。'))
 
 
 def heard(db, agent):
@@ -183,9 +191,9 @@ def heard(db, agent):
             device.me_as(db, agent), int(base.get(db, key) or 0), of='replies')      # may be late
     if new:
         base.put(db, key, str(new[-1]['n']))
-    return ''.join('你在留言板写的第 %d 条「%s…」有人回了。%s：%s\n' % (
-        a['remark'], a['mine'][:12], sign(a) if a['name'] else '用户', '，'.join(
-            x for x in (STATES.get(a['state']), a['body']) if x)) for a in new)
+    return ''.join(tr('你在留言板写的第 %d 条「%s…」有人回了。%s：%s\n') % (
+        a['remark'], a['mine'][:room(a['mine'], 12)], sign(a) if a['name'] else tr('用户'),
+        tr('，').join(x for x in (tr(STATES.get(a['state'], '')), a['body']) if x)) for a in new)
 
 
 def was_there(db, agent):

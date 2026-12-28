@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing, suppress
 
 from . import base, device, mail, people
-from .base import Stop, now, one, rows, tx
+from .base import Stop, now, one, rows, tr, tx
 
 # As the user wants it: again every 5 minutes, and after 15 those who have one are asked for it
 RETRY, PATIENCE = 300, 900
@@ -25,11 +25,11 @@ def shared():
 
 
 def called(agent, root):
-    return '%s（%s）' % (agent, os.path.basename(root))
+    return tr('%s（%s）') % (agent, os.path.basename(root))
 
 
 def wanted(w):
-    return '、'.join(json.loads(w['words']))
+    return tr('、').join(json.loads(w['words']))
 
 
 def claim(db, agent, words, why, minutes=None, allowed=False, wait=False, at=None):
@@ -39,15 +39,15 @@ def claim(db, agent, words, why, minutes=None, allowed=False, wait=False, at=Non
         said = device.claim(db, agent, words, why, minutes, allowed, at)
     except device.Busy as e:
         if not wait:
-            raise Stop('%s非要不可，就在同一条命令后面加 --wait：替你排队，有了就写信叫你。' % e)
+            raise Stop(tr('%s非要不可，就在同一条命令后面加 --wait：替你排队，有了就写信叫你。') % e)
         with closing(shared()) as all_:      # one from yesterday has no place in it any more
             all_.execute('DELETE FROM waiting WHERE who = ? AND words = ? AND at < ?', (
                 me, same, now() - LONGEST))
             all_.execute('INSERT OR IGNORE INTO waiting VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (
                 now(), me, agent['name'], base.get(db, 'root'), same, why, minutes, now() + RETRY,
                 '{}'))
-        raise Stop('%s替你排上队了：每 5 分钟试一次，有了就写信叫你；满 15 分钟还没有，就请占着的 AI 让出来。'
-                   '不用自己再试，不等了就 band device release。' % e)
+        raise Stop(tr('%s替你排上队了：每 5 分钟试一次，有了就写信叫你；满 15 分钟还没有，就请占着的 AI 让出来。'
+                   '不用自己再试，不等了就 band device release。') % e)
     with closing(shared()) as all_:
         all_.execute('DELETE FROM waiting WHERE who = ? AND words = ?', (me, same))
     return said
@@ -63,7 +63,7 @@ def release(db, agent, words, *args, at=None):
             dropped = all_.execute('DELETE FROM waiting WHERE who = ?', (me,)).rowcount
         all_.execute('UPDATE waiting SET next = 0')
     beat()
-    return said + '。也不再替你排队' * bool(dropped)
+    return said + tr('。也不再替你排队') * bool(dropped)
 
 
 def inherit(db, agent, old, at=None):
@@ -79,7 +79,7 @@ def inherit(db, agent, old, at=None):
 def later(db, agent, minutes, at=None):
     """It still needs what others wait for, and says about how long."""
     if not 0 < minutes <= device.LONGEST:
-        raise Stop('写大约还要几分钟，最多 %d' % device.LONGEST)
+        raise Stop(tr('写大约还要几分钟，最多 %d') % device.LONGEST)
     me, until = device.me_as(db, agent), (at or now()) + minutes * 60
     with closing(shared()) as all_, tx(all_):
         some = [w for w in rows(all_, 'SELECT * FROM waiting') if me in json.loads(w['asked'])]
@@ -88,11 +88,11 @@ def later(db, agent, minutes, at=None):
                 json.dumps(dict(json.loads(w['asked']), **{me: until})), w['id']))
     answered(db, agent)
     if not some:
-        raise Stop('现在没人在等你占着的设备')
+        raise Stop(tr('现在没人在等你占着的设备'))
     for w in some:
-        device.tell(w, '%s说大约 %s 用完你在等的 %s。照样替你排着队，有了就写信叫你' % (
+        device.tell(w, tr('%s说大约 %s 用完你在等的 %s。照样替你排着队，有了就写信叫你') % (
             called(agent['name'], base.get(db, 'root')), base.clock(until), wanted(w)))
-    return '告诉在等的了：你大约 %s 用完。提前用完就关掉、band device release，它马上能领到。' % (
+    return tr('告诉在等的了：你大约 %s 用完。提前用完就关掉、band device release，它马上能领到。') % (
         base.clock(until))
 
 
@@ -100,12 +100,12 @@ def answered(db, agent):
     with tx(db):
         db.execute("UPDATE letters SET state = 'handled', handled = ? WHERE recipient = ? AND"
                    " state != 'handled' AND message IN (SELECT id FROM messages WHERE sender IS"
-                   ' NULL AND substr(body, 1, ?) = ?)', (now(), agent['id'], len(ASKING), ASKING))
+                   ' NULL AND %s)' % base.begins(ASKING), (now(), agent['id']))
 
 
 def waits(who=None, root=None):
     with suppress(OSError, sqlite3.Error):
-        return [w for w in device.seen('SELECT * FROM waiting ORDER BY at, id', of='waiting')
+        return [w for w in device.seen('SELECT * FROM waiting ORDER BY id', of='waiting')
                 if who is None or (w['who'], w['root']) == (who, root)]
     return []
 
@@ -132,7 +132,7 @@ def turn(w):
             to = old and one(db, 'SELECT * FROM agents WHERE id = ?', people.heir(db, old))
             if to and not to['left_at']:
                 try:      # after a night nobody expects it any more
-                    said = '%s等了 %s还没有，不再替你排了。还要就再领一次，真的急就告诉用户。' % (
+                    said = tr('%s等了 %s还没有，不再替你排了。还要就再领一次，真的急就告诉用户。') % (
                         wanted(w), base.ago(long)) if long > LONGEST else device.claim(
                             db, to, json.loads(w['words']), w['why'], w['minutes'], quiet=True)
                 except device.Busy as e:
@@ -140,7 +140,7 @@ def turn(w):
                 except Stop as e:
                     said = str(e)
                 with tx(db):
-                    mail.post(db, None, [to['id']], 'ask', '你排队等的设备：' + said)
+                    mail.post(db, None, [to['id']], 'ask', tr('你排队等的设备：') + said)
     except (Stop, OSError, sqlite3.Error):
         if there and long < LONGEST + AGAIN:
             return      # it is only busy: next time
@@ -163,14 +163,15 @@ def ask(w, why):
             asked, **{who: now() + AGAIN for who in new}, **{'': 0})), w['id']))
     words = wanted(w)
     for who in new:
-        device.tell(have[who][0], '%s%s要 %s（%s），已经等了 %s。你占着 %s。能让就关掉、band device'
-                    ' release "名字"；还要用就说大约还要几分钟：band device later 30' % (
-                        ASKING, called(w['agent'], w['root']), words, w['why'],
-                        base.ago(now() - w['at']), '、'.join(u['name'] for u in have[who])), 'ask')
+        device.tell(have[who][0], tr('%s%s要 %s（%s），已经等了 %s。你占着 %s。能让就关掉、band device'
+                    ' release "名字"；还要用就说大约还要几分钟：band device later 30') % (
+                        tr(ASKING), called(w['agent'], w['root']), words, w['why'],
+                        base.ago(now() - w['at']),
+                        tr('、').join(u['name'] for u in have[who])), 'ask')
     if '' not in asked:
-        some = '、'.join(called(u[0]['agent'], u[0]['root']) for u in have.values())
-        device.tell(w, '你等的 %s 还是都有人用，已经请 %s 让出来。对方说了时间会转告你，有了就写信叫你' % (
-            words, some) if some else '%s\n没有能请的 AI，还在替你排队。非用不可就问用户：band device ask' % why,
+        some = tr('、').join(called(u[0]['agent'], u[0]['root']) for u in have.values())
+        device.tell(w, tr('你等的 %s 还是都有人用，已经请 %s 让出来。对方说了时间会转告你，有了就写信叫你') % (
+            words, some) if some else tr('%s\n没有能请的 AI，还在替你排队。非用不可就问用户：band device ask') % why,
                     'info' if some else 'ask')
 
 
@@ -180,9 +181,9 @@ def told(name=os.path.basename):
     out = []
     for w in waits():
         asked = {names[who]: until for who, until in json.loads(w['asked']).items() if who in names}
-        out.append('%s（%s）在等 %s，%s了%s' % (
+        out.append(tr('%s（%s）在等 %s，%s了%s') % (
             w['agent'], name(w['root']), wanted(w), base.ago(now() - w['at']),
-            '，已经请 %s 让出来' % '、'.join(asked) if asked else ''))
+            tr('，已经请 %s 让出来') % tr('、').join(asked) if asked else ''))
     return out
 
 

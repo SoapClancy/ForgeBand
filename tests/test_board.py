@@ -124,6 +124,19 @@ class Board(Panel):
         self.assertIn('用户：先说说怎么改', self.x.run('board', 'list', '--all'))
         self.assertNotIn(LIST, self.x.run('inbox'))      # only the makers get letters about it
 
+    def test_only_a_part_of_it(self):
+        """The user: between yes and no there is "only this part", and it says which."""
+        self.x.run('board', 'say', LIST)
+        self.show()
+        self.assertIn('error', self.rule(1, ' ', 'part'))
+        self.assertEqual(self.board()[0]['state'], 'open')
+        self.rule(1, '只做清单，别的先不做', 'part')
+        self.assertIn('用户定了：只做部分。只做清单，别的先不做', self.a.run('inbox'))
+        self.assertIn('只做部分，只做清单，别的先不做', self.x.run('inbox'))      # who wrote it
+        self.assertIn(LIST, self.x.run('board', 'list'))      # it is still to do
+        self.a.run('board', 'answer', 1, '清单换上了', '--done')
+        self.assertEqual(self.board()[0]['state'], 'done')
+
     def test_what_the_page_sends_is_looked_at(self):
         self.x.run('board', 'say', LIST)
         self.show()
@@ -202,6 +215,23 @@ class OnThePage(unittest.TestCase):
             board(remark(1, { state: "yes", stand: "要做", replies: [{ at: NOW, by: "", stand: "要做", body: "快点" }] })); same([id("yes").hidden, id("no").hidden, id("talk").textContent.includes("定了：要做。快点")], [true, false, true]);
             go("#sims"); same([id("side").hidden, id("board").hidden], [true, true]);
             go("#board"); look(1); board(); same(id("side").hidden, true);""")
+
+    def test_only_a_part_wants_a_word_about_which(self):
+        self.page("""
+            board(remark(1)); go("#board"); look(1); same(id("part").hidden, false);
+            click("part"); same([posts, id("told").textContent.includes("做哪部分")], [[], true]);
+            id("line").value = "只做清单"; click("part"); same(posts.pop(), { do: "board", to: { remark: 1, state: "part" }, body: "只做清单" });
+            board(remark(1, { state: "part", stand: "只做部分" }), remark(2)); T.hide();
+            same([rows(), id("answer").textContent, id("board").textContent.includes("只做部分")], [["第2件", "第1件"], "有 1 条留言可以定", true]);""")
+
+    def test_all_read_at_once(self):
+        self.page("""
+            const said = n => remark(n, { replies: [{ at: NOW + 60, by: "乙（p）", stand: "", body: "改好了" }] });
+            const told = () => id("board").textContent.split("回你话了").length - 1, all = () => id("board").querySelectorAll("button").find(b => b.textContent === "全部已读");
+            board(said(1), said(2), remark(3)); go("#board"); same(told(), 2);
+            all().click(); settle(); same([told(), !!all()], [0, false]);
+            board(said(1), said(2), remark(3)); same(told(), 0);      // and it stays so
+            board(remark(1, { replies: [{ at: NOW + 90, by: "乙（p）", stand: "", body: "又改了" }] }), said(2)); same([told(), !!all()], [1, true]);""")
 
     def test_something_new_shows_on_the_tab_until_it_was_seen(self):
         self.page("""

@@ -50,7 +50,7 @@ def can_wake():
 
 def wake(session, text):
     """Wake an idle chat. Returns (stored, detail)."""
-    return False, '没有从外面叫醒它的办法'
+    return False, ''
 
 
 def wake_command(session, text):

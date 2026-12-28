@@ -11,7 +11,7 @@ import time
 
 from . import base
 from .adapters import generic
-from .base import Stop, note, now, one, rows, tx
+from .base import Stop, note, now, one, rows, tr, tx
 
 IDLE = 600       # nothing moved for this long: the turn has probably died
 GONE = 3600      # nothing for this long: work around this agent
@@ -95,10 +95,10 @@ def detect(env):
     found = [(a, a.ask('session', env)) for a in adapters().values()]
     found = [(a, s) for a, s in found if s]
     if len(found) > 1:
-        raise Stop('环境里同时有几家的会话编号（%s），认不准你是谁。运行 band join --new 你是哪家'
-                   % '、'.join(a.PROVIDER for a, _ in found))
+        raise Stop(tr('环境里同时有几家的会话编号（%s），认不准你是谁。运行 band join --new 你是哪家')
+                   % tr('、').join(a.PROVIDER for a, _ in found))
     if found and found[0][0].ask('child', env):
-        raise Stop('你是子任务，由主聊天代表：可以看 band state，不要登记，也不要改东西。')
+        raise Stop(tr('你是子任务，由主聊天代表：可以看 band state，不要登记，也不要改东西。'))
     return found[0] if found else (None, None)
 
 
@@ -109,7 +109,7 @@ def me(db, as_name=None, env=os.environ):
         i = m and taken(db, m[1])
         row = i and one(db, 'SELECT * FROM agents WHERE id = ? AND secret = ?', i, m[2])
         if not row:
-            raise Stop('--as 要写加入时发给你的完整名字，包括末尾 4 位数字。')
+            raise Stop(tr('--as 要写加入时发给你的完整名字，包括末尾 4 位数字。'))
         return row
     kind, session = detect(env)
     return kind and one(db, 'SELECT * FROM agents WHERE session = ?', kind.name + ':' + session)
@@ -118,19 +118,19 @@ def me(db, as_name=None, env=os.environ):
 def must(db, as_name=None, env=os.environ, writing=True):
     row = me(db, as_name, env)
     if row is None:
-        raise Stop('你还没加入。运行 band join；工具认不出你就运行 band join --new 你是哪家')
+        raise Stop(tr('你还没加入。运行 band join；工具认不出你就运行 band join --new 你是哪家'))
     if row['successor'] and writing:
-        raise Stop('你（%s）已经由 %s 接替，这里不再收你的改动。没交接完的话告诉它，然后停下。'
+        raise Stop(tr('你（%s）已经由 %s 接替，这里不再收你的改动。没交接完的话告诉它，然后停下。')
                    % (row['name'], name_of(db, row['successor'])))
     if row['left_at'] and writing:      # not silently back: its last listener ends in one more turn
-        raise Stop('你（%s）已经交班，什么都不用做。用户要你接着干，就先运行 band join 回来。' % row['name'])
+        raise Stop(tr('你（%s）已经交班，什么都不用做。用户要你接着干，就先运行 band join 回来。') % row['name'])
     db.execute('UPDATE agents SET seen = ? WHERE id = ?', (now(), row['id']))
     return row
 
 
 def name_of(db, agent_id):
     row = agent_id and one(db, 'SELECT name FROM agents WHERE id = ?', agent_id)
-    return row[0] if row else '用户'
+    return row[0] if row else tr('用户')
 
 
 def team(db):
@@ -141,9 +141,9 @@ def find(db, text, left=False):
     """An agent by full name, or by any part that fits only one member of the team."""
     a = one(db, 'SELECT * FROM agents WHERE id = ?', taken(db, text))
     if a and a['successor']:      # never somebody else whose name only looks like it
-        raise Stop('%s 已经由 %s 接替' % (a['name'], name_of(db, heir(db, a['id']))))
+        raise Stop(tr('%s 已经由 %s 接替') % (a['name'], name_of(db, heir(db, a['id']))))
     if a and a['left_at'] and not left:
-        raise Stop('%s 已经交班，收不到信。' % a['name'])
+        raise Stop(tr('%s 已经交班，收不到信。') % a['name'])
     if a:
         return a
     fits = [i for n, i in called(db).items() if '-%s-' % text in '-%s-' % n]
@@ -151,8 +151,8 @@ def find(db, text, left=False):
                                 ' NULL) ORDER BY id', left) if a['id'] in fits]
     if len(near) == 1:
         return near[0]
-    names = '、'.join(a['name'] for a in near or team(db))
-    raise Stop(('「%s」不止一个：%s' if near else '没有叫「%s」的。现在有：%s') % (text, names))
+    names = tr('、').join(a['name'] for a in near or team(db))
+    raise Stop((tr('「%s」不止一个：%s') if near else tr('没有叫「%s」的。现在有：%s')) % (text, names))
 
 
 def heir(db, i):
@@ -176,23 +176,23 @@ def join(db, env=os.environ, new=None, as_name=None, cwd=None):
     kind, session = (None, None) if new else detect(env)
     if new:
         if not re.match(r'[a-z][a-z0-9]{1,15}$', new):
-            raise Stop('--new 后面写你是哪家的模型，小写英文，例如 --new acme')
+            raise Stop(tr('--new 后面写你是哪家的模型，小写英文，例如 --new acme'))
         found = [a.PROVIDER for a in adapters().values() if a.ask('session', env)]
         if len(found) == 1 and detect(env)[0].PROVIDER == new:
-            raise Stop('工具已经认出这个聊天就是 %s，不用 --new，直接运行 band join' % new)
+            raise Stop(tr('工具已经认出这个聊天就是 %s，不用 --new，直接运行 band join') % new)
         secret = '%04d' % random.SystemRandom().randrange(10000)
         seed = '%s%s' % (now(), random.SystemRandom().random())
         with tx(db):
             i = add_agent(db, new, 'generic', None, seed, secret, None, cwd)
-            note(db, i, '加入')
+            note(db, i, tr('加入'))
         return i, '%s-%s' % (name_of(db, i), secret), True
     if not kind:
-        raise Stop('认不出你是哪个 AI。运行 band join --new 你是哪家（小写英文）')
+        raise Stop(tr('认不出你是哪个 AI。运行 band join --new 你是哪家（小写英文）'))
     key = '%s:%s' % (kind.name, session)
     with tx(db):
         row = one(db, 'SELECT * FROM agents WHERE session = ?', key)
         if row and row['successor']:
-            raise Stop('你（%s）已经由 %s 接替。要重新开始，请用户新开一个聊天。'
+            raise Stop(tr('你（%s）已经由 %s 接替。要重新开始，请用户新开一个聊天。')
                        % (row['name'], name_of(db, row['successor'])))
         if row:
             db.execute('UPDATE agents SET seen = ?, left_at = NULL, cwd = ?, address = ?'
@@ -200,7 +200,7 @@ def join(db, env=os.environ, new=None, as_name=None, cwd=None):
             return row['id'], None, False
         i = add_agent(db, kind.PROVIDER, kind.name, key, session, None,
                       kind.ask('address', env), cwd)
-        note(db, i, '加入')
+        note(db, i, tr('加入'))
     return i, None, True
 
 
@@ -211,9 +211,9 @@ def replaceable(db, text):
         return old
     quiet = idle(db, old)
     if quiet < IDLE or expected(old):
-        raise Stop('%s %s，先不接。请它运行 band leave 交班，或等它停下 10 分钟。' % (
-            old['name'], '在等「%s」，到 %s' % (old['waiting'], base.clock(old['waiting_until']))
-            if expected(old) else '%s前还在动' % base.ago(quiet)))
+        raise Stop(tr('%s %s，先不接。请它运行 band leave 交班，或等它停下 10 分钟。') % (
+            old['name'], tr('在等「%s」，到 %s') % (old['waiting'], base.clock(old['waiting_until']))
+            if expected(old) else tr('%s前还在动') % base.ago(quiet)))
     still_working(db, rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'",
                            old['id']))
     return old
@@ -223,15 +223,15 @@ def take_over(db, mine, text):
     """Returns the old name and what it left behind in words."""
     old = replaceable(db, text)
     if old['id'] == mine['id']:
-        raise Stop('不能接替自己')
+        raise Stop(tr('不能接替自己'))
     with tx(db):
         fresh = one(db, 'SELECT * FROM agents WHERE id = ?', old['id'])
         if fresh['seen'] != old['seen'] or fresh['successor']:
-            raise Stop('%s 刚刚又动了，先不接。' % old['name'])
+            raise Stop(tr('%s 刚刚又动了，先不接。') % old['name'])
         _hand_over(db, old['id'], mine['id'])
-        note(db, mine['id'], '接替 %s' % old['name'])
-    last = one(db, "SELECT body FROM events WHERE agent = ? AND body LIKE '交班：%'"
-                   ' ORDER BY id DESC', old['id'])
+        note(db, mine['id'], tr('接替 %s') % old['name'])
+    last = one(db, 'SELECT body FROM events WHERE agent = ? AND %s ORDER BY id DESC'
+                   % base.begins('交班：%s'), old['id'])
     return old['name'], last[0] if last and old['left_at'] else ''
 
 
@@ -315,7 +315,7 @@ def changed(db, me):
         with tx(db):
             base.put(db, key, runs)
             if before:
-                base.note(db, me['id'], '换成 %s（原来 %s）' % (runs, before))
+                base.note(db, me['id'], tr('换成 %s（原来 %s）') % (runs, before))
 
 
 def expected(agent):
@@ -337,7 +337,7 @@ def still_working(db, tasks, budget=200000):
             places = [os.path.join(base_dir, f) for f in (t['files'] or '').split('\n') if f]
         path = _changed(places, now() - IDLE, budget)
         if path:
-            raise Stop('任务 %d 的文件最近 10 分钟还在变：%s\n先不接，过一会儿再看。' % (t['id'], path))
+            raise Stop(tr('任务 %d 的文件最近 10 分钟还在变：%s\n先不接，过一会儿再看。') % (t['id'], path))
 
 
 def _changed(places, since, budget):
@@ -357,20 +357,22 @@ def _changed(places, since, budget):
 
 # ---- roles
 
-def role_cards():
+def role_cards(tongue=None):
     out = {}
-    folder = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'roles')
-    for path in sorted(glob.glob(os.path.join(folder, '*.md'))):
-        text = base.read(path)
-        out[os.path.basename(path)[:-3]] = (text.split('\n')[0].lstrip('# ').strip(), text)
+    for path in sorted(glob.glob(os.path.join(base.HERE, 'roles', '*.md'))):
+        name = os.path.basename(path)
+        text = base.page(os.path.join('roles', name), tongue)
+        out[name[:-3]] = (text.split('\n')[0].lstrip('# ').strip(), text)
     return out
 
 
 def role_key(text):
-    for key, (title, _) in role_cards().items():
-        if text in (key, title):
+    """However it is called: its key, or its name in any of the languages."""
+    for key in role_cards():
+        if text.strip().lower() in [key] + [role_cards(x)[key][0] for x in base.LANGUAGES]:
             return key
-    raise Stop('没有「%s」这个角色。现有：%s' % (text, '、'.join(t for t, _ in role_cards().values())))
+    raise Stop(tr('没有「%s」这个角色。现有：%s') % (
+        text, tr('、').join(t for t, _ in role_cards().values())))
 
 
 def roles_of(db, agent_id):

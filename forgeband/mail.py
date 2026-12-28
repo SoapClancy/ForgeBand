@@ -10,7 +10,7 @@ import threading
 import time
 
 from . import base, device, people, quota, work
-from .base import Stop, now, one, rows, tx
+from .base import Stop, now, one, rows, tr, tx
 
 WAKES = "('ask', 'user', 'test')"
 CLAIM = 60        # a dispatcher that claimed a wake-up has this long to do it
@@ -23,7 +23,7 @@ TRIES = 3         # then leave it to the user
 def post(db, sender, to, kind, body, task=None, candidate=None, job=None, reply_to=None):
     """Store one message for some recipients, or for the user: `to` is None. In a transaction."""
     if to is not None and not to:
-        raise Stop('没有收件人')
+        raise Stop(tr('没有收件人'))
     to = sorted(set(to or ()))
     for r in to if kind != 'info' else ():      # the tries that failed were for older letters
         db.execute('UPDATE agents SET wake_count = 0, wake_sent = NULL, wake_error = NULL WHERE'
@@ -50,9 +50,9 @@ def handle(db, me_id, ids):
     for i in ids:
         row = one(db, 'SELECT state FROM letters WHERE message = ? AND recipient = ?', i, me_id)
         if not row:
-            raise Stop('信 %s 不是给你的' % i)
+            raise Stop(tr('信 %s 不是给你的') % i)
         if row['state'] in ('stored', 'notified'):
-            raise Stop('信 %s 你还没读，先运行 band inbox' % i)
+            raise Stop(tr('信 %s 你还没读，先运行 band inbox') % i)
         db.execute("UPDATE letters SET state = 'handled', handled = ?"
                    " WHERE message = ? AND recipient = ? AND state = 'read'", (now(), i, me_id))
 
@@ -81,7 +81,7 @@ def farewell(db, agent, why):
                       ' job IS NULL AND sender IS NOT NULL AND sender != recipient', agent['id']):
         if people.heir(db, m['sender']) in team:
             post(db, agent['id'], [people.heir(db, m['sender'])], 'ask',
-                 '我交班了，信 %d 没做完：%s' % (m['id'], why), reply_to=m['id'])
+                 tr('我交班了，信 %d 没做完：%s') % (m['id'], why), reply_to=m['id'])
 
 
 # ---- reading
@@ -149,9 +149,10 @@ def parked(agent):
 
 def left(db, i):
     """What it began and has not finished, in words."""
-    return [r[0] for r in rows(db, "SELECT '任务 ' || id FROM tasks WHERE owner = ? AND state ="
-            " 'doing' UNION SELECT '信 ' || message FROM letters WHERE recipient = ? AND state ="
-            " 'read'", i, i)]
+    return [tr('任务 %d') % r[0] for r in rows(
+        db, "SELECT id FROM tasks WHERE owner = ? AND state = 'doing' ORDER BY id", i)] + [
+            tr('信 %d') % r[0] for r in rows(
+                db, "SELECT message FROM letters WHERE recipient = ? AND state = 'read'", i)]
 
 
 def cut_off(db, agent):
@@ -167,7 +168,7 @@ def cut_off(db, agent):
                 'cut', agent['session'].split(':', 1)[1]):
         with tx(db):
             if left(db, agent['id']) and not unread(db, agent['id']):
-                post(db, None, [agent['id']], 'ask', '额度到过停下线。接着做手上的事。')
+                post(db, None, [agent['id']], 'ask', tr('额度到过停下线。接着做手上的事。'))
 
 
 # ---- waking others
@@ -185,7 +186,7 @@ def pause(db, ids=None):
         db.execute('UPDATE agents SET paused = NULL WHERE paused = 0')
     for i in ids or ():
         db.execute('UPDATE agents SET paused = ? WHERE id = ?', (now(), i))
-    base.note(db, None, '叫停' + ('全部' if ids is None else '、'.join(
+    base.note(db, None, tr('叫停') + (tr('全部') if ids is None else tr('、').join(
         people.name_of(db, i) for i in ids)))
 
 
@@ -207,12 +208,12 @@ def resume(db, ids=None, by=None, alone=True):
         db.execute('UPDATE agents SET paused = NULL WHERE paused = 0')
     for a in going:
         if a['id'] != by and not a['left_at'] and left(db, a['id']):
-            post(db, None, [a['id']], 'ask', '用户点了「继续」：接着做手上的事。')
-    base.note(db, None, '继续')
+            post(db, None, [a['id']], 'ask', tr('用户点了「继续」：接着做手上的事。'))
+    base.note(db, None, tr('继续'))
 
 
 def wake_text(root):
-    return '运行 {0} inbox ，按里面说的做，最后运行 {0} end 收工。'.format(command(root))
+    return tr('运行 {0} inbox ，按里面说的做，最后运行 {0} end 收工。').format(command(root))
 
 
 def command(root=None, as_name=None):
@@ -254,7 +255,7 @@ def pump(db, root, by):
         session = agent['session'].split(':', 1)[1]
         if claim := _claim(db, agent, by):
             ok, detail = kind.ask('wake', session, wake_text(root))
-            _woken(db, agent['id'], None if ok else (detail or '没有说明'), claim)
+            _woken(db, agent['id'], None if ok else (detail or tr('没有说明')), claim)
             if not ok:
                 quota.give_back(agent)
 
@@ -333,7 +334,7 @@ def alive(pid):
 def reason_to_stop(db, agent):
     """Why `watch` should end now, or None. Marks the letters as announced."""
     if agent['successor'] or agent['left_at']:
-        return '你已经交班或由别人接替，监听结束，什么都不用做。'
+        return tr('你已经交班或由别人接替，监听结束，什么都不用做。')
     if paused(db, agent) or not (unread(db, agent['id']) or stalled(db, agent)):
         return None
     quota.refresh(db)      # a turn started without quota would only die, and the listener with it
@@ -343,7 +344,7 @@ def reason_to_stop(db, agent):
         new, old = unread(db, agent['id']), len(stalled(db, agent))
         if (new or old) and not paused(db, one(db, 'SELECT * FROM agents WHERE id=?', agent[0])):
             mark_notified(db, agent['id'])
-            return '有 %d 封新信。' % new if new else '有 %d 件读过没做完的事，聊天已经 10 分钟没动。' % old
+            return tr('有 %d 封新信。') % new if new else tr('有 %d 件读过没做完的事，聊天已经 10 分钟没动。') % old
 
 
 def beat(db, root, me):
@@ -405,7 +406,7 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
             lock.seek(0)
             tries += 1
             if lock.read() == str(chain) or tries > 14:
-                say('已经在听，什么都不用做，也不要再开。')
+                say(tr('已经在听，什么都不用做，也不要再开。'))
                 return False
             time.sleep(0.5)
     lock.truncate(0)
@@ -435,7 +436,7 @@ def watch(root, agent_id, pid_hint=None, tick=5, say=print):
             except (sqlite3.Error, Stop) as e:
                 trouble += 1
                 if trouble >= 5:
-                    say('监听停了。请告诉用户：%s' % base.failed(root, e))
+                    say(tr('监听停了。请告诉用户：%s') % base.failed(root, e))
                     return False
             sys.stdout.flush()
             time.sleep(tick)

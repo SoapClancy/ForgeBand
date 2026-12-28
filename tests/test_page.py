@@ -32,7 +32,7 @@ const send = (box, code) => press(box, "Enter", code, { metaKey: true });
 const click = x => { id(x).click(); settle(); };
 const ways = () => id("ways").querySelectorAll("button").map(b => b.dataset.key), way = k => { id("ways").querySelectorAll("button").find(b => b.dataset.key === k).click(); settle(); };
 const same = (is, should) => { if (JSON.stringify(is) !== JSON.stringify(should)) throw new Error("是 " + JSON.stringify(is) + "，应该是 " + JSON.stringify(should) + "\\n" + new Error().stack); };
-document.documentElement = {dataset:{}};
+document.documentElement = ROOT;
 globalThis.matchMedia = () => ({matches:true, addEventListener(){}});
 start(data([p(), q]));
 """
@@ -60,9 +60,10 @@ class Tree(html.parser.HTMLParser):
 
 @unittest.skipUnless(os.path.exists(JSC), '这台电脑没有自带的 JavaScript 引擎')
 class Script(unittest.TestCase):
-    def js(self, test):
+    def js(self, test, root=None):
+        """`root`: what the page itself was given, such as the time zone."""
         with open(os.path.join(REPO, 'forgeband', 'panel.html'), encoding='utf-8') as f:
-            page = f.read()
+            page = panel.written(f.read())
             body = re.search('<body>(.*?)<script', page, re.S).group(1)
             head, script = re.findall('<script[^>]*>(.*?)</script>', page, re.S)
             script = head + '\n' + script
@@ -74,7 +75,8 @@ class Script(unittest.TestCase):
             f.write('const PAGE = %s, SCRIPT = %s;\n' % (json.dumps(tree.top['k']), json.dumps(script))
                     + 'const WORDS = %s, SKILL = %s;\n' % (json.dumps(dict(
                         panel.prompts(), folder='/tool')), json.dumps(skill('/tool')))
-                    + 'const HEAD = %s;\n' % json.dumps(head) + browser + START + test
+                    + 'const HEAD = %s, ROOT = %s;\n' % (json.dumps(head), json.dumps(
+                        root or {'dataset': {}})) + browser + START + test
                     + '\nprint("fertig");')
             f.flush()
             r = subprocess.run([JSC, f.name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -97,6 +99,27 @@ class Script(unittest.TestCase):
             go("#/q"); same(id("answer").textContent, "都忙完了，随时叫我们");
             refresh(data([proj("q", [{...C, mood:"busy"}])]));
             same(id("answer").textContent, "大家在忙，你先歇会儿");""")
+
+    def test_times_in_the_zone_the_user_chose(self):
+        for zone, is_, soon, far in (('Asia/Tokyo', '23:00', '明天 00:30', '1月4日周日 00:30'),
+                                     ('America/New_York', '09:00', '今天 10:30', '1月3日周六 10:30'),
+                                     ('Not/AZone', None, None, None)):      # then as this computer has it
+            self.js("""
+                const at = Date.UTC(2026, 0, 1, 15, 30) / 1000;
+                Date.now = () => (at - 5400) * 1000;
+                refresh(data([proj("p", [agent(1, "claude-a", { said: 0, quota: [{ minutes: 300, used: 5, resets: at, at: at - 9000, warn: 80, full: 95, account: "claude" }, { minutes: 10080, used: 5, resets: at + 2 * 86400, at: at - 9000, warn: 95, full: 98, account: "claude" }] })])], at - 5400));
+                const [is, soon, far] = %s, all = id("accounts").textContent + id("when").textContent;
+                if (is && !(id("when").textContent.startsWith(is + " ") && all.includes(soon) && all.replace(/日 周/, "日周").includes(far))) throw new Error(all);
+                same([id("zone").querySelector("select").value, id("when").textContent.endsWith(%s)], [%s, true]);""" % (
+                    json.dumps([is_, soon, far]), json.dumps(zone), json.dumps(zone)),
+                    {'dataset': {'zone': zone}})
+
+    def test_another_zone_or_language_is_chosen_for_the_whole_computer(self):
+        self.js("""
+            const box = id("zone").querySelector("select"); same([box.value, id("language").textContent], ["", "EN"]);
+            box.value = "Asia/Tokyo"; box.fire("change"); settle();
+            same(posts.pop(), { do: "choose", to: { name: "zone", value: "Asia/Tokyo" }, body: "" });
+            click("language"); same(posts.pop(), { do: "choose", to: { name: "language", value: "en" }, body: "" });""")
 
     def test_which_ai_it_is_shows_beside_its_name(self):
         """Also when the user gave it another name, and when it has left. The name stays as it is."""
@@ -250,7 +273,7 @@ class Script(unittest.TestCase):
             same([id("prompts").hidden, id("project").hidden, id("answer").textContent], [false, true, "要跟它们说什么？"]);
             same(says("审查").includes("`/tool/band -C /p join --role 审查`"), true);
             same([card("接替另一个聊天").querySelector("button").disabled, id("who").value], [true, ""]); set("who", "claude-b"); same(says("接替另一个聊天").includes("join --takeover claude-b`"), true);
-            same(says("直接做").includes("（在这里写）"), true); set("aim", "修好 {谁} 的 $& 按钮", "input"); same(says("直接做").split("\\n")[0], "做这件事：修好 {谁} 的 $& 按钮");
+            same(says("直接做").includes("（在这里写）"), true); set("aim", "修好 {who} 的 $& 按钮", "input"); same(says("直接做").split("\\n")[0], "做这件事：修好 {who} 的 $& 按钮");
             tap("审查", "复制"); same(copied, [says("审查")]);
             set("where", "/q"); same([id("who").value, card("接替另一个聊天").querySelector("button").disabled], ["", true]);      // that one is not here
             refresh(data([p(), proj("q", [C], { gone: ["claude-weg"] })])); same(id("who").textContent.includes("claude-weg（已交班）"), true);
@@ -259,7 +282,7 @@ class Script(unittest.TestCase):
             set("folder", "/Users/x/我的 项目/", "input"); same(says("审查").includes("-C '/Users/x/我的 项目' join"), true);
             same([card("接替另一个聊天").querySelector("button").disabled, card("重开这个网页").querySelector("pre").textContent], [true, "/tool/band panel"]);
             same(card("重装 skill").querySelector("pre").textContent, SKILL);
-            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|工具|文件夹|版本|事)\\}/.test(c.textContent.replaceAll("{谁} 的", ""))], [c.textContent, false]);""")
+            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|tool|folder|version|aim)\\}/.test(c.textContent.replaceAll("{who} 的", ""))], [c.textContent, false]);""")
 
     def test_words_go_to_the_box_and_the_user_sends_them(self):
         self.js("""
@@ -419,7 +442,7 @@ class Words(Case):
             sub = [x for x in p._actions if hasattr(x, 'choices') and isinstance(x.choices, dict)]
             return [v for name, q in sub[0].choices.items() for v in verbs(q, *before, name)
                     ] if sub else [' '.join(before)]
-        some = [(g, name.replace(' 编号', ''), what) for g in panel.commands(PACKAGE)
+        some = [(g, name.replace(' 编号', ''), what) for g in panel.commands()
                 for name, what in g['lines']]
         self.assertEqual(sorted(n for _, n, _ in some), sorted(verbs(cli.parser())))
         self.assertTrue(all(what for *_, what in some))
@@ -436,9 +459,9 @@ class Words(Case):
 
 
 def skill(tool):
-    text = next(t['text'] for g in panel.prompts()['groups'] for t in g['texts'] if t['how'] == '终端'
+    text = next(t['text'] for g in panel.prompts()['groups'] for t in g['texts'] if t['how'] == 'terminal'
                 and 'SKILL.md' in t['text'])
-    return text.replace('{工具}', shlex.quote(tool + '/band')).replace('{文件夹}', shlex.quote(tool))
+    return text.replace('{tool}', shlex.quote(tool + '/band')).replace('{folder}', shlex.quote(tool))
 
 
 class Clicks(Panel):

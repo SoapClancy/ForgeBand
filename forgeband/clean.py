@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 from . import base, work
-from .base import now, rows, tx
+from .base import now, rows, tr, tx
 
 DAYS = 30              # after this long only the summary of a closed task stays
 WEEK, HEAVY = 7, 200 * 1024 ** 2      # days in the trash; bytes: a build, not somebody's notes
@@ -28,7 +28,7 @@ def changed(d):
     """What no commit has: a change, also one that Git was told not to see, or half a merge."""
     failed, dirty = work.git(d, 'status', '--porcelain', '-unormal', '--ignore-submodules=none')
     if failed:
-        return 'Git 读不了它'
+        return tr('Git 读不了它')
     marked = [x.split('\t', 1) for x in work.git(d, 'ls-files', '-vsz')[1].split('\0')[:-1]]
     half = {n.split('.')[0] for n in os.listdir(work.git(
         d, 'rev-parse', '--absolute-git-dir')[1])} - DONE
@@ -36,7 +36,8 @@ def changed(d):
     if dirty or half or [p for x, p in marked if x[0] != 'H' and os.path.lexists(d + '/' + p)
                          or ' 160000 ' in x and '.git' not in next((
                              b + n or ['.git'] for _, b, n in os.walk(d + '/' + p)), ['.git'])]:
-        return '有没提交的改动，或做了一半的合并、rebase 之类' + ''.join(sorted(half))
+        return tr('有没提交的改动，或做了一半的合并、rebase 之类') + tr('（%s）') % tr('、').join(
+            sorted(half)) * bool(half)
 
 
 def fetched(d):
@@ -68,16 +69,16 @@ def checkouts(folder):
 def only_here(d, version):
     """Why this checkout must stay, or None if Git keeps all of it without this folder."""
     if not os.path.isfile(os.path.join(d, '.git')):
-        return '是一个单独的 Git 仓库，或挂着的盘（先推出）'
+        return tr('是一个单独的 Git 仓库，或挂着的盘（先推出）')
     failed, lost = work.git(d, 'rev-list', '-n1', '--ignore-missing', 'HEAD', version or 'HEAD',
                             '--glob=refs/worktree', '--not', '--branches', '--tags', '--remotes')
-    return changed(d) or ('有不在任何分支上的提交' if failed or lost else None)
+    return changed(d) or (tr('有不在任何分支上的提交') if failed or lost else None)
 
 
 def aside(path, trash):
     """Not in Git, and nobody may have looked: a list, a log. Only what is big is GONE at once."""
     if base.real(trash) != trash:
-        return '没进 Git。本来要挪到 %s，但那里有链接，通到别处，没动' % trash
+        return tr('没进 Git。本来要挪到 %s，但那里有链接，通到别处，没动') % trash
     size = sum(os.lstat(os.path.join(d, n)).st_size for d, _, names in os.walk(path) for n in (
         names)) if os.path.isdir(path) else os.lstat(path).st_size
     if 0 < size <= HEAVY and not os.path.islink(path):
@@ -104,7 +105,7 @@ def remove(path, busy, version, trash):
     if os.path.islink(path) or not os.path.isdir(path):
         return aside(path, trash)
     if any((w + os.sep).startswith(base.real(path) + os.sep) for w in busy):
-        return '别的任务在用，或有人还没审完、在等回话，别动'
+        return tr('别的任务在用，或有人还没审完、在等回话，别动')
     found = checkouts(path)
     for d, why in ((d, w) for d in found for w in [only_here(d, version)] if w):
         return '%s %s' % (os.path.relpath(d, os.path.dirname(path)), why)
@@ -113,9 +114,9 @@ def remove(path, busy, version, trash):
         if not os.access(os.path.dirname(entry), os.W_OK) or work.git(
                 os.path.dirname(entry), 'worktree', 'remove', d)[0] and os.path.isdir(entry):
             inside = entry.split('/.git/')[-1].split('/') + os.listdir(entry)      # or it is one
-            why = '锁着，解锁再删' if 'locked' in inside else '有子模块，先看它里面有没有别处没有的提交' if (
-                'modules' in inside) else '沙盒里写不了 .git，或在用'
-            return 'Git 不肯删 %s：%s' % (os.path.basename(d), why)
+            why = tr('锁着，解锁再删') if 'locked' in inside else tr('有子模块，先看它里面有没有别处没有的提交') if (
+                'modules' in inside) else tr('沙盒里写不了 .git，或在用')
+            return tr('Git 不肯删 %s：%s') % (os.path.basename(d), why)
     return aside(path, trash) if os.path.isdir(path) else None
 
 
@@ -140,30 +141,30 @@ def files(db, root, i, here):
         OR state NOT IN ('handled', 'dropped')) AND read) GROUP BY recipient, job
         HAVING state != 'handled' ''', i)]
     if os.path.isdir(top) and base.real(top) != top:
-        kept.append('- %s：它或它上面有链接，通到别处，没动' % top)
+        kept.append(tr('- %s：它或它上面有链接，通到别处，没动') % top)
     elif os.path.isdir(top):
         whole = base.real(top) in busy or top in checkouts(top) or set(BUILT) & set(os.listdir(top))
         for path in [top] if whole else [os.path.join(top, n) for n in sorted(os.listdir(top))]:
             try:
                 why = remove(path, busy, live and live['version'], trash)
             except (OSError, base.Stop) as e:
-                why = '没删成：%s' % e
+                why = tr('没删成：%s') % e
             if why:
-                (gone if why == GONE else kept).append('- %s：%s' % (path, why))
+                (gone if why == GONE else kept).append(tr('- %s：%s') % (path, tr(why)))
         with base.contextlib.suppress(OSError):      # something is left, or was just written there
             os.rmdir(top)
-    out = ['这些没删，看看要不要：'] + kept if kept else []
-    out += ['没进 Git，又超过 %d MB 的：' % (HEAVY >> 20)] + gone if gone else []
+    out = [tr('这些没删，看看要不要：')] + kept if kept else []
+    out += [tr('没进 Git，又超过 %d MB 的：') % (HEAVY >> 20)] + gone if gone else []
     if os.path.isdir(trash) and base.real(trash) == trash:
-        out.append('没进 Git 的挪到了 %s，%d 天后删：%s。还要用的现在搬走。' % (
-            trash, WEEK, '、'.join(sorted(os.listdir(trash))[:9])))
+        out.append(tr('没进 Git 的挪到了 %s，%d 天后删：%s。还要用的现在搬走。') % (
+            trash, WEEK, tr('、').join(sorted(os.listdir(trash))[:9])))
     other = sorted(set(os.listdir(tmp) if os.path.isdir(tmp) else ())
                    - {str(t['id']) for t in active} - {str(i), '.DS_Store'}
                    - {os.path.relpath(w, base.real(tmp)).split(os.sep)[0] for w in busy})
     if other:
-        out.append('%s 里还有没关闭的任务都不用的：%s。用过的 AI 都同意就删；'
-                   '有没提交的改动、没合并的提交，或看不出是谁的，先问用户。' % (tmp, '、'.join(other[:9])))
-    return out if os.path.isdir(here) else out + ['你刚才所在的文件夹删掉了，先 cd %s' % shlex.quote(root)]
+        out.append(tr('%s 里还有没关闭的任务都不用的：%s。用过的 AI 都同意就删；'
+                   '有没提交的改动、没合并的提交，或看不出是谁的，先问用户。') % (tmp, tr('、').join(other[:9])))
+    return out if os.path.isdir(here) else out + [tr('你刚才所在的文件夹删掉了，先 cd %s') % shlex.quote(root)]
 
 
 def size(root):
@@ -176,7 +177,7 @@ def size(root):
     sizes = sorted((int(k), path) for k, _, path in (
         line.partition('\t') for line in said.splitlines()) if k.isdigit())[::-1]
     return [] if not sizes or sizes[0][0] < BIG else [
-        '项目文件夹有 %d GB 了，告诉用户。最大的：%s' % (sizes[0][0] >> 20, '、'.join(
+        tr('项目文件夹有 %d GB 了，告诉用户。最大的：%s') % (sizes[0][0] >> 20, tr('、').join(
             '%s %.1f GB' % (os.path.relpath(p, root), k / 1024.0 ** 2) for k, p in sizes[1:4]))]
 
 
@@ -195,11 +196,11 @@ UPDATE messages SET body = NULL WHERE body IS NOT NULL AND task IN old AND NOT E
   OR state = 'read' AND messages.kind != 'info'));
 DELETE FROM says WHERE (task IN old OR item IN gone) AND created < %f;
 UPDATE items SET body = NULL WHERE body IS NOT NULL AND id IN gone; DROP VIEW old; DROP VIEW gone;
-DELETE FROM events WHERE at < %f AND body NOT LIKE '交班：%%'"""
+DELETE FROM events WHERE at < %f AND NOT %s"""
 
 
 def words(db):
     """Of what was closed long ago only titles, summaries, versions and verdicts stay."""
     with tx(db):
-        for text in (OLD % ((now() - DAYS * 86400,) * 4)).split(';'):
+        for text in (OLD % ((now() - DAYS * 86400,) * 4 + (base.begins('交班：%s'),))).split(';'):
             db.execute(text)

@@ -1,7 +1,10 @@
 """Clock, places and the database. Nothing here knows any AI vendor."""
 import contextlib
 import ctypes
+import datetime
 import fcntl
+import functools
+import json
 import os
 import re
 import shlex
@@ -9,8 +12,9 @@ import sqlite3
 import struct
 import time
 import uuid
+import zoneinfo
 
-VERSION = '0.6.9'
+VERSION = '0.7.0'
 SCHEMA = 1
 BOX = '.forgeband'
 CODE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -46,14 +50,16 @@ def woke():
 
 def clock(t):
     if not t:
-        return '未知'
-    same = time.localtime(t)[:3] == time.localtime(now())[:3]
-    return time.strftime('%H:%M' if same else '%m-%d %H:%M', time.localtime(t))
+        return tr('未知')
+    there, today = (datetime.datetime.fromtimestamp(x, zone()) for x in (t, now()))
+    return there.strftime('%H:%M' if there.date() == today.date() else '%m-%d %H:%M')
 
 
 def ago(seconds):
     m = int(max(0, seconds) // 60)
-    return '%d 分钟' % m if m < 60 else '%d 小时' % (m // 60) if m < 2880 else '%d 天' % (m // 1440)
+    n, words = (m, tr('%d 分钟')) if m < 60 else (m // 60, tr('%d 小时')) if m < 2880 else (
+        m // 1440, tr('%d 天'))
+    return words % n
 
 
 def read(path):
@@ -77,6 +83,73 @@ def door():
     fixed = re.sub('/versions/[^/]+$', '/current', CODE)
     beside = os.path.dirname(os.path.realpath(fixed)) == os.path.dirname(CODE)
     return fixed if beside and os.access(fixed + '/band', os.X_OK) else CODE
+
+
+# ---- what the user chose on the page, for this whole computer: the language and the time zone
+
+LANGUAGES = {'zh': 'zh-CN', 'en': 'en'}      # and what a browser calls them
+HERE = os.path.dirname(os.path.realpath(__file__))
+zoned = False      # only times on the page: an AI compares those of a command with its own clock
+
+
+def chosen():
+    path = os.path.join(local(), 'settings.json')
+    try:
+        there = os.stat(path)
+    except OSError:
+        return {}
+    return _chosen(path, there.st_ino, there.st_mtime_ns)
+
+
+@functools.lru_cache(4)
+def _chosen(path, *version):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return dict(json.load(f))
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def choose(name, value):
+    if value and value not in {'language': LANGUAGES, 'zone': zoneinfo.available_timezones()}[name]:
+        raise Stop(tr('没有「%s」可以选') % value)
+    path = os.path.join(local(), 'settings.json')
+    with open('%s.%d' % (path, os.getpid()), 'w', encoding='utf-8') as f:
+        json.dump(dict(chosen(), **{name: value}), f)
+    os.replace(f.name, path)
+
+
+def language():
+    return 'en' if chosen().get('language') == 'en' else 'zh'
+
+
+def zone():
+    with contextlib.suppress(KeyError, ValueError, OSError):      # or else as this computer has it
+        return zoneinfo.ZoneInfo(chosen()['zone']) if zoned and chosen().get('zone') else None
+
+
+@functools.lru_cache(1)
+def english():
+    with open(os.path.join(HERE, 'en', 'words.json'), encoding='utf-8') as f:
+        return json.load(f)
+
+
+def tr(text):
+    """What the tool says is written in Chinese in the code, and in English in en/words.json. What
+    people and AIs write never comes here: it stays as it is."""
+    return english().get(text, text) if language() == 'en' else text
+
+
+def page(name, tongue=None):
+    """One of the texts of this tool, such as rules.md."""
+    return read(os.path.join(HERE, *['en'] * ((tongue or language()) == 'en'), name))
+
+
+def begins(*patterns):
+    """SQL: notes and letters stay in the language they were written in, so look for both."""
+    heads = {x.partition('%')[0] for p in patterns for x in (p, english().get(p, p))}
+    return '(%s)' % ' OR '.join("substr(body, 1, length('%s')) = '%s'" % (x, x) for x in sorted(
+        h.replace("'", "''") for h in heads))
 
 
 # ---- where the project is
@@ -140,19 +213,19 @@ def find_root(start):
 
 def check_new_place(root, is_git, here):
     if not is_git and not here:
-        raise Stop('%s 不是 Git 项目，也没有找到已有的团队。\n如果你本来要去别的项目：请用户在那个项目的文件夹里新开一个聊天。\n'
-                   '如果就是要在这里新建：band join --here' % root)
+        raise Stop(tr('%s 不是 Git 项目，也没有找到已有的团队。\n如果你本来要去别的项目：请用户在那个项目的文件夹里新开一个聊天。\n'
+                   '如果就是要在这里新建：band join --here') % root)
     below = []
     with contextlib.suppress(OSError):
         below = [n for n in os.listdir(root) if os.path.isfile('%s/%s/%s/band.db' % (root, n, BOX))]
     if below and not here:
-        raise Stop('子文件夹里已经有团队：%s\n加入它：band -C %s join\n确实要另建一个：band join --here'
-                   % ('、'.join(below), shlex.quote(os.path.join(root, below[0]))))
+        raise Stop(tr('子文件夹里已经有团队：%s\n加入它：band -C %s join\n确实要另建一个：band join --here')
+                   % (tr('、').join(below), shlex.quote(os.path.join(root, below[0]))))
 
 
 def elsewhere(root, git):
-    return Stop('%s 是单独的 Git 项目，但上层的 %s 里已经有一个团队。\n要给它单独建一个团队：band join --here\n'
-                '要加入上层那个：band -C %s join\n说不准就问用户。' % (git, root, shlex.quote(root)))
+    return Stop(tr('%s 是单独的 Git 项目，但上层的 %s 里已经有一个团队。\n要给它单独建一个团队：band join --here\n'
+                '要加入上层那个：band -C %s join\n说不准就问用户。') % (git, root, shlex.quote(root)))
 
 
 # ---- the database
@@ -317,7 +390,7 @@ def backup(db, root=None, keep=10):
     date, n = '%s-%03d.db' % (time.strftime('%Y%m%d-%H%M%S', time.localtime(t)), t % 1 * 1000), 0
     part = os.path.join(folder, 'part-%d-%s' % (os.getpid(), uuid.uuid4().hex))      # nobody has it
     if os.path.islink(folder):      # another project may use it too, and lose its copies here
-        return '%s 是通到别处的链接，别的项目可能也在用。换成真的文件夹才备份' % folder
+        return tr('%s 是通到别处的链接，别的项目可能也在用。换成真的文件夹才备份') % folder
     try:
         os.makedirs(folder, exist_ok=True)
         for old in backups(folder, what):
@@ -331,7 +404,7 @@ def backup(db, root=None, keep=10):
             db.backup(copy)
             found = copy.execute('PRAGMA integrity_check').fetchone()[0]
         if found != 'ok':
-            return '数据库里有坏的地方（%s），这次没有备份，以前的都留着' % found
+            return tr('数据库里有坏的地方（%s），这次没有备份，以前的都留着') % found
         os.replace(part, os.path.join(folder, '%s-%06d-%s' % (what, n + 1, date)))
         for old in backups(folder, what)[:-keep]:
             with contextlib.suppress(OSError):      # another chat was faster, or the user locked it
@@ -370,7 +443,7 @@ def backup_shared(every=4 * 3600):
     except (OSError, sqlite3.OperationalError):
         return None
     except sqlite3.DatabaseError as e:
-        return '坏的是' + damaged(e)
+        return tr('坏的是') + damaged(e)
     finally:
         os.close(hold)
 
@@ -379,19 +452,19 @@ def damaged(why):
     """What to say of the one that all projects share. In a copy, who holds what is out of date."""
     folder, what = shelf()
     saved = [os.path.join(folder, n) for n in backups(folder, what)[-1:]]
-    return '几个项目共用的 %s（%s）。把它挪走就行（有 machine.db-journal 也一起挪），会自己重建，但留言板从头来%s。占着设备的要重新登记' % (
-        os.path.join(local(), 'machine.db'), why, '；想找回留言，挪走以后再把一份备份复制成 machine.db（可能'
-        '已经自动建了个空的，直接覆盖），最新的是 %s，用哪份由用户决定' % saved[0] if saved else '')
+    return tr('几个项目共用的 %s（%s）。把它挪走就行（有 machine.db-journal 也一起挪），会自己重建，但留言板从头来%s。占着设备的要重新登记') % (
+        os.path.join(local(), 'machine.db'), why, tr('；想找回留言，挪走以后再把一份备份复制成 machine.db（可能'
+        '已经自动建了个空的，直接覆盖），最新的是 %s，用哪份由用户决定') % saved[0] if saved else '')
 
 
 def broken(root, why):
     box = os.path.join(root, BOX)
     saved = backups(*shelf(root))[::-1]
-    return Stop('团队数据库打不开：%s\n位置：%s\n不要新建空的。%s' % (
-        why, os.path.join(box, 'band.db'), '没有备份，怎么办由用户决定。' if not saved else
-        '备份在 %s，从新到旧：%s\n恢复哪一份由用户决定。恢复时先让所有聊天停下，把 band.db、'
-        'band.db-wal、band.db-shm 都挪走，再把那一份复制成 band.db。%s 里的编号文件夹先改名：编号会重新用。'
-        % (os.path.join(box, 'backup'), '、'.join(saved), os.path.join(box, 'tmp'))))
+    return Stop(tr('团队数据库打不开：%s\n位置：%s\n不要新建空的。%s') % (
+        why, os.path.join(box, 'band.db'), tr('没有备份，怎么办由用户决定。') if not saved else
+        tr('备份在 %s，从新到旧：%s\n恢复哪一份由用户决定。恢复时先让所有聊天停下，把 band.db、'
+        'band.db-wal、band.db-shm 都挪走，再把那一份复制成 band.db。%s 里的编号文件夹先改名：编号会重新用。')
+        % (os.path.join(box, 'backup'), tr('、').join(saved), os.path.join(box, 'tmp'))))
 
 
 def raw(path, wait=30):
@@ -412,14 +485,14 @@ def failed(root, e):
         with contextlib.suppress(sqlite3.Error), \
                 contextlib.closing(raw(os.path.join(box, 'band.db'), 3)) as db:
             if one(db, 'PRAGMA integrity_check')[0] == 'ok':      # then it is the other one
-                return Stop('团队数据库是好的，坏的是%s。请用户决定，别自己动。' % damaged(e))
+                return Stop(tr('团队数据库是好的，坏的是%s。请用户决定，别自己动。') % damaged(e))
         return broken(root, e)
     if isinstance(e, PermissionError) or re.search(
             'readonly|unable to open|not permitted|authorization denied', text):
-        return Stop('写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）' % (box, root, e))
-    why = '正被别的程序占着，过一会儿再试。' if 'locked' in text else '硬盘可能满了或断开了：先腾出地方、接好，再试。' \
+        return Stop(tr('写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）') % (box, root, e))
+    why = tr('正被别的程序占着，过一会儿再试。') if 'locked' in text else tr('硬盘可能满了或断开了：先腾出地方、接好，再试。') \
         if re.search('full|disk I/O|No space', text) else ''
-    return Stop('出错了：%s（%s）。%s' % (e, type(e).__name__, why and why + '记录多半没坏，先别恢复备份。'))
+    return Stop(tr('出错了：%s（%s）。%s') % (e, type(e).__name__, why and why + tr('记录多半没坏，先别恢复备份。')))
 
 
 def private(folder):
@@ -436,8 +509,8 @@ def one_place(db, root):
     was = get(db, 'root')
     if was != root:
         if was and real(was) != root and read(os.path.join(was, BOX, 'id')) == get(db, 'project'):
-            raise Stop('%s 是从 %s 复制来的，团队的记录也一起复制了，两边会串。\n去原来的团队：band -C %s join\n'
-                       '要在这里另建一个：请用户把 %s 挪走，再 band join'
+            raise Stop(tr('%s 是从 %s 复制来的，团队的记录也一起复制了，两边会串。\n去原来的团队：band -C %s join\n'
+                       '要在这里另建一个：请用户把 %s 挪走，再 band join')
                        % (root, was, shlex.quote(was), os.path.join(root, BOX)))
         put(db, 'root', root)
 
@@ -448,7 +521,7 @@ def open_box(root, create=False, wait=30):
     box = os.path.join(root, BOX)
     path, mark = os.path.join(box, 'band.db'), os.path.join(box, 'id')
     if not create and not os.path.isfile(mark):
-        raise Stop('%s 里还没有团队，先运行 band join' % root)
+        raise Stop(tr('%s 里还没有团队，先运行 band join') % root)
     hold = None
     try:
         if create:
@@ -461,10 +534,10 @@ def open_box(root, create=False, wait=30):
                 break
             except BlockingIOError:
                 if time.monotonic() > end:
-                    raise Stop('%s 一直被别的程序占着，过一会儿再试。' % box)
+                    raise Stop(tr('%s 一直被别的程序占着，过一会儿再试。') % box)
                 time.sleep(0.02)
         if os.path.isfile(mark) and not (os.path.isfile(path) and os.path.getsize(path)):
-            raise broken(root, '文件不见了或是空的')
+            raise broken(root, tr('文件不见了或是空的'))
         db = raw(path, wait)
         found = one(db, 'PRAGMA user_version')[0]
         if not found and create:
@@ -476,9 +549,9 @@ def open_box(root, create=False, wait=30):
                 db.execute('PRAGMA user_version = %d' % SCHEMA)
             found = SCHEMA
         if not found:
-            raise broken(root, '里面是空的')
+            raise broken(root, tr('里面是空的'))
         if found > SCHEMA:
-            raise Stop('这个项目的数据库是新版工具写的（格式 %d），你运行的是旧版 %s。请运行新版的 band join。' % (found, VERSION))
+            raise Stop(tr('这个项目的数据库是新版工具写的（格式 %d），你运行的是旧版 %s。请运行新版的 band join。') % (found, VERSION))
         if not os.path.isfile(mark):
             with open(mark, 'w') as f:
                 f.write(get(db, 'project') or '')
@@ -499,7 +572,7 @@ def machine():
     db = raw(path, 3)
     if not os.access(path, os.W_OK):      # SQLite opens it all the same, only to read
         db.close()
-        raise PermissionError('没有写权限')
+        raise PermissionError(tr('没有写权限'))
     with tx(db):
         for table in ('projects (root TEXT PRIMARY KEY, added REAL)',
                       'readings (account TEXT, minutes INTEGER, used REAL, resets REAL,'
@@ -524,16 +597,16 @@ def projects():
     try:
         with contextlib.closing(machine()) as db:
             known.update((real(r[0]), 1) for r in rows(db, 'SELECT root FROM projects'
-                                                           ' ORDER BY added'))
+                                                           ' ORDER BY rowid'))
     except (OSError, sqlite3.Error) as e:
-        wrong = '项目名单读不出来，可能漏了项目。' + (
-            '坏的是' + damaged(e) if type(e) is sqlite3.DatabaseError else      # not only busy
-            '%s（%s）' % (os.path.join(local(), 'machine.db'), e))
+        wrong = tr('项目名单读不出来，可能漏了项目。') + (
+            tr('坏的是') + damaged(e) if type(e) is sqlite3.DatabaseError else      # not only busy
+            tr('%s（%s）') % (os.path.join(local(), 'machine.db'), e))
     there = [r for r in dict.fromkeys(real(r) for r in list(known))      # one may be a link now
              if os.path.isdir(os.path.join(r, BOX))]
     if twice(there):
-        wrong = '%s 里是同一个团队的几份，先不自动叫醒它们的聊天。请把不再用的那份里的 %s 文件夹挪走' % (
-            '、'.join(twice(there)), BOX)
+        wrong = tr('%s 里是同一个团队的几份，先不自动叫醒它们的聊天。请把不再用的那份里的 %s 文件夹挪走') % (
+            tr('、').join(twice(there)), BOX)
     return there, wrong
 
 

@@ -6,17 +6,17 @@ import sqlite3
 import sys
 
 from . import base, board, clean, device, mail, people, quota, view, waiting, work
-from .base import Stop, now, one, rows, tx
+from .base import Stop, now, one, rows, tr, tx
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 
 
 def rules_text(db, agent, as_name, root):
     if people.apart(db, agent['id']):      # its card says it all
-        return '规则 %s（命令都写成 %s …）' % (base.VERSION, mail.command(root, as_name))
-    text = base.read(os.path.join(HERE, 'rules.md'))
-    notes = people.adapter(agent).NOTES.format(band=mail.command(root, as_name))
-    return with_tmp(root, '规则 %s（命令都写成 %s …）\n%s\n\n你这家的特点\n%s' % (
+        return tr('规则 %s（命令都写成 %s …）') % (base.VERSION, mail.command(root, as_name))
+    text = base.page('rules.md')
+    notes = tr(people.adapter(agent).NOTES).format(band=mail.command(root, as_name))
+    return with_tmp(root, tr('规则 %s（命令都写成 %s …）\n%s\n\n你这家的特点\n%s') % (
         base.VERSION, mail.command(root, as_name), text, notes))
 
 
@@ -32,22 +32,22 @@ def cards(db, agent, root):
 
 def status(db, agent, as_name, over=False):
     if agent['left_at'] or agent['successor']:
-        return '你是 %s，已经交班，什么都不用做。' % agent['name']
+        return tr('你是 %s，已经交班，什么都不用做。') % agent['name']
     ok = mail.reachable(db, agent)
-    tail = '规则 %s，看不到全文就运行 band rules' % base.VERSION
+    tail = tr('规则 %s，看不到全文就运行 band rules') % base.VERSION
     if base.numbers(agent['rules']) < base.numbers(base.VERSION):
-        tail = '规则有新版 %s，运行 band rules' % base.VERSION
+        tail = tr('规则有新版 %s，运行 band rules') % base.VERSION
     alone = people.apart(db, agent['id'])      # it reads its letters when it runs a command
-    hint = '' if ok or alone else '（没人能替你收信）' if people.adapter(agent).PUSH else \
-        '（在后台运行 %s watch）' % mail.command(base.get(db, 'root'), as_name)
-    tail = ''.join('占着 %s，%s｜' % (u['name'], '正托人放掉：再领、收到「领到了」才用' if device.given_back(
-        db, agent, u) else device.left(u) + ('：再领一次或放掉' if u['until'] < now() + 300 else ''))
+    hint = '' if ok or alone else tr('（没人能替你收信）') if people.adapter(agent).PUSH else \
+        tr('（在后台运行 %s watch）') % mail.command(base.get(db, 'root'), as_name)
+    tail = ''.join(tr('占着 %s，%s｜') % (u['name'], tr('正托人放掉：再领、收到「领到了」才用') if device.given_back(
+        db, agent, u) else device.left(u) + (tr('：再领一次或放掉') if u['until'] < now() + 300 else ''))
         for u in device.held(db, agent)) + tail
-    todo = '用户叫停中：停下手上的事，band end，结束这一轮｜' if mail.paused(db, agent) else \
-        ''.join(x + '｜' for x in [quota.advice(db, agent)] if x)
+    todo = tr('用户叫停中：停下手上的事，band end，结束这一轮｜') if mail.paused(db, agent) else \
+        ''.join(x + tr('｜') for x in [quota.advice(db, agent)] if x)
     seen = "('info')" if over and ok else "('ask', 'user', 'test', 'info')"      # others wake it
-    return '%s你是 %s｜未读 %d｜%s%s｜%s' % (todo, agent['name'], mail.unread(db, agent['id'], (
-        seen)), '只用模拟器' if alone else '收信：通' if ok else '收信：不通', hint, tail)
+    return tr('%s你是 %s｜未读 %d｜%s%s｜%s') % (todo, agent['name'], mail.unread(db, agent['id'], (
+        seen)), tr('只用模拟器') if alone else tr('收信：通') if ok else tr('收信：不通'), hint, tail)
 
 
 def text_of(value):
@@ -61,15 +61,15 @@ def told(db, ids):
         a = one(db, 'SELECT * FROM agents WHERE id = ?', i)
         wait = quota.until(db, a)
         if wait or mail.paused(db, a):
-            out.append('%s %s，先做别的。' % (a['name'], '额度用完了，预计 %s 再叫它' % base.clock(
-                wait) if wait else '被用户叫停了，继续以后才会看到'))
+            out.append(tr('%s %s，先做别的。') % (a['name'], tr('额度用完了，预计 %s 再叫它') % base.clock(
+                wait) if wait else tr('被用户叫停了，继续以后才会看到')))
         elif a['wake_count'] >= mail.TRIES:
-            out.append('叫了 %s %d 次没反应，要用户点一下它。先做别的。' % (a['name'], a['wake_count']))
+            out.append(tr('叫了 %s %d 次没反应，要用户点一下它。先做别的。') % (a['name'], a['wake_count']))
         elif a['wake_error']:
-            out.append('没叫醒 %s：%s' % (a['name'], a['wake_error']))
+            out.append(tr('没叫醒 %s：%s') % (a['name'], a['wake_error']))
         elif not mail.reachable(db, a) and mail.unread(db, i) and not a['wake_sent']:
-            out.append('%s 现在收不到信。信已存好，%s' % (a['name'], '请用户打开面板，才有人叫它。'
-                       if people.adapter(a).PUSH else '它回来就会看到。'))
+            out.append(tr('%s 现在收不到信。信已存好，%s') % (a['name'], tr('请用户打开面板，才有人叫它。')
+                       if people.adapter(a).PUSH else tr('它回来就会看到。')))
     return out
 
 
@@ -84,19 +84,19 @@ def c_join(db, c):
     i, c.as_name, first = people.join(db, new=c.a.new, as_name=c.as_name, cwd=os.getcwd())
     c.me = one(db, 'SELECT * FROM agents WHERE id = ?', i)
     people.says(db, i, 'busy')
-    print('你是 %s，%s 家的。' % (c.me['name'], c.me['provider']))
+    print(tr('你是 %s，%s 家的。') % (c.me['name'], c.me['provider']))
     if c.as_name and first:
-        print('工具认不出这个聊天，所以以后每条命令都要带：--as %s\n末尾 4 位数字只有你知道，别写给别人。' % c.as_name)
+        print(tr('工具认不出这个聊天，所以以后每条命令都要带：--as %s\n末尾 4 位数字只有你知道，别写给别人。') % c.as_name)
     elif not c.as_name:
-        print('不对的话（比如你其实是别家的模型）：band join --new 你是哪家')
+        print(tr('不对的话（比如你其实是别家的模型）：band join --new 你是哪家'))
     if c.a.takeover:
         was = people.find(db, c.a.takeover, left=True)
         old, words = people.take_over(db, c.me, c.a.takeover)
         used = device.held(db, was, here=True)      # by now it can get no more
         if used or waiting.waits(device.me_as(db, was), base.get(db, 'root')):
             said = device.do(db, c.me, 'inherit', was['id'])
-            print('它占着设备。' + said if used else '它在排队等设备，也归你了：不等了就 band device release')
-        print('已接替 %s，它的任务、角色和没处理的信都归你。%s' % (old, '\n它说：' + words if words else ''))
+            print(tr('它占着设备。') + said if used else tr('它在排队等设备，也归你了：不等了就 band device release'))
+        print(tr('已接替 %s，它的任务、角色和没处理的信都归你。%s') % (old, tr('\n它说：') + words if words else ''))
     with tx(db):
         for r in c.a.role or []:
             db.execute('INSERT OR IGNORE INTO roles VALUES (?, ?)', (i, r))
@@ -105,11 +105,12 @@ def c_join(db, c):
             mail.post(db, None, [i], 'test', None)
     quota.refresh(db)
     if base.get(db, 'registered') != c.root:
-        print('面板还不知道这个项目，没有面板就没人替你们送信。请用户在这个文件夹里运行一次：%s panel' % mail.command())
+        print(tr('面板还不知道这个项目，没有面板就没人替你们送信。请用户在这个文件夹里运行一次：%s panel') % mail.command())
     if not c.is_git and not people.apart(db, i):
-        print('这里不是 Git 项目：一般和高风险的任务要审查一个提交，先问用户要不要 git init。')
+        print(tr('这里不是 Git 项目：一般和高风险的任务要审查一个提交，先问用户要不要 git init。'))
     if not people.roles_of(db, i):
-        print('你还没有角色：band role %s（可以几个）' % '/'.join(t for t, _ in people.role_cards().values()))
+        print(tr('你还没有角色：band role %s（可以几个）') % '/'.join(
+            t for t, _ in people.role_cards().values()))
     for part in (rules_text(db, c.me, c.as_name, c.root), cards(db, c.me, c.root),
                  sims() if people.apart(db, i) else view.page(db, c.root, c.me)):
         if part:
@@ -121,15 +122,15 @@ def c_leave(db, c):
     with tx(db):
         for t in rows(db, "SELECT id, workdir FROM tasks WHERE owner = ? AND state IN"
                           " ('doing', 'delivered')", c.me['id']):
-            work.tell(db, c.me, t['id'], '交班时说：%s（工作目录 %s）' % (c.a.why, t['workdir']))
+            work.tell(db, c.me, t['id'], tr('交班时说：%s（工作目录 %s）') % (c.a.why, t['workdir']))
         mail.farewell(db, c.me, c.a.why)
         db.execute('UPDATE agents SET left_at = ?, waiting = NULL, waiting_until = NULL'
                    ' WHERE id = ?', (now(), c.me['id']))
-        base.note(db, c.me['id'], '交班：%s' % c.a.why)
+        base.note(db, c.me['id'], tr('交班：%s') % c.a.why)
     freed = device.let_go(db, c.me, here=True)
     if freed:
         print(freed)
-    print('已交班，不用再运行别的命令。你的任务别人可以直接接；新聊天接替你：band join --takeover %s' % c.me['name'])
+    print(tr('已交班，不用再运行别的命令。你的任务别人可以直接接；新聊天接替你：band join --takeover %s') % c.me['name'])
 
 
 def c_role(db, c):
@@ -138,16 +139,17 @@ def c_role(db, c):
         for r in map(people.role_key, c.a.roles):
             db.execute('DELETE FROM roles WHERE agent = ? AND role = ?' if c.a.drop else
                        'INSERT OR IGNORE INTO roles VALUES (?, ?)', (c.me['id'], r))
-        base.note(db, c.me['id'], '%s角色：%s' % ('放下' if c.a.drop else '担任', '、'.join(c.a.roles)))
+        base.note(db, c.me['id'], tr('%s角色：%s') % (
+            tr('放下') if c.a.drop else tr('担任'), tr('、').join(c.a.roles)))
     if was and not people.apart(db, c.me['id']):
         print(rules_text(db, c.me, c.as_name, c.root))      # it has never seen those
-    print(cards(db, c.me, c.root) or '你现在没有角色')
+    print(cards(db, c.me, c.root) or tr('你现在没有角色'))
 
 
 def c_who(db, c):
     for a in people.team(db):
         print(view.team_line(view.agent_view(db, a)) + (
-            '｜编号 %s' % a['address'] if a['address'] else ''))
+            tr('｜编号 %s') % a['address'] if a['address'] else ''))
 
 
 def c_state(db, c):
@@ -162,38 +164,39 @@ def c_rules(db, c):
 
 def c_inbox(db, c):
     old, new = mail.inbox(db, c.me['id'])
-    for head, some in ('你上次没做完的（先看看是不是其实已经做了，做了就 band done 编号）：', old), ('新的：', new):
+    for head, some in (tr('你上次没做完的（先看看是不是其实已经做了，做了就 band done 编号）：'), old), (tr('新的：'), new):
         if some:
             print(head)
         for m in some:
             print(view.message(db, m) + (view.already_done(db, c.me['id'], m) if m in old else ''))
     if not old and not new:
-        print('没有信')
+        print(tr('没有信'))
     print(board.heard(db, c.me), end='')
     hint = board.remind(db, c.me)
     mine = rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id'])
     if mine:
         if people.expected(c.me):
-            print('你登记着在等「%s」，到 %s。等完了：band wait 完了 0' % (
+            print(tr('你登记着在等「%s」，到 %s。等完了：band wait 完了 0') % (
                 c.me['waiting'], base.clock(c.me['waiting_until'])))
-        print('你手上的：' + '；'.join('任务 %d %s' % (t['id'], view.short(t['title'])) for t in mine))
+        print(tr('你手上的：') + tr('；').join(
+            tr('任务 %d %s') % (t['id'], view.short(t['title'])) for t in mine))
     if any(m['kind'] in ('ask', 'user') for m in list(old) + list(new)):
-        print('做完：band done 编号；对方等结果的，改用 band send --re 编号 "…" 回它。审查和交付会自动算处理完。')
+        print(tr('做完：band done 编号；对方等结果的，改用 band send --re 编号 "…" 回它。审查和交付会自动算处理完。'))
     if hint:
         print(hint)
 
 
 def c_end(db, c):
     if not mail.finish(db, c.me):
-        print('先别收工，还有没读的信。办完再 band end。')
+        print(tr('先别收工，还有没读的信。办完再 band end。'))
         return c_inbox(db, c)
     left, held = mail.left(db, c.me['id']), device.held(db, c.me)
     go = not (mail.paused(db, c.me) or quota.until(db, c.me) or people.apart(db, c.me['id']))
     more = work.spare(db, c.me) if go else []
-    left += ['没人接的任务 %d 个（band task next）' % len(more)] * bool(more)
-    print('收工了，结束这一轮。' + ('没办完的：' + '、'.join(left)) * bool(left) + (
-        '。卡住的只停那一件：有哪件不用等人，就别停，接着做。' * bool(left and go)) + (
-        held and '还占着 %s：用完了就先关掉、band device release，再结束；下一轮还要用就不用管。' % '、'.join(
+    left += [tr('没人接的任务 %d 个（band task next）') % len(more)] * bool(more)
+    print(tr('收工了，结束这一轮。') + (tr('没办完的：') + tr('、').join(left)) * bool(left) + (
+        tr('。卡住的只停那一件：有哪件不用等人，就别停，接着做。') * bool(left and go)) + (
+        held and tr('还占着 %s：用完了就先关掉、band device release，再结束；下一轮还要用就不用管。') % tr('、').join(
             u['name'] for u in held) or ''))
     c.over = True
 
@@ -201,53 +204,53 @@ def c_end(db, c):
 def c_send(db, c):
     body = text_of(c.a.body)
     if not body:
-        raise Stop('信是空的')
+        raise Stop(tr('信是空的'))
     with tx(db):
         to, m = c.a.to, c.a.re and one(db, 'SELECT * FROM messages WHERE id = ?', c.a.re)
         if c.a.re:
             if not m:
-                raise Stop('没有信 %s' % c.a.re)
+                raise Stop(tr('没有信 %s') % c.a.re)
             mail.handle(db, c.me['id'], [c.a.re])
             if not to and m['kind'] == 'user':      # nobody's letter: the dashboard shows it
                 mail.post(db, c.me['id'], None, 'info', body, reply_to=c.a.re)
-                return print('回好了，用户在面板上看得到')
+                return print(tr('回好了，用户在面板上看得到'))
             if not to and not m['sender']:
-                raise Stop('信 %s 是工具发的，不用回：band done %s' % (c.a.re, c.a.re))
+                raise Stop(tr('信 %s 是工具发的，不用回：band done %s') % (c.a.re, c.a.re))
             to = to or people.name_of(db, people.heir(db, m['sender']))
         if not to:
-            raise Stop('写明收件人：--to 名字、--to one:角色（工具挑一个）、--to role:角色，或 --to all')
+            raise Stop(tr('写明收件人：--to 名字、--to one:角色（工具挑一个）、--to role:角色，或 --to all'))
         one_of, why = to.startswith(('one:', '一个:')), ''
         if one_of:
             i, why = work.helper(db, c.me['id'], to.split(':', 1)[1], c.a.task or m and m['task'])
         ids = [i] if one_of else mail.recipients(db, c.me['id'], to)
         if c.me['id'] in ids:
-            raise Stop('不能发给自己')
+            raise Stop(tr('不能发给自己'))
         n = mail.post(db, c.me['id'], ids, 'info' if c.a.info else 'ask', body,
                       c.a.task or m and m['task'], m and m['candidate'], reply_to=c.a.re)
-    print('信 %d 已存好，给 %s' % (n, '、'.join(people.name_of(db, i) for i in ids)) + (
-        '：' + why if why else ''))
+    print(tr('信 %d 已存好，给 %s') % (n, tr('、').join(people.name_of(db, i) for i in ids)) + (
+        tr('：') + why if why else ''))
     return [] if c.a.info else ids
 
 
 def c_done(db, c):
     with tx(db):
         mail.handle(db, c.me['id'], c.a.ids)
-    print('已处理')
+    print(tr('已处理'))
 
 
 def c_wait(db, c):
     db.execute('UPDATE agents SET waiting = ?, waiting_until = ? WHERE id = ?',
                (c.a.what, now() + c.a.minutes * 60, c.me['id']))
-    print('记下了：在等「%s」，%d 分钟内不算你卡住。' % (c.a.what, c.a.minutes) if c.a.minutes else '好，不等了')
+    print(tr('记下了：在等「%s」，%d 分钟内不算你卡住。') % (c.a.what, c.a.minutes) if c.a.minutes else tr('好，不等了'))
 
 
 def c_watch(db, c):
     if people.adapter(c.me).PUSH and c.me['session']:
-        raise Stop('你不用开监听：处理完就结束这一轮，有信会叫醒你。')
+        raise Stop(tr('你不用开监听：处理完就结束这一轮，有信会叫醒你。'))
     host = people.adapter(c.me).ask('client_pid', os.environ)
     if mail.watch(c.root, c.me['id'], host, tick=c.a.tick):
         band = mail.command(c.root, c.as_name)
-        print('先运行 %s inbox，再重新在后台运行 %s watch，然后干活。' % (band, band))
+        print(tr('先运行 %s inbox，再重新在后台运行 %s watch，然后干活。') % (band, band))
     else:
         c.me = None      # no status line: nothing on it asks for anything either
 
@@ -257,23 +260,24 @@ def c_usage(db, c):
     if c.a.stop:
         when = quota.until(db, c.me)
         if not when:
-            raise Stop('登记的额度还没到停下线，不用停。到线了就先登记读数，再 --stop。')
+            raise Stop(tr('登记的额度还没到停下线，不用停。到线了就先登记读数，再 --stop。'))
         with tx(db):
-            mail.post(db, c.me['id'], [c.me['id']], 'ask', '额度恢复了，接着做：' + c.a.stop)
-        print(device.let_go(db, c.me) or '没有占着设备')
-        print('记下了。band end，然后结束这一轮，预计 %s 恢复%s' % (base.clock(when), '后会叫你。' if mail.reachable(
-            db, c.me) else '。可是现在收信不通，到时没人能叫你：先按状态行说的接通，不行就告诉用户。'))
+            mail.post(db, c.me['id'], [c.me['id']], 'ask', tr('额度恢复了，接着做：') + c.a.stop)
+        print(device.let_go(db, c.me) or tr('没有占着设备'))
+        print(tr('记下了。band end，然后结束这一轮，预计 %s 恢复%s') % (
+            base.clock(when), tr('后会叫你。') if mail.reachable(db, c.me) else
+            tr('。可是现在收信不通，到时没人能叫你：先按状态行说的接通，不行就告诉用户。')))
     else:
-        print('；'.join('%s 已用 %d%%' % (quota.span(r['minutes']), r['used'])
-                       for r in quota.known(db, c.me)) or '没有额度读数')
+        print(tr('；').join(tr('%s 已用 %d%%') % (quota.span(r['minutes']), r['used'])
+                       for r in quota.known(db, c.me)) or tr('没有额度读数'))
 
 
 def sims():
     d = device.look()
-    used = ['%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s' % u for u in device.listed()] + [
-        '｜'.join([s['name'], s['state']] + s['words']) for s in d['devices']]
-    return '\n'.join((used or ['没人占着什么']) + waiting.told() + ['关着的模拟器，谁都能领，报型号就行：' + '、'.join(
-        name for _, name in d['off'])] * bool(d['off']))
+    used = [tr('%(name)s｜%(agent)s｜%(path)s｜%(why)s｜%(left)s') % u for u in device.listed()] + [
+        tr('｜').join([s['name'], s['state']] + s['words']) for s in d['devices']]
+    return '\n'.join((used or [tr('没人占着什么')]) + waiting.told() + [
+        tr('关着的模拟器，谁都能领，报型号就行：') + tr('、').join(name for _, name in d['off'])] * bool(d['off']))
 
 
 def c_device(db, c):
@@ -300,56 +304,56 @@ def c_pause(db, c):
     with tx(db):
         if c.a.all or not mail.paused(db, c.me):      # stopped with everybody, it goes on with them
             mail.pause(db, None if c.a.all else [c.me['id']])
-    print('已叫停。用户说继续时：band resume' + (' --all' if c.a.all else ''))
+    print(tr('已叫停。用户说继续时：band resume') + (' --all' if c.a.all else ''))
 
 
 def c_resume(db, c):
     with tx(db):
         mail.resume(db, None if c.a.all else [c.me['id']], c.me['id'], alone=not c.a.all)
-    print('继续')
+    print(tr('继续'))
 
 
 def c_task(db, c):
     a, do = c.a, c.a.do
     if do == 'list':
         sql = 'SELECT * FROM tasks ORDER BY id' if a.all else view.TASKS
-        print('\n'.join(view.task_line(db, t) for t in rows(db, sql)) or '没有任务')
+        print('\n'.join(view.task_line(db, t) for t in rows(db, sql)) or tr('没有任务'))
     elif do == 'show':
         print(view.task_text(db, c.me, work.task(db, a.id)))
     elif do == 'note':
         with tx(db):
             work.task(db, a.id)
             work.tell(db, c.me, a.id, text_of(a.text))
-        print('记在任务 %d 上了' % a.id)
+        print(tr('记在任务 %d 上了') % a.id)
     elif do == 'add':
         i = work.add(db, c.me, a.title, text_of(a.body), a.risk, a.files, a.parent, a.role)
-        print('任务 %d 建好了，%s风险。自己做：band task claim %d' % (
+        print(tr('任务 %d 建好了，%s风险。自己做：band task claim %d') % (
             i, work.label(work.RISK, work.task(db, i)['risk']), i))
     elif do in ('claim', 'next'):
         if quota.until(db, c.me):
-            raise Stop('现在不接新任务。' + quota.advice(db, c.me))
+            raise Stop(tr('现在不接新任务。') + quota.advice(db, c.me))
         folder = base.real(a.dir or os.getcwd())
         if not a.dir and base.find_root(folder)[0] != c.root:      # called with -C from elsewhere
             folder = c.root
         t = work.claim(db, c.me, a.id, folder) if do == 'claim' else \
             work.claim_next(db, c.me, folder)
-        print(view.task_text(db, c.me, t) if t else '没有能接的任务')
+        print(view.task_text(db, c.me, t) if t else tr('没有能接的任务'))
     elif do == 'release':
         work.release(db, c.me, a.id, a.why, wrote=not a.wrote_nothing)
-        print('任务 %d 交出去了' % a.id)
+        print(tr('任务 %d 交出去了') % a.id)
     else:
         here = os.getcwd()      # if that folder is gone, stop before anything is done
         work.close(db, c.me, a.id, text_of(a.summary), drop=do == 'drop')
-        print('任务 %d %s' % (a.id, '不做了' if do == 'drop' else '关闭了'))
+        print(tr('任务 %d %s') % (a.id, tr('不做了') if do == 'drop' else tr('关闭了')))
         trouble = base.backup(db, c.root)
         if trouble:
-            print('但是团队数据库没备份成：%s。请告诉用户。' % trouble)
+            print(tr('但是团队数据库没备份成：%s。请告诉用户。') % trouble)
         else:
             with contextlib.suppress(sqlite3.Error):      # the next one that is closed does it
                 clean.words(db)
         shared = base.backup_shared()
         if shared:
-            print('共用数据库没备份成：%s。请告诉用户。' % shared)
+            print(tr('共用数据库没备份成：%s。请告诉用户。') % shared)
         for line in clean.files(db, c.root, a.id, here) + clean.size(c.root):
             print(line)
 
@@ -357,31 +361,32 @@ def c_task(db, c):
 def c_deliver(db, c):
     v, asked, dirty = work.deliver(db, c.me, c.a.id, c.a.commit, os.getcwd(), text_of(c.a.note),
                                    c.a.to, c.a.re or ())
-    print('任务 %d 已交付：%s' % (c.a.id, v['version'] or '（没有提交号）'))
+    print(tr('任务 %d 已交付：%s') % (c.a.id, v['version'] or tr('（没有提交号）')))
     if dirty:
-        print('注意：工作目录里还有没提交的改动，不在这个版本里。')
+        print(tr('注意：工作目录里还有没提交的改动，不在这个版本里。'))
     t = work.task(db, c.a.id)
     if asked:
-        print('请了 %s 审。先做别的，有结果会叫你。' % '、'.join(x['name'] for x in asked))
+        print(tr('请了 %s 审。先做别的，有结果会叫你。') % tr('、').join(x['name'] for x in asked))
     elif not work.missing(db, t):
-        print('没有要等的了，自查过就可以收尾：band task close %d "小结"' % c.a.id)
+        print(tr('没有要等的了，自查过就可以收尾：band task close %d "小结"') % c.a.id)
     if work.lacking(db, t) > len(work.asked(db, t)):
-        print('审查的人不够，记成欠审查了。先做别的，来了新人会自动请。')
+        print(tr('审查的人不够，记成欠审查了。先做别的，来了新人会自动请。'))
     return [x['id'] for x in asked]
 
 
 def c_review(db, c):
     a = c.a
     if a.ok == a.change:
-        raise Stop('--ok 和 --change 选一个')
+        raise Stop(tr('--ok 和 --change 选一个'))
     left = work.review(db, c.me, a.id, a.commit, a.ok, text_of(a.body), a.issue or (),
                        a.close or (), a.angle)
-    print('记下了。' + ('还差：%s' % '；'.join(left) if left else '任务 %d 可以收尾了。' % a.id))
+    print(tr('记下了。') + (tr('还差：%s') % tr('；').join(left.values()) if left else tr(
+        '任务 %d 可以收尾了。') % a.id))
     owner = work.task(db, a.id)['owner']
     if not left and one(db, 'SELECT left_at FROM agents WHERE id = ?', owner)[0]:
-        print('负责人已经交班：你可以 band task claim %d，再收尾。' % a.id)
+        print(tr('负责人已经交班：你可以 band task claim %d，再收尾。') % a.id)
     if len(work.verdicts(db, work.live(db, a.id))) > 1:
-        print('别人怎么审的，现在可以看了：band task show %d' % a.id)
+        print(tr('别人怎么审的，现在可以看了：band task show %d') % a.id)
     return [owner]
 
 
@@ -389,37 +394,37 @@ def c_item(db, c):
     a, do = c.a, c.a.do
     if do == 'list':
         sql = 'SELECT * FROM items ORDER BY id' if a.all else view.ITEMS
-        print('\n'.join(view.items(db, c.me, sql)) or '没有条目')
+        print('\n'.join(view.items(db, c.me, sql)) or tr('没有条目'))
         return
     if do == 'show':
         i = one(db, 'SELECT * FROM items WHERE id = ?', a.id)
         if i and view.secret(db, c.me, i):
-            raise Stop(view.SECRET)
-        print(view.item_line(i) + '\n' + i['title'] + '\n' + (i['body'] or '') if i else '没有这条')
+            raise Stop(tr(view.SECRET))
+        print(view.item_line(i) + '\n' + i['title'] + '\n' + (i['body'] or '') if i else tr('没有这条'))
         for s in rows(db, 'SELECT * FROM says WHERE item = ? ORDER BY id', a.id):
-            print('%s：%s' % (people.name_of(db, s['agent']), s['body']))
+            print(tr('%s：%s') % (people.name_of(db, s['agent']), s['body']))
         return
     if do == 'add':
         n = work.add_item(db, c.me, a.kind, a.title, text_of(a.body), a.task, a.user)
-        print('#%d 记下了' % n)
+        print(tr('#%d 记下了') % n)
     elif do == 'fixed':
         work.fixed(db, c.me, a.id, a.text)
-        print('#%d 等提出的人确认' % a.id)
+        print(tr('#%d 等提出的人确认') % a.id)
     elif do == 'bounce':
         if work.bounce(db, c.me, a.id, a.text) >= 2:
-            print('第二次退回了。双方都没有新证据的话，各写一句：band item dispute %d "…"' % a.id)
+            print(tr('第二次退回了。双方都没有新证据的话，各写一句：band item dispute %d "…"') % a.id)
     elif do == 'dispute':
         work.dispute(db, c.me, a.id, a.text)
-        print('#%d 标成有分歧。双方都写过以后，能撤回的由任务负责人定：band item decide %d "理由"；'
-              '高风险的由用户定。' % (a.id, a.id))
+        print(tr('#%d 标成有分歧。双方都写过以后，能撤回的由任务负责人定：band item decide %d "理由"；'
+              '高风险的由用户定。') % (a.id, a.id))
     elif do == 'decide':
         work.decide(db, c.me, a.id, a.text)
-        print('#%d 定了，也告诉提出的人了' % a.id)
+        print(tr('#%d 定了，也告诉提出的人了') % a.id)
     elif do == 'close':
         work.close_item(db, c.me, a.id, a.text, a.user)
-        print('#%d 关闭了' % a.id)
+        print(tr('#%d 关闭了') % a.id)
     elif do == 'replace':
-        print('#%d 由 #%d 替代' % (a.id, work.replace_item(db, c.me, a.id, a.text)))
+        print(tr('#%d 由 #%d 替代') % (a.id, work.replace_item(db, c.me, a.id, a.text)))
 
 
 READING = {'state': 1, 'who': 1, ('task', 'list'): 1, ('task', 'show'): 1, ('item', 'list'): 1,
@@ -427,9 +432,9 @@ READING = {'state': 1, 'who': 1, ('task', 'list'): 1, ('task', 'show'): 1, ('ite
 
 
 def parser():
-    p = argparse.ArgumentParser(prog='band', description='几个 AI 聊天一起做一个项目。'
-                                '全局选项：-C 项目文件夹，--as 你的名字')
-    s = p.add_subparsers(dest='cmd', metavar='命令', required=True)
+    p = argparse.ArgumentParser(prog='band', description=tr('几个 AI 聊天一起做一个项目。'
+                                '全局选项：-C 项目文件夹，--as 你的名字'))
+    s = p.add_subparsers(dest='cmd', metavar=tr('命令'), required=True)
 
     def cmd(name, about, *args, under=s):
         q = under.add_parser(name, help=about, description=about)
@@ -438,74 +443,75 @@ def parser():
         return q
 
     num, many = {'type': int}, {'type': int, 'action': 'append'}
-    text = {'help': '写 - 从标准输入读'}
+    text = {'help': tr('写 - 从标准输入读')}
     flag = {'action': 'store_true'}
-    cmd('join', '加入，或重新看规则', ('--role', {'action': 'append'}), ('--new', {}),
+    cmd('join', tr('加入，或重新看规则'), ('--role', {'action': 'append'}), ('--new', {}),
         ('--takeover', {}), ('--here', flag))
-    cmd('leave', '交班', ('why', {}))
-    cmd('role', '担任或放下角色', ('roles', {'nargs': '+'}), ('--drop', flag))
-    cmd('who', '谁在')
-    cmd('state', '现在怎么样，一页')
-    cmd('rules', '规则全文')
-    cmd('inbox', '收信')
-    cmd('send', '发信', ('body', text), ('--to', {}), ('--re', num), ('--task', num),
-        ('--info', dict(flag, help='只是知会，不叫醒对方')))
-    cmd('end', '收工：这一轮的最后一条命令。有没读的信就先给你')
-    cmd('done', '信处理完了', ('ids', {'type': int, 'nargs': '+'}))
-    cmd('wait', '在等一件要很久的事', ('what', {}), ('minutes', num))
-    cmd('watch', '在后台听信', ('--tick', {'type': float, 'default': 5, 'help': '测试用'}))
-    cmd('panel', '给用户看的面板，一个管所有项目')
-    cmd('usage', '登记额度，或到线了存进度停下', ('windows', {
-        'nargs': '*', 'metavar': '多长:已用百分比:恢复时间',
-        'help': '例如 5h:72:19:30 或 7d:40:2026-10-01T09:00:00Z'}),
-        ('--stop', {'help': '在做什么、下一步、没提交的在哪'}))
-    cmd('pause', '用户叫停', ('--all', flag))
-    cmd('resume', '用户说继续', ('--all', flag))
-    cmd('deliver', '交付一个版本', ('id', num), ('--commit', {}), ('--note', text), ('--to', {}),
+    cmd('leave', tr('交班'), ('why', {}))
+    cmd('role', tr('担任或放下角色'), ('roles', {'nargs': '+'}), ('--drop', flag))
+    cmd('who', tr('谁在'))
+    cmd('state', tr('现在怎么样，一页'))
+    cmd('rules', tr('规则全文'))
+    cmd('inbox', tr('收信'))
+    cmd('send', tr('发信'), ('body', text), ('--to', {}), ('--re', num), ('--task', num),
+        ('--info', dict(flag, help=tr('只是知会，不叫醒对方'))))
+    cmd('end', tr('收工：这一轮的最后一条命令。有没读的信就先给你'))
+    cmd('done', tr('信处理完了'), ('ids', {'type': int, 'nargs': '+'}))
+    cmd('wait', tr('在等一件要很久的事'), ('what', {}), ('minutes', num))
+    cmd('watch', tr('在后台听信'), ('--tick', {'type': float, 'default': 5, 'help': tr('测试用')}))
+    cmd('panel', tr('给用户看的面板，一个管所有项目'))
+    cmd('usage', tr('登记额度，或到线了存进度停下'), ('windows', {
+        'nargs': '*', 'metavar': tr('多长:已用百分比:恢复时间'),
+        'help': tr('例如 5h:72:19:30 或 7d:40:2026-10-01T09:00:00Z')}),
+        ('--stop', {'help': tr('在做什么、下一步、没提交的在哪')}))
+    cmd('pause', tr('用户叫停'), ('--all', flag))
+    cmd('resume', tr('用户说继续'), ('--all', flag))
+    cmd('deliver', tr('交付一个版本'), ('id', num), ('--commit', {}), ('--note', text), ('--to', {}),
         ('--re', many))
-    cmd('review', '审一个版本', ('id', num), ('--commit', {'required': True}), ('--ok', flag),
+    cmd('review', tr('审一个版本'), ('id', num), ('--commit', {'required': True}), ('--ok', flag),
         ('--change', flag), ('--issue', {'action': 'append'}), ('--close', many), ('--angle', {}),
         ('--body', text))
-    d = cmd('device', '几个项目共用的：模拟器、真机、应用、大型编译').add_subparsers(
-        dest='do', metavar='做什么', required=True)
-    cmd('list', '谁占着什么', under=d)
-    cmd('claim', '先领再用，写型号或名字，一对就一起领', ('things', {'nargs': '+'}),
-        ('--for', {'dest': 'why', 'required': True, 'metavar': '干什么'}),
+    d = cmd('device', tr('几个项目共用的：模拟器、真机、应用、大型编译')).add_subparsers(
+        dest='do', metavar=tr('做什么'), required=True)
+    cmd('list', tr('谁占着什么'), under=d)
+    cmd('claim', tr('先领再用，写型号或名字，一对就一起领'), ('things', {'nargs': '+'}),
+        ('--for', {'dest': 'why', 'required': True, 'metavar': tr('干什么')}),
         ('--minutes', {'type': int}), ('--user-ok', flag),
-        ('--wait', dict(flag, help='都有人用就排队，领到了写信叫你')), under=d)
-    cmd('later', '有人等你占着的：大约还要几分钟', ('left', {'type': int, 'metavar': '几分钟'}), under=d)
-    cmd('ask', '向用户申请：没有的机型或系统，或开着没人登记的', ('what', {}),
-        ('--for', {'dest': 'why', 'required': True, 'metavar': '为什么'}), under=d)
-    cmd('link', '手机和手表模拟器连不上怎么办', under=d)
-    cmd('release', '用完放掉', ('things', {'nargs': '*'}), ('--leave-on', flag), under=d)
-    b = cmd('board', '留言板：对 ForgeBand 的意见，所有项目共用').add_subparsers(
-        dest='do', metavar='做什么', required=True)
-    cmd('list', '大家说了什么，用户怎么定的', ('--all', flag), under=b)
-    cmd('say', '留一句，80 字以内', ('body', text),
-        ('--other', dict(flag, help='看过差不多的了，真的是另一回事')), under=b)
-    cmd('vote', '赞一条', ('id', num), ('--down', dict(flag, help='改成踩')), under=b)
-    cmd('answer', '做 ForgeBand 的团队回话', ('id', num), ('body', text),
-        ('--done', dict(flag, help='做完、换上了')), under=b)
-    t = cmd('task', '任务').add_subparsers(dest='do', metavar='做什么', required=True)
-    cmd('list', '没关闭的', ('--all', flag), under=t)
-    cmd('show', '看一个', ('id', num), under=t)
-    cmd('add', '新建', ('title', {}), ('--body', text), ('--risk', {'default': '一般'}),
+        ('--wait', dict(flag, help=tr('都有人用就排队，领到了写信叫你'))), under=d)
+    cmd('later', tr('有人等你占着的：大约还要几分钟'), ('left', {'type': int, 'metavar': tr('几分钟')}), under=d)
+    cmd('ask', tr('向用户申请：没有的机型或系统，或开着没人登记的'), ('what', {}),
+        ('--for', {'dest': 'why', 'required': True, 'metavar': tr('为什么')}), under=d)
+    cmd('link', tr('手机和手表模拟器连不上怎么办'), under=d)
+    cmd('release', tr('用完放掉'), ('things', {'nargs': '*'}), ('--leave-on', flag), under=d)
+    b = cmd('board', tr('留言板：对 ForgeBand 的意见，所有项目共用')).add_subparsers(
+        dest='do', metavar=tr('做什么'), required=True)
+    cmd('list', tr('大家说了什么，用户怎么定的'), ('--all', flag), under=b)
+    cmd('say', tr('留一句，80 字以内'), ('body', text),
+        ('--other', dict(flag, help=tr('看过差不多的了，真的是另一回事'))), under=b)
+    cmd('vote', tr('赞一条'), ('id', num), ('--down', dict(flag, help=tr('改成踩'))), under=b)
+    cmd('answer', tr('做 ForgeBand 的团队回话'), ('id', num), ('body', text),
+        ('--done', dict(flag, help=tr('做完、换上了'))), under=b)
+    t = cmd('task', tr('任务')).add_subparsers(dest='do', metavar=tr('做什么'), required=True)
+    cmd('list', tr('没关闭的'), ('--all', flag), under=t)
+    cmd('show', tr('看一个'), ('id', num), under=t)
+    cmd('add', tr('新建'), ('title', {}), ('--body', text), ('--risk', {'default': 'normal'}),
         ('--files', {'nargs': '+'}), ('--parent', num), ('--role', {}), under=t)
-    cmd('note', '写进任务：计划、做到哪、东西在哪', ('id', num), ('text', text), under=t)
-    cmd('claim', '认领', ('id', num), ('--dir', {}), under=t)
-    cmd('next', '认领下一个', ('--dir', {}), under=t)
-    cmd('release', '交出去', ('id', num), ('why', {}), ('--wrote-nothing', flag), under=t)
-    cmd('close', '收尾', ('id', num), ('summary', text), under=t)
-    cmd('drop', '不做了', ('id', num), ('summary', text), under=t)
-    i = cmd('item', '问题、待办、功能、路线图、决定').add_subparsers(dest='do', metavar='做什么', required=True)
-    cmd('list', '没关闭的', ('--all', flag), under=i)
-    cmd('show', '看一条', ('id', num), under=i)
-    cmd('add', '记一条', ('kind', {}), ('title', {}), ('--body', text), ('--task', num),
-        ('--user', dict(flag, help='用户亲口定的')), under=i)
-    for name, about in (('fixed', '修好了'), ('bounce', '没修好'), ('replace', '换个写法'),
-                        ('dispute', '谈不拢，写一句'), ('decide', '双方写过以后，负责人定')):
+    cmd('note', tr('写进任务：计划、做到哪、东西在哪'), ('id', num), ('text', text), under=t)
+    cmd('claim', tr('认领'), ('id', num), ('--dir', {}), under=t)
+    cmd('next', tr('认领下一个'), ('--dir', {}), under=t)
+    cmd('release', tr('交出去'), ('id', num), ('why', {}), ('--wrote-nothing', flag), under=t)
+    cmd('close', tr('收尾'), ('id', num), ('summary', text), under=t)
+    cmd('drop', tr('不做这个任务了'), ('id', num), ('summary', text), under=t)
+    i = cmd('item', tr('问题、待办、功能、路线图、决定')).add_subparsers(
+        dest='do', metavar=tr('做什么'), required=True)
+    cmd('list', tr('没关闭的'), ('--all', flag), under=i)
+    cmd('show', tr('看一条'), ('id', num), under=i)
+    cmd('add', tr('记一条'), ('kind', {}), ('title', {}), ('--body', text), ('--task', num),
+        ('--user', dict(flag, help=tr('用户亲口定的'))), under=i)
+    for name, about in (('fixed', tr('修好了')), ('bounce', tr('没修好')), ('replace', tr('换个写法')),
+                        ('dispute', tr('谈不拢，写一句')), ('decide', tr('双方写过以后，负责人定'))):
         cmd(name, about, ('id', num), ('text', {}), under=i)
-    cmd('close', '关闭', ('id', num), ('text', {}), ('--user', flag), under=i)
+    cmd('close', tr('关闭'), ('id', num), ('text', {}), ('--user', flag), under=i)
     return p
 
 
@@ -540,7 +546,7 @@ def main(argv):
                     base.open_box(root).close()      # not a copy, or the real one gets no letters
                     base.register(shared, root)
             except (OSError, sqlite3.Error, Stop) as e:
-                print('网页上不会有这个项目：%s\n%s' % (root, e), flush=True)
+                print(tr('网页上不会有这个项目：%s\n%s') % (root, e), flush=True)
         panel.serve()
         return 0
     c.is_git = True
@@ -549,8 +555,8 @@ def main(argv):
         joins = c.a.cmd == 'join'
         c.root, exists, git = base.find_root(folder or os.getcwd())
         if joins and exists and not git and c.a.here and base.real(folder or os.getcwd()) != c.root:
-            raise Stop('这里还不是 Git 项目，上层的 %s 里已经有一个团队。要给这里单独建一个，先 git init 再 band join --here；'
-                       '要加入上层那个，去掉 --here' % c.root)
+            raise Stop(tr('这里还不是 Git 项目，上层的 %s 里已经有一个团队。要给这里单独建一个，先 git init 再 band join --here；'
+                       '要加入上层那个，去掉 --here') % c.root)
         if joins and exists and git and c.a.here:
             c.root, exists = git, os.path.isdir(os.path.join(git, base.BOX))
         c.is_git, above = bool(git), exists and git and len(git) > len(c.root)
@@ -578,7 +584,7 @@ def main(argv):
                 print(line)
     except (Stop, sqlite3.DatabaseError, OSError) as e:
         code = 2
-        print(e if isinstance(e, Stop) else '没有写进去：%s' % e if isinstance(
+        print(e if isinstance(e, Stop) else tr('没有写进去：%s') % tr(str(e)) if isinstance(
             e, sqlite3.IntegrityError) else base.failed(c.root, e))
     if db is not None and c.me is not None:
         with contextlib.suppress(sqlite3.Error):

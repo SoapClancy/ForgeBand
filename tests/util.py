@@ -1,6 +1,7 @@
 """Shared by the tests: a throwaway project, a clock that can be moved, and fake chats."""
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -183,9 +184,9 @@ class Chat:
 
     def join(self, *args):
         out = self.run('join', *args)
-        self.name = out.split('你是 ', 1)[1].split('，', 1)[0]
-        if '--as ' in out.split('规则 ')[0]:
-            self.token = out.split('都要带：--as ', 1)[1].split('\n', 1)[0].strip()
+        self.name = re.search('(?:你是|You are) ([^，, ]+)', out).group(1)
+        if '--as ' in re.split('规则 |Rules ', out)[0]:
+            self.token = out.split('--as ', 1)[1].split('\n', 1)[0].strip()
         return self
 
     def start(self, *args):

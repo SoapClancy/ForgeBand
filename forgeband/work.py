@@ -5,7 +5,7 @@ import re
 import subprocess
 
 from . import base, mail, people, quota
-from .base import Stop, now, one, rows, tx
+from .base import Stop, now, one, rows, tr, tx
 
 RISK = {'低': 'low', '一般': 'normal', '高': 'high'}
 SEVERITY = {'挡住': 'block', '一般': 'normal', '小': 'minor'}
@@ -15,26 +15,26 @@ STATE = {'open': '没人接', 'doing': '在做', 'delivered': '已交付', 'clos
 
 
 def key(table, text, what):
-    if text in table.values():
-        return text
+    if text.lower() in table.values():
+        return text.lower()
     if text not in table:
-        raise Stop('%s只能写：%s' % (what, '、'.join(table)))
+        raise Stop(tr('%s只能写：%s') % (what, tr('、').join(map(tr, table))))
     return table[text]
 
 
 def label(table, value):
-    return next(k for k, v in table.items() if v == value)
+    return tr(next(k for k, v in table.items() if v == value))
 
 
 def running(db, me):
     if mail.paused(db, one(db, 'SELECT * FROM agents WHERE id = ?', me['id'])):
-        raise Stop('用户叫停了。手上的先放下，不认领也不交付；用户点「继续」后会叫醒你。')
+        raise Stop(tr('用户叫停了。手上的先放下，不认领也不交付；用户点「继续」后会叫醒你。'))
 
 
 def task(db, i):
     row = one(db, 'SELECT * FROM tasks WHERE id = ?', i)
     if not row:
-        raise Stop('没有任务 %s' % i)
+        raise Stop(tr('没有任务 %s') % i)
     return row
 
 
@@ -44,8 +44,8 @@ def live(db, i):
 
 # ---- tasks
 
-def add(db, me, title, body=None, risk='一般', files=None, parent=None, role=None):
-    risk = key(RISK, risk, '风险')
+def add(db, me, title, body=None, risk='normal', files=None, parent=None, role=None):
+    risk = key(RISK, risk, tr('风险'))
     if parent:      # closing the parts can close the whole: they need no fewer reviews than it
         risk = max(risk, task(db, parent)['risk'], key=NEEDED.get)
     with tx(db):
@@ -53,7 +53,7 @@ def add(db, me, title, body=None, risk='一般', files=None, parent=None, role=N
                          " creator, created) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)", (
                              title, body, risk, '\n'.join(files or []) or None, parent,
                              people.role_key(role) if role else None, me['id'], now()))
-        base.note(db, me['id'], '新任务 %d：%s' % (cur.lastrowid, title))
+        base.note(db, me['id'], tr('新任务 %d：%s') % (cur.lastrowid, title))
     return cur.lastrowid
 
 
@@ -68,8 +68,8 @@ def settle(db, me, i):
     t = task(db, i)
     if t['state'] == 'delivered' and not missing(db, t) and t['owner'] != me['id'] and not one(
             db, "SELECT 1 FROM mailbox WHERE job = 'close' AND task = ? AND fresh", i):
-        mail.post(db, me['id'], [t['owner']], 'ask', '关闭会删它的临时文件夹：审查的测试、没关的问题'
-                  '要用的，先收走', task=i, candidate=live(db, i)['id'], job='close')
+        mail.post(db, me['id'], [t['owner']], 'ask', tr('关闭会删它的临时文件夹：审查的测试、没关的问题'
+                  '要用的，先收走'), task=i, candidate=live(db, i)['id'], job='close')
 
 
 def tell_owner(db, me, i, text):
@@ -94,37 +94,37 @@ def _take(db, me, i, workdir, old=None):
                        ' recipient = ? AND message IN (SELECT id FROM mailbox WHERE task = ?'
                        " AND job IN ('fix', 'close') AND open)", (me['id'], old['id'], i))
             mail.drop_jobs(db, i, old['id'])
-            mail.post(db, me['id'], [old['id']], 'info', '我接手了任务 %d，你先停下。' % i, task=i)
-            tell(db, me, i, '从 %s 接手。它的工作目录：%s，先看里面有没有没提交的改动。' % (old['name'], was))
+            mail.post(db, me['id'], [old['id']], 'info', tr('我接手了任务 %d，你先停下。') % i, task=i)
+            tell(db, me, i, tr('从 %s 接手。它的工作目录：%s，先看里面有没有没提交的改动。') % (old['name'], was))
     if done:
         db.execute('INSERT OR IGNORE INTO authors VALUES (?, ?, ?)', (i, me['id'], now()))
-        base.note(db, me['id'], '接了任务 %d' % i + ('（原来是 %s 的）' % old['name'] if old else ''))
+        base.note(db, me['id'], tr('接了任务 %d') % i + (tr('（原来是 %s 的）') % old['name'] if old else ''))
     return bool(done)
 
 
 def claim(db, me, i, workdir):
     t = running(db, me) or task(db, i)
     if t['state'] in ('closed', 'dropped'):
-        raise Stop('任务 %s %s' % (i, STATE[t['state']]))
+        raise Stop(tr('任务 %s %s') % (i, tr(STATE[t['state']])))
     if t['owner'] == me['id']:      # said again from another folder: that is where it works now
         db.execute('UPDATE tasks SET workdir = ? WHERE id = ?', (workdir, i))
         return task(db, i)
     old = None
     if me['id'] in requested(db, i) and may_review(db, me['id'], i):
-        raise Stop('任务 %s 在等你审，接了就不能审了。先审完再接。' % i)
+        raise Stop(tr('任务 %s 在等你审，接了就不能审了。先审完再接。') % i)
     if t['owner']:
         old = one(db, 'SELECT * FROM agents WHERE id = ?', t['owner'])
         if not mail.gone(db, old):
-            raise Stop('任务 %s 是 %s 的，%s。先做别的，或发信问它：一小时没动也没回信，就能接。' % (
-                i, old['name'], '它在等：%s' % old['waiting'] if people.expected(old)
-                else '%s前动过' % base.ago(people.idle(db, old))))
+            raise Stop(tr('任务 %s 是 %s 的，%s。先做别的，或发信问它：一小时没动也没回信，就能接。') % (
+                i, old['name'], tr('它在等：%s') % old['waiting'] if people.expected(old)
+                else tr('%s前动过') % base.ago(people.idle(db, old))))
         if not old['left_at']:
             people.still_working(db, [t])
     with tx(db):
         running(db, me)
         if not _take(db, me, i, workdir, old):
             who = people.name_of(db, task(db, i)['owner'])
-            raise Stop('任务 %s 刚被 %s 拿走了' % (i, who) if not old else '原来的负责人刚刚又动了，先不接')
+            raise Stop(tr('任务 %s 刚被 %s 拿走了') % (i, who) if not old else tr('原来的负责人刚刚又动了，先不接'))
     return task(db, i)
 
 
@@ -152,26 +152,27 @@ def release(db, me, i, why, wrote=True):
         mine = task(db, i)['owner'] == me['id']
         if not wrote:      # only takes back this claim, not what was written in an earlier one
             if one(db, 'SELECT 1 FROM candidates WHERE task = ? AND author = ?', i, me['id']):
-                raise Stop('你交付过这个任务，不能说没写过')
+                raise Stop(tr('你交付过这个任务，不能说没写过'))
             db.execute('DELETE FROM authors WHERE task = ? AND agent = ? AND at >= ?',
                        (i, me['id'], task(db, i)['claimed'] if mine else 0))
         if not (mine or wrote):
-            return tell(db, me, i, '声明没写过这个任务：%s' % why)
+            return tell(db, me, i, tr('声明没写过这个任务：%s') % why)
         _own(db, me, i)
         db.execute("UPDATE tasks SET owner = NULL, state = 'open' WHERE id = ?", (i,))
-        tell(db, me, i, '交出来时说：%s（工作目录 %s）' % (why, task(db, i)['workdir']))
+        tell(db, me, i, tr('交出来时说：%s（工作目录 %s）') % (why, task(db, i)['workdir']))
         db.execute('UPDATE candidates SET live = 0 WHERE task = ?', (i,))
         mail.drop_jobs(db, i)
-        base.note(db, me['id'], '交出任务 %s：%s' % (i, why))
+        base.note(db, me['id'], tr('交出任务 %s：%s') % (i, why))
 
 
 def _own(db, me, i):
     t = task(db, i)
     if t['owner'] != me['id']:
-        raise Stop('任务 %s 现在%s，你不能交付或关闭它。'
-                   % (i, '由 %s 负责' % people.name_of(db, t['owner']) if t['owner'] else '没人负责'))
+        raise Stop(tr('任务 %s 现在%s，你不能交付或关闭它。')
+                   % (i, tr('由 %s 负责') % people.name_of(db, t['owner']) if t['owner'] else
+                      tr('没人负责')))
     if t['state'] in ('closed', 'dropped'):
-        raise Stop('任务 %s %s' % (i, STATE[t['state']]))
+        raise Stop(tr('任务 %s %s') % (i, tr(STATE[t['state']])))
     return t
 
 
@@ -184,7 +185,7 @@ def git(folder, *args):
         r = subprocess.run(['git', '-C', folder] + list(args), stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, timeout=60, env=env)
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise Stop('git 没跑成：%s' % e)
+        raise Stop(tr('git 没跑成：%s') % e)
     return r.returncode, r.stdout.decode('utf-8', 'replace').strip()
 
 
@@ -196,10 +197,10 @@ def commit_of(folders, text):
         if not code and len(sha) >= 40:
             found.setdefault(sha, d)
     if not found:
-        raise Stop('%s 里没有提交 %s' % ('、'.join(folders), text))
+        raise Stop(tr('%s 里没有提交 %s') % (tr('、').join(folders), text))
     if len(found) > 1:
-        raise Stop('%s 在两个文件夹里不是同一个提交：\n%s\n写完整的提交号。' % (text, '\n'.join(
-            '%s %s（%s）' % (sha, git(d, 'log', '-1', '--format=%s', sha)[1], d)
+        raise Stop(tr('%s 在两个文件夹里不是同一个提交：\n%s\n写完整的提交号。') % (text, '\n'.join(
+            tr('%s %s（%s）') % (sha, git(d, 'log', '-1', '--format=%s', sha)[1], d)
             for sha, d in found.items())))
     sha, folder = found.popitem()
     here = [d for d in folders if git(d, 'rev-parse', 'HEAD')[1] == sha]
@@ -215,18 +216,18 @@ def deliver(db, me, i, commit, folder, note=None, to=None, answers=()):
     if t['workdir'] and os.path.isdir(t['workdir']) and t['workdir'] not in folders:
         folders.append(t['workdir'])
     if not commit and t['risk'] != 'low':
-        raise Stop('要写 --commit：审查要绑定一个完整的提交。')
+        raise Stop(tr('要写 --commit：审查要绑定一个完整的提交。'))
     folder, sha = commit_of(folders or [root], commit) if commit else (t['workdir'], None)
     dirty = git(folder, 'status', '--porcelain')[1] if commit else ''
     first = people.find(db, to)['id'] if to else None
     if to and not may_review(db, first, i):
-        raise Stop('%s 写过这个任务，不能审它。' % to)
+        raise Stop(tr('%s 写过这个任务，不能审它。') % to)
     with tx(db):
         running(db, me)
         t = _own(db, me, i)
         if one(db, "SELECT 1 FROM mailbox WHERE (job = 'fix' OR job IS NULL AND kind = 'ask') AND"
                    ' task = ? AND recipient = ? AND fresh', i, me['id']):
-            raise Stop('任务 %s 有封信你还没看，可能要改。先运行 band inbox，看完再交付。' % i)
+            raise Stop(tr('任务 %s 有封信你还没看，可能要改。先运行 band inbox，看完再交付。') % i)
         mail.handle(db, me['id'], answers)
         old = live(db, i)
         if sha and old and old['version'] == sha:      # said twice
@@ -242,7 +243,7 @@ def deliver(db, me, i, commit, folder, note=None, to=None, answers=()):
                    ' VALUES (?, ?, ?, ?, 1, ?)', (i, me['id'], sha, note, now()))
         db.execute('INSERT OR IGNORE INTO authors VALUES (?, ?, ?)', (i, me['id'], now()))
         db.execute("UPDATE tasks SET state = 'delivered', workdir = ? WHERE id = ?", (folder, i))
-        base.note(db, me['id'], '交付任务 %s：%s' % (i, t['title']))
+        base.note(db, me['id'], tr('交付任务 %s：%s') % (i, t['title']))
         return live(db, i), ask(db, i, first), dirty
 
 
@@ -287,21 +288,21 @@ def helper(db, me, role, i=None):
     for a in people.team(db):
         if a['id'] == me or key not in people.roles_of(db, a['id']):
             continue
-        why = '用户叫停了' if mail.paused(db, a) else '额度到线了' if quota.until(db, a) else (
-            '好久没动静了' if mail.gone(db, a) else '')
+        why = tr('用户叫停了') if mail.paused(db, a) else tr('额度到线了') if quota.until(db, a) else (
+            tr('好久没动静了') if mail.gone(db, a) else '')
         if why:
-            no.append('%s（%s）' % (a['name'], why))
+            no.append(tr('%s（%s）') % (a['name'], why))
             continue
         knows = bool(i and one(db, 'SELECT 1 FROM authors WHERE task = ?1 AND agent = ?2 UNION'
                                    ' SELECT 1 FROM reviews r JOIN candidates c ON c.id ='
                                    ' r.candidate WHERE c.task = ?1 AND r.reviewer = ?2',
                           i, a['id']))
         n, deaf = in_hand(db, a['id']), not mail.reachable(db, a)
-        some.append((deaf, not knows, n, a['id'], '做过或审过这个任务，' * knows + (
-            '手上有 %d 件事' % n if n else '手上没事') + '。现在叫不醒，等它自己收信' * deaf))
+        some.append((deaf, not knows, n, a['id'], tr('做过或审过这个任务，') * knows + (
+            tr('手上有 %d 件事') % n if n else tr('手上没事')) + tr('。现在叫不醒，等它自己收信') * deaf))
     if not some:
-        raise Stop('没发：现在没有能找的「%s」%s。band who 看都有谁，或告诉用户' % (
-            role, '：' + '、'.join(no) if no else '，一个都没有'))
+        raise Stop(tr('没发：现在没有能找的「%s」%s。band who 看都有谁，或告诉用户') % (
+            role, tr('：') + tr('、').join(no) if no else tr('，一个都没有')))
     return min(some)[3:]
 
 
@@ -354,20 +355,21 @@ def since_review(db, me_id, candidate):
     pending = ['#%d' % r['id'] for r in rows(db, "SELECT * FROM items WHERE task = ? AND"
                " state = 'fixed' AND kind = 'issue'", i) if confirmer(db, r) == me_id or (
                    confirmer(db, r) is None and may_review(db, me_id, i))]
-    pending = ['等你确认：' + '、'.join(pending)] if pending else []
+    pending = [tr('等你确认：') + tr('、').join(pending)] if pending else []
     old = one(db, 'SELECT version FROM candidates c JOIN reviews r ON c.id = r.candidate'
                   ' WHERE c.task = ? AND r.reviewer = ? AND c.id < ? ORDER BY r.id DESC LIMIT 1',
               i, me_id, candidate['id'])
     if not old or not old[0]:
         return '\n'.join(pending)
-    out, code = ['你上次审的是 ' + old[0]], 1
+    out, code = [tr('你上次审的是 ') + old[0]], 1
     with contextlib.suppress(Stop):
         if version and not db.in_transaction:
             code, text = git(base.get(db, 'root'), '-c', 'core.quotePath=false', 'diff',
                              '--name-only', '--no-renames', old[0], version, '--')
     if not code:
         files = text.splitlines()
-        out.append('改动 %d 个文件：%s' % (len(files), '、'.join(files[:5] + ['…'] * (len(files) > 5))))
+        out.append(tr('改动 %d 个文件：%s') % (len(files), tr('、').join(
+            files[:5] + ['…'] * (len(files) > 5))))
     return '\n'.join(out + pending)
 
 
@@ -404,26 +406,29 @@ def objects(db, t, r):
 
 
 def parts(db, i):
-    return '、'.join(str(p[0]) for p in rows(
+    return tr('、').join(str(p[0]) for p in rows(
         db, "SELECT id FROM tasks WHERE parent = ? AND state NOT IN ('closed', 'dropped')", i))
 
 
 def missing(db, t):
-    """What still stands between this task and being accepted, in words; empty means nothing."""
+    """What still stands between this task and being accepted: {what: in words}."""
     c = live(db, t['id'])
     no = [people.name_of(db, r['reviewer']) for r in verdicts(db, c) if objects(db, t, r)] \
         if c else []
-    out = ([] if c else ['还没交付']) + (['%s 要求修改' % '、'.join(no)] if no else [])
+    out = {} if c else {'commit': tr('还没交付')}
+    if no:
+        out['change'] = tr('%s 要求修改') % tr('、').join(no)
     if c and lacking(db, t) > 0:
-        who = '、'.join(asked(db, t))
-        out.append('还欠 %d 份审查（%s）' % (lacking(db, t), '在等 ' + who if who else '没人在审'))
+        who = tr('、').join(asked(db, t))
+        out['review'] = tr('还欠 %d 份审查（%s）') % (
+            lacking(db, t), tr('在等 ') + who if who else tr('没人在审'))
     if parts(db, t['id']):
-        out.append('还有没关闭的子任务：%s' % parts(db, t['id']))
+        out['parts'] = tr('还有没关闭的子任务：%s') % parts(db, t['id'])
     for b in blockers(db, t['id']):
         who = confirmer(db, b)
-        out.append('没解决的挡路问题：#%d' % b['id'] + ('' if b['state'] == 'open' else (
-            '（说是修好了，由 %s 确认）' % people.name_of(db, who) if who else
-            '（说是修好了，由没写过它的人确认：band item close %d "怎么确认的"）' % b['id'])))
+        out['#%d' % b['id']] = tr('没解决的挡路问题：#%d') % b['id'] + ('' if b['state'] == 'open' else (
+            tr('（说是修好了，由 %s 确认）') % people.name_of(db, who) if who else
+            tr('（说是修好了，由没写过它的人确认：band item close %d "怎么确认的"）') % b['id']))
     return out
 
 
@@ -431,28 +436,28 @@ def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
     running(db, me)
     t = task(db, i)
     if t['risk'] == 'high' and not angle:
-        raise Stop('高风险的任务要写 --angle：你从哪个角度审的（两位审查要不同）')
+        raise Stop(tr('高风险的任务要写 --angle：你从哪个角度审的（两位审查要不同）'))
     if not ok and not issues and not blockers(db, i, me['id']):
-        raise Stop('要求修改就得写清问题：--issue "挡住：什么情况下会怎样，怎么重现"')
+        raise Stop(tr('要求修改就得写清问题：--issue "挡住：什么情况下会怎样，怎么重现"'))
     parsed = [parse_issue(x) for x in issues]
     with tx(db):
         t, c = task(db, i), live(db, i)
         if not c or t['state'] in ('closed', 'dropped'):
-            raise Stop('任务 %s 现在没有等审查的版本' % i)
+            raise Stop(tr('任务 %s 现在没有等审查的版本') % i)
         if not may_review(db, me['id'], i):
-            raise Stop('你写过这个任务，不能审它。')
+            raise Stop(tr('你写过这个任务，不能审它。'))
         if not c['version'] or len(version) < 7 or not c['version'].startswith(version.lower()):
-            raise Stop('你审的版本已经不是现在这个了。现在是 %s，请重新看过再下结论。' % c['version'])
+            raise Stop(tr('你审的版本已经不是现在这个了。现在是 %s，请重新看过再下结论。') % c['version'])
         if t['risk'] == 'high' and any(r['angle'] == angle and people.heir(
                 db, r['reviewer']) != me['id'] for r in verdicts(db, c)):
-            raise Stop('已经有人从「%s」审过了，换一个角度。' % angle)
+            raise Stop(tr('已经有人从「%s」审过了，换一个角度。') % angle)
         for n in closes:
             _close(db, me, n, None)
         if ok and blockers(db, i, me['id']):
-            raise Stop('你提的挡路问题还没关：%s。确认修好了就加 --close 编号'
-                       % '、'.join('#%d' % b['id'] for b in blockers(db, i, me['id'])))
+            raise Stop(tr('你提的挡路问题还没关：%s。确认修好了就加 --close 编号')
+                       % tr('、').join('#%d' % b['id'] for b in blockers(db, i, me['id'])))
         if ok and any(s == 'block' for s, _ in parsed):
-            raise Stop('有挡住的问题就不能通过，去掉 --ok')
+            raise Stop(tr('有挡住的问题就不能通过，去掉 --ok'))
         for b in blockers(db, i, me['id']):      # still there although it was said to be fixed
             db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?"
                        " AND state = 'fixed'", (b['id'],))
@@ -462,12 +467,12 @@ def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
                    ' VALUES (?, ?, ?, ?, ?, ?)',
                    (c['id'], me['id'], 'ok' if ok else 'change', angle, body, now()))
         mail.finish_jobs(db, me['id'], i, 'review')
-        base.note(db, me['id'], '审了任务 %s：%s' % (i, '通过' if ok else '要改'))
+        base.note(db, me['id'], tr('审了任务 %s：%s') % (i, tr('通过') if ok else tr('要改')))
         left = missing(db, t)
         if not ok:
             n = one(db, "SELECT count(DISTINCT candidate) FROM reviews JOIN candidates c ON c.id ="
                         " candidate WHERE task = ? AND verdict = 'change'", i)[0]
-            more = '已经有 %d 版被退回了。和以前是同一类毛病的话，先停下想换做法，别接着补。' % n
+            more = tr('已经有 %d 版被退回了。和以前是同一类毛病的话，先停下想换做法，别接着补。') % n
             mail.post(db, me['id'], [t['owner']], 'ask', '\n'.join(filter(None, (
                 body, n > 1 and more))), task=i, candidate=c['id'], job='fix')
         settle(db, me, i)
@@ -484,29 +489,30 @@ def hidden(db, me, t):
 def close(db, me, i, summary, drop=False):
     summary = running(db, me) or (summary or '').strip()
     if not summary:
-        raise Stop('写一段小结（不超过 10 行）：做成了什么，留下了什么。')
+        raise Stop(tr('写一段小结（不超过 10 行）：做成了什么，留下了什么。'))
     if len(summary.splitlines()) > 10:
-        raise Stop('小结超过 10 行了，只留结论。')
+        raise Stop(tr('小结超过 10 行了，只留结论。'))
     with tx(db):
         t = task(db, i)
         if not (drop and t['state'] == 'open' and t['creator'] == me['id']):
             _own(db, me, i)
-        left = [x for x in missing(db, t) if not drop or '子任务' in x]
+        left = {k: x for k, x in missing(db, t).items() if not drop or k == 'parts'}
         if one(db, "SELECT 1 FROM tasks WHERE parent = ? AND state = 'closed' AND NOT EXISTS"
                    ' (SELECT 1 FROM candidates WHERE task = ?)', i, i):
-            left = [x for x in left if x != '还没交付']      # all of it was reviewed in the parts
+            left.pop('commit', None)      # all of it was reviewed in the parts
         if left:
-            raise Stop('还不能关闭：%s' % '；'.join(left))
+            raise Stop(tr('还不能关闭：%s') % tr('；').join(left.values()))
         db.execute('UPDATE tasks SET state = ?, closed = ?, summary = ? WHERE id = ?',
                    ('dropped' if drop else 'closed', now(), summary, i))
         mail.finish_jobs(db, me['id'], i, 'close', 'fix')
         mail.drop_jobs(db, i)
         db.execute('UPDATE agents SET waiting = NULL, waiting_until = NULL WHERE id = ? AND id NOT'
                    " IN (SELECT owner FROM tasks WHERE state = 'doing' AND id != ?)", (me['id'], i))
-        base.note(db, me['id'], '%s任务 %s：%s' % ('不做' if drop else '完成', i, summary.splitlines()[0]))
+        base.note(db, me['id'], (tr('不做任务 %s：%s') if drop else tr('完成任务 %s：%s')) % (
+            i, summary.splitlines()[0]))
         whole = t['parent'] and task(db, t['parent'])
         if whole and whole['state'] == 'doing' and not parts(db, whole['id']):
-            tell_owner(db, me, whole['id'], '子任务都关了，接着把任务 %d 收尾。' % whole['id'])
+            tell_owner(db, me, whole['id'], tr('子任务都关了，接着把任务 %d 收尾。') % whole['id'])
         elif whole:
             settle(db, me, whole['id'])
 
@@ -515,9 +521,10 @@ def close(db, me, i, summary, drop=False):
 
 def parse_issue(text):
     head, *rest = re.split('[:：]', text, 1)
-    if head.strip() in SEVERITY and rest and rest[0].strip():
-        return SEVERITY[head.strip()], rest[0].strip()
-    raise Stop('问题要写成「挡住：…」「一般：…」或「小：…」，收到的是：%s' % text)
+    head = head.strip().lower()
+    if (head in SEVERITY or head in SEVERITY.values()) and rest and rest[0].strip():
+        return SEVERITY.get(head, head), rest[0].strip()
+    raise Stop(tr('问题要写成「挡住：…」「一般：…」或「小：…」，收到的是：%s') % text)
 
 
 def _item(db, me, kind, title, body, i, severity=None, by_user=False):
@@ -529,30 +536,30 @@ def _item(db, me, kind, title, body, i, severity=None, by_user=False):
 
 
 def add_item(db, me, kind, title, body=None, i=None, by_user=False):
-    kind = key(KIND, kind, '类别')
+    kind = key(KIND, kind, tr('类别'))
     severity, title = parse_issue(title) if kind == 'issue' else (None, title)
     with tx(db):
         n = _item(db, me, kind, title, body, i, severity, by_user)
         if i and severity == 'block':
-            tell_owner(db, me, i, '又有一个挡路的问题：#%d %s' % (n, title))
+            tell_owner(db, me, i, tr('又有一个挡路的问题：#%d %s') % (n, title))
     return n
 
 
 def item(db, n):
     row = one(db, 'SELECT * FROM items WHERE id = ?', n)
     if not row:
-        raise Stop('没有条目 #%s' % n)
+        raise Stop(tr('没有条目 #%s') % n)
     if row['state'] == 'closed':
-        raise Stop('#%s 已经关闭' % n)
+        raise Stop(tr('#%s 已经关闭') % n)
     return row
 
 
 def fixed(db, me, n, text):
     with tx(db):
         if item(db, n)['state'] != 'open':
-            raise Stop('#%s 已经标成修好了，等提出的人确认' % n)
+            raise Stop(tr('#%s 已经标成修好了，等提出的人确认') % n)
         db.execute("UPDATE items SET state = 'fixed' WHERE id = ?", (n,))
-        tell(db, me, n, '修好了：%s' % text, 'item')
+        tell(db, me, n, tr('修好了：%s') % text, 'item')
 
 
 def confirmer(db, row):
@@ -569,7 +576,7 @@ def confirmer(db, row):
 def confirm(db, me, row):
     who, i = confirmer(db, row), row['task']
     if who != me['id'] if who else i and not may_review(db, me['id'], i):
-        raise Stop('#%s 由提出的人确认：%s。它不在了的话，由另一个没写过这个任务的来确认。' % (
+        raise Stop(tr('#%s 由提出的人确认：%s。它不在了的话，由另一个没写过这个任务的来确认。') % (
             row['id'], people.name_of(db, people.heir(db, row['raiser']))))
 
 
@@ -579,9 +586,9 @@ def bounce(db, me, n, text):
         row = item(db, n)
         confirm(db, me, row)
         db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
-        tell(db, me, n, '没修好：%s' % text, 'item')
+        tell(db, me, n, tr('没修好：%s') % text, 'item')
         if row['task']:
-            tell_owner(db, me, row['task'], '#%d 没修好：%s' % (n, text))
+            tell_owner(db, me, row['task'], tr('#%d 没修好：%s') % (n, text))
     return row['bounced'] + 1
 
 
@@ -595,10 +602,10 @@ def dispute(db, me, n, text):
         silent = [i for i in other if not one(
             db, 'SELECT 1 FROM says WHERE item = ? AND agent = ?', n, i)]
         if silent:
-            mail.post(db, me['id'], silent, 'ask', '#%d 有分歧：%s\n你也写一句：band item dispute %d'
-                      ' "…"' % (n, text, n), task=row['task'])
+            mail.post(db, me['id'], silent, 'ask', tr('#%d 有分歧：%s\n你也写一句：band item dispute %d'
+                      ' "…"') % (n, text, n), task=row['task'])
         elif owner and task(db, row['task'])['risk'] != 'high':
-            tell_owner(db, me, row['task'], '#%d 双方都写过了：%s\n由你定：band item decide %d "理由"'
+            tell_owner(db, me, row['task'], tr('#%d 双方都写过了：%s\n由你定：band item decide %d "理由"')
                        % (n, text, n))
 
 
@@ -608,16 +615,16 @@ def decide(db, me, n, why):
         row = item(db, n)
         t = row['task'] and task(db, row['task'])
         if not t or t['risk'] == 'high' or row['by_user']:
-            raise Stop('#%s 要由用户定。' % n)
+            raise Stop(tr('#%s 要由用户定。') % n)
         if t['owner'] != me['id']:
-            raise Stop('由任务负责人定：%s' % people.name_of(db, t['owner']))
+            raise Stop(tr('由任务负责人定：%s') % people.name_of(db, t['owner']))
         both = {people.heir(db, s[0]) for s in rows(db, 'SELECT agent FROM says WHERE item = ?', n)}
         if not row['disputed'] or not both >= {me['id'], people.heir(db, row['raiser'])}:
-            raise Stop('先各写一句：band item dispute %s "…"。双方都写了才能定。' % n)
+            raise Stop(tr('先各写一句：band item dispute %s "…"。双方都写了才能定。') % n)
         db.execute("UPDATE items SET state = 'closed', closed = ? WHERE id = ?", (now(), n))
-        tell(db, me, n, '负责人定了：%s' % why, 'item')
+        tell(db, me, n, tr('负责人定了：%s') % why, 'item')
         mail.post(db, me['id'], [people.heir(db, row['raiser'])], 'info',
-                  '#%d 有分歧，负责人定了：%s。别的没问题就通过。' % (n, why), task=t['id'])
+                  tr('#%d 有分歧，负责人定了：%s。别的没问题就通过。') % (n, why), task=t['id'])
 
 
 def close_item(db, me, n, why, by_user=False):
@@ -630,7 +637,7 @@ def _close(db, me, n, why, by_user=False):
     """Whoever raised an issue confirms it is gone; a user's decision only ends by the user."""
     row = item(db, n)
     if row['by_user'] and not by_user:
-        raise Stop('#%s 是用户的决定，只有用户说了才能关（加 --user）' % n)
+        raise Stop(tr('#%s 是用户的决定，只有用户说了才能关（加 --user）') % n)
     if row['kind'] == 'issue' and not by_user:
         confirm(db, me, row)
     db.execute("UPDATE items SET state = 'closed', closed = ?, by_user = ? WHERE id = ?",
@@ -648,7 +655,7 @@ def replace_item(db, me, n, title):
         if severity:
             confirm(db, me, row)
         if row['by_user']:
-            raise Stop('#%s 是用户的决定，不能替用户改写' % n)
+            raise Stop(tr('#%s 是用户的决定，不能替用户改写') % n)
         new = _item(db, me, row['kind'], title, row['body'], row['task'], severity)
         db.execute("UPDATE items SET state = 'closed', closed = ?, replaced_by = ? WHERE id = ?",
                    (now(), new, n))

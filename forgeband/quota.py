@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import closing, suppress
 
 from . import base, people
-from .base import Stop, now, one, rows, tx
+from .base import Stop, now, one, rows, tr, tx
 
 WARN, FULL = (85, 95), (95, 98)      # percent used: windows under a day, longer ones
 LAST = 99                            # what the user can let one go on to: it still ends in order
@@ -95,7 +95,7 @@ def let_pass(db, agent):
         return False
     for r in some:
         base.put(db, slot(agent, r), str(ends(r)))
-        base.note(db, None, '到停下线也让 %s 继续：%s，到 %s' % (
+        base.note(db, None, tr('到停下线也让 %s 继续：%s，到 %s') % (
             agent['name'], span(r['minutes']), base.clock(ends(r))))
     return True
 
@@ -155,54 +155,54 @@ def recovered(db, name):
 # ---- words
 
 def span(minutes):
-    return '每周' if minutes == 10080 else '%d 天' % (minutes // 1440) if minutes >= 1440 \
-        else '%d 小时' % (minutes // 60) if minutes >= 60 else '%d 分钟' % minutes
+    return tr('每周') if minutes == 10080 else tr('%d 天') % (minutes // 1440) if minutes >= 1440 \
+        else tr('%d 小时') % (minutes // 60) if minutes >= 60 else tr('%d 分钟') % minutes
 
 
 def old(r):
     """How old a reading is, in words to put behind it, or nothing if it is fresh."""
-    return '（%s 的数）' % base.clock(r['at']) if now() - r['at'] > 1800 else ''
+    return tr('（%s 的数）') % base.clock(r['at']) if now() - r['at'] > 1800 else ''
 
 
 def advice(db, agent, remind=True):
     """What the agent should do about its own quota, or nothing."""
     stop = until(db, agent)
     if stop:
-        return '额度到停下线了，预计 %s 恢复。你读得到额度就先登记最新的；还在线上就 band usage' \
-               ' --stop "在做什么、下一步、没提交的在哪"，再 band end' % base.clock(stop)
+        return tr('额度到停下线了，预计 %s 恢复。你读得到额度就先登记最新的；还在线上就 band usage' \
+               ' --stop "在做什么、下一步、没提交的在哪"，再 band end') % base.clock(stop)
     readings, hint = known(db, agent), ''
     at = max([r['at'] for r in readings] or [0])
     if remind and people.adapter(agent).MANUAL_QUOTA and now() - at > ASK:
         with suppress(sqlite3.Error):      # in a sandbox it may not write: then not this time
             if at or db.execute('INSERT OR IGNORE INTO meta VALUES (?, 1)', (
                     'quota-hint-%d' % agent['id'],)).rowcount:
-                hint = '额度%s，先用 band usage 登记。' % (
-                    '是 %s 登记的' % base.clock(at) if at else '还没登记')
+                hint = tr('额度%s，先用 band usage 登记。') % (
+                    tr('是 %s 登记的') % base.clock(at) if at else tr('还没登记'))
     high = tight(db, agent)
-    return hint + ('额度快用完（%s 已用 %d%%），%s' % (
-        span(high[-1]['minutes']), high[-1]['used'], '用户放行了：照常干，到 %d%% 再停' % LAST
-        if going(db, agent) else '别接大任务') if high else '')
+    return (hint + (tr('额度快用完（%s 已用 %d%%），%s') % (
+        span(high[-1]['minutes']), high[-1]['used'], tr('用户放行了：照常干，到 %d%% 再停') % LAST
+        if going(db, agent) else tr('别接大任务')) if high else '')).strip()
 
 
 def parse(agent, text):
     """`5h:72:19:30` or `7d:41:2026-12-27T05:00:00Z`: length, percent used, when it is back.
     With 模型 in front it is a limit of this chat's model alone, not of the account."""
-    m = re.match(r'(模型)?(\d+)([mhd]):(\d+(?:\.\d+)?)%?:(.+)$', text)
+    m = re.match(r'(模型|model )?(\d+)([mhd]):(\d+(?:\.\d+)?)%?:(.+)$', text)
     if not m:
-        raise Stop('额度写成「多长:已用百分比:恢复时间」，例如 5h:72:19:30 或'
-                   ' 7d:41:2026-12-27T05:00:00Z，收到的是：%s' % text)
+        raise Stop(tr('额度写成「多长:已用百分比:恢复时间」，例如 5h:72:19:30 或'
+                   ' 7d:41:2026-12-27T05:00:00Z，收到的是：%s') % text)
     own, size, unit, used, when = m.groups()
     size, at = int(size) * {'m': 1, 'h': 60, 'd': 1440}[unit], moment(when.strip())
     if at and at > now() + size * 60 + 60:
         at -= 86400      # a clock time that has just passed
         if at > now():
-            raise Stop('恢复时间比这个窗口还远：%s' % text)
+            raise Stop(tr('恢复时间比这个窗口还远：%s') % text)
     return agent['name'] if own else account(agent), size, float(used), at, now()
 
 
 def moment(text):
     """Epoch seconds, HH:MM (the next one), or ISO time, in UTC when it ends in Z."""
-    if text in ('未知', '?'):
+    if text in ('未知', 'unknown', '?'):
         return None
     if re.match(r'\d{9,}$', text):
         return float(text)
@@ -213,4 +213,4 @@ def moment(text):
             return (at if at > today else at + datetime.timedelta(1)).timestamp()
         return datetime.datetime.fromisoformat(text.replace('Z', '+00:00')).timestamp()
     except ValueError:
-        raise Stop('看不懂恢复时间「%s」' % text)
+        raise Stop(tr('看不懂恢复时间「%s」') % text)

@@ -123,10 +123,13 @@ class Between(Case):
         """Chats hear of new rules only by the number. If this fails: raise VERSION, in SKILL.md
         too, and write the new pair here."""
         here = os.path.dirname(os.path.realpath(base.__file__))
-        rules = hashlib.sha256(base.read(os.path.join(here, 'rules.md')).encode()).hexdigest()
-        self.assertEqual((base.VERSION, rules[:12]), ('0.6.9', '5d524f05601e'))
-        skill = base.read(os.path.join(here, '..', 'skill', 'SKILL.md'))
-        self.assertEqual(skill.count(base.VERSION), 2)
+        rules = ' '.join(hashlib.sha256(base.page('rules.md', x).encode()).hexdigest()[:12]
+                         for x in base.LANGUAGES)
+        self.assertEqual((base.VERSION, rules), (
+            '0.7.0', '5d524f05601e e95f51fef4b2'))
+        for x in ('', 'en'):
+            skill = base.read(os.path.join(here, '..', 'skill', x, 'SKILL.md'))
+            self.assertEqual(skill.count(base.VERSION), 2)
 
 
 if __name__ == '__main__':

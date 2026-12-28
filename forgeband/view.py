@@ -3,7 +3,7 @@ import os
 import re
 
 from . import base, mail, people, quota, work
-from .base import ago, now, one, rows
+from .base import ago, now, one, rows, tr
 
 LIMIT = 1900      # estimated tokens for the page an agent reads
 
@@ -42,71 +42,75 @@ def needs_user(db, team):
     since = min([now() - people.moved(v['agent']) for v in team] or [0])
     busy = [v for v in team if (v['stuck'] or v['unread']) and not v['held'] and not v['paused']]
     if since > 3 * 86400 and busy:      # one line for all: other projects need the room
-        out.append('要不要接着做：%s没人动了，%d 个聊天手上还有事，可能在等你点一下。不做了就停下它' % (ago(since), len(busy)))
+        out.append(tr('要不要接着做：%s没人动了，%d 个聊天手上还有事，可能在等你点一下。不做了就停下它') % (ago(since), len(busy)))
         busy = []
     deaf = [v for v in busy if v['unread'] and v['agent']['wake_count'] < mail.TRIES
             and not (v['reach'] or v['alone']) and v['quiet'] >= people.IDLE]
     if deaf:      # after the computer was restarted that is all of them
-        out.append('点一下 %s：有信没读，但%s收不到' % (
-            '、'.join(v['agent']['name'] for v in deaf), '它' if len(deaf) == 1 else '它们'))
+        out.append((tr('点一下 %s：有信没读，但它收不到') if len(deaf) == 1 else
+                    tr('点一下 %s：有信没读，但它们收不到')) % tr('、').join(
+                        v['agent']['name'] for v in deaf))
     tried = [v for v in busy if v['unread'] and v['agent']['wake_count'] >= mail.TRIES]
     if tried:
-        out.append('点一下 ' + '；'.join('%s：叫了 %d 次没反应%s' % (
-            a['name'], a['wake_count'], '（%s）' % short(a['wake_error']) if a['wake_error'] else '')
+        out.append(tr('点一下 ') + tr('；').join(tr('%s：叫了 %d 次没反应%s') % (
+            a['name'], a['wake_count'],
+            a['wake_error'] and tr('（%s）') % short(a['wake_error']) or '')
             for a in (v['agent'] for v in tried)))
-    for over, words in ((True, '停下 %s了，手上的事没做完'), (False, '%s没动静，可能在等你点允许')):
+    for over, words in ((True, tr('停下 %s了，手上的事没做完')), (False, tr('%s没动静，可能在等你点允许'))):
         idle = [v for v in busy if v['stuck'] and v not in deaf + tried and
                 (v['busy'] is False) == over]
         if idle:
-            out.append('看一下 %s：' % '、'.join(v['agent']['name'] for v in idle)
+            out.append(tr('看一下 %s：') % tr('、').join(v['agent']['name'] for v in idle)
                        + words % ago(now() - max(v['since'] for v in idle)))
     for i in rows(db, "SELECT i.* FROM items i LEFT JOIN tasks t ON t.id = i.task WHERE"
                       " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"
                       " coalesce(t.risk, 'high') = 'high')"):
-        out.append('定一下：%s（双方谈不拢）' % short(i['title']))
+        out.append(tr('定一下：%s（双方谈不拢）') % short(i['title']))
     for t in rows(db, "SELECT * FROM tasks WHERE state = 'delivered'"):
         if work.lacking(db, t) > len(work.reviewers(db, t)) and not all(v['paused'] for v in team):
-            out.append('再开一个聊天来审：%s（在的人都不能审它了）' % short(t['title']))
+            out.append(tr('再开一个聊天来审：%s（在的人都不能审它了）') % short(t['title']))
     for m in rows(db, "SELECT m.body, a.name FROM mailbox m JOIN agents a ON a.id = m.recipient"
                       " WHERE m.kind = 'user' AND m.open AND a.successor IS NULL AND a.left_at > ?"
                       ' AND NOT EXISTS (SELECT 1 FROM letters l JOIN agents o ON o.id = recipient'
                       " WHERE message = m.id AND (state = 'handled' OR state != 'dropped' AND"
                       ' o.left_at IS NULL)) AND NOT EXISTS (SELECT 1 FROM messages WHERE kind ='
                       " 'user' AND created > a.left_at) GROUP BY m.id", now() - 86400):
-        out.append('重发一次：%s 走了，你让它做的没做完：%s' % (m['name'], short(m['body'])))
+        out.append(tr('重发一次：%s 走了，你让它做的没做完：%s') % (m['name'], short(m['body'])))
     return out
 
 
 def team_line(v):
     a = v['agent']
-    parts = [a['name'], '、'.join(v['roles']) or '没定角色']
+    parts = [a['name'], tr('、').join(v['roles']) or tr('没定角色')]
     if v['doing']:
-        parts.append('在做 ' + '、'.join('任务 %d' % t['id'] for t in v['doing'][:3]))
+        parts.append(tr('在做 ') + tr('、').join(tr('任务 %d') % t['id'] for t in v['doing'][:3]))
     if v['waiting']:
-        parts.append('在等：' + short(v['waiting'], 30))
+        parts.append(tr('在等：') + short(v['waiting'], 30))
     if v['paused']:
-        parts.append('用户叫停中')
+        parts.append(tr('用户叫停中'))
     if v['held']:
-        parts.append('额度用完，预计 %s 回来' % base.clock(v['held']))
+        parts.append(tr('额度用完，预计 %s 回来') % base.clock(v['held']))
     else:
-        parts.append('额度' + ('、'.join('%s已用 %d%%%s' % (
+        parts.append(tr('额度') + (tr('、').join(tr('%s已用 %d%%%s') % (
             quota.span(r['minutes']), r['used'], quota.old(r)) for r in v['quota']
-            if (r['resets'] or now()) >= now()) or '未知'))
-        parts += ['用户放行了' if v['pass'] else '别给它大任务'] if v['tight'] else []
-    parts.append('在干活' if v['busy'] else ('空闲 %s了' if v['busy'] is False else
-                                         '说不准，%s没动静') % ago(now() - v['since']))
-    return '｜'.join(parts + ['收信' + ('通' if v['reach'] else '不通')] * (not v['alone']))
+            if (r['resets'] or now()) >= now()) or tr('未知')))
+        parts += [tr('用户放行了') if v['pass'] else tr('别给它大任务')] if v['tight'] else []
+    parts.append(tr('在干活') if v['busy'] else (tr('空闲 %s了') if v['busy'] is False else
+                                             tr('说不准，%s没动静')) % ago(now() - v['since']))
+    return tr('｜').join(parts + [
+        tr('收信通') if v['reach'] else tr('收信不通')] * (not v['alone']))
 
 
 def task_line(db, t):
-    left = work.missing(db, t) if t['state'] == 'delivered' else []
-    state = '；'.join(left) or ('可以收尾' if t['state'] == 'delivered' else work.STATE[t['state']])
-    owner = people.name_of(db, t['owner']) if t['owner'] else '没人接'
+    left = work.missing(db, t) if t['state'] == 'delivered' else {}
+    state = tr('；').join(left.values()) or (
+        tr('可以收尾') if t['state'] == 'delivered' else tr(work.STATE[t['state']]))
+    owner = people.name_of(db, t['owner']) if t['owner'] else tr('没人接')
     if t['owner'] and one(db, 'SELECT left_at FROM agents WHERE id = ?', t['owner'])[0]:
-        owner += '（已交班，可以接）'
-    return '%s%d %s｜%s风险｜%s%s' % (
+        owner += tr('（已交班，可以接）')
+    return tr('%s%d %s｜%s风险｜%s%s') % (
         '  ' if t['parent'] else '', t['id'], short(t['title']), work.label(work.RISK, t['risk']),
-        owner, '' if state == owner else '｜' + state)
+        owner, '' if state == owner else tr('｜') + state)
 
 
 SECRET = '另一位审查写的。你先写自己的，写完再给你看。'
@@ -118,7 +122,7 @@ def secret(db, me, i):
 
 
 def items(db, me, sql, *args):
-    return ['#%d %s' % (i['id'], SECRET) if secret(db, me, i) else item_line(i)
+    return ['#%d %s' % (i['id'], tr(SECRET)) if secret(db, me, i) else item_line(i)
             for i in rows(db, sql, *args)]
 
 
@@ -126,11 +130,11 @@ def item_line(i, whole=False):
     kind = work.label(work.KIND, i['kind'])
     if i['severity']:
         kind += '·' + work.label(work.SEVERITY, i['severity'])
-    tail = ['任务 %d' % i['task']] if i['task'] else []
-    tail += ['等提出的人确认'] if i['state'] == 'fixed' else []
-    tail += ['有分歧'] if i['disputed'] else []
-    tail += ['用户定的'] if i['by_user'] else []
-    return '#%d %s｜%s' % (i['id'], kind, '｜'.join(
+    tail = [tr('任务 %d') % i['task']] if i['task'] else []
+    tail += [tr('等提出的人确认')] if i['state'] == 'fixed' else []
+    tail += [tr('有分歧')] if i['disputed'] else []
+    tail += [tr('用户定的')] if i['by_user'] else []
+    return tr('#%d %s｜%s') % (i['id'], kind, tr('｜').join(
         [i['title'] if whole else short(i['title'])] + tail)) + (
             '\n' + i['body'] if whole and i['body'] else '')
 
@@ -145,27 +149,29 @@ def page(db, root, me=None, after=''):
     """The one page an agent reads instead of the history. Shrinks lists to stay short."""
     team = [agent_view(db, a) for a in people.team(db)]
     tasks = [task_line(db, t) for t in rows(db, TASKS)]
-    mine = ['信 %d 给 %s｜%s｜%s' % (m['id'], people.name_of(db, m['recipient']),
-                                 '读了，没做完' if m['state'] == 'read' else '还没读', short(m['body']))
+    mine = [tr('信 %d 给 %s｜%s｜%s') % (
+        m['id'], people.name_of(db, m['recipient']),
+        tr('读了，没做完') if m['state'] == 'read' else tr('还没读'), short(m['body']))
             for m in rows(db, "SELECT * FROM mailbox WHERE sender = ? AND job IS NULL AND kind ="
                               " 'ask' AND open", me['id'] if me else 0)]
-    events = ['%s %s：%s' % (base.clock(e['at']), people.name_of(db, e['agent']), short(e['body']))
+    events = [tr('%s %s：%s') % (
+        base.clock(e['at']), people.name_of(db, e['agent']), short(e['body']))
               for e in rows(db, 'SELECT * FROM events ORDER BY id DESC LIMIT 6')]
-    parts = [('需要用户', needs_user(db, team), 'band state'),
-             ('谁在', [team_line(v) for v in team], 'band who'),
-             ('没关闭的任务', tasks, 'band task list'), ('没关闭的条目', items(db, me, ITEMS),
-             'band item list'), ('你发出的，还没做完', mine, None), ('最近', events, None)]
+    parts = [(tr('需要用户'), needs_user(db, team), 'band state'),
+             (tr('谁在'), [team_line(v) for v in team], 'band who'),
+             (tr('没关闭的任务'), tasks, 'band task list'), (tr('没关闭的条目'), items(db, me, ITEMS),
+             'band item list'), (tr('你发出的，还没做完'), mine, None), (tr('最近'), events, None)]
     size = 40
     while True:
-        out = ['项目 %s（%s）%s' % (os.path.basename(root), root, '｜用户叫停中' * bool(
+        out = [tr('项目 %s（%s）%s') % (os.path.basename(root), root, tr('｜用户叫停中') * bool(
             base.get(db, 'paused') and not (me and me['paused'] == 0)))]
         for title, lines, more in parts:
             if not lines:
                 continue
-            out.append('%s（%d）' % (title, len(lines)) if more else title)
+            out.append(tr('%s（%d）') % (title, len(lines)) if more else title)
             out += ['- ' + x for x in lines[:size]]
             if len(lines) > size and more:
-                out.append('- 还有 %d 条：%s' % (len(lines) - size, more))
+                out.append(tr('- 还有 %d 条：%s') % (len(lines) - size, more))
         text = '\n'.join(out)
         if tokens(text + after) <= LIMIT or size <= 3:
             return text
@@ -173,26 +179,26 @@ def page(db, root, me=None, after=''):
 
 
 def message(db, m):
-    who = people.name_of(db, m['sender']) if m['sender'] or m['kind'] == 'user' else '工具'
-    head = '信 %d｜%s｜%s' % (m['id'], who, base.clock(m['created']))
+    who = people.name_of(db, m['sender']) if m['sender'] or m['kind'] == 'user' else tr('工具')
+    head = tr('信 %d｜%s｜%s') % (m['id'], who, base.clock(m['created']))
     if m['kind'] == 'test':
-        return '信 %d｜试信：看到就行，不用回。' % m['id']
+        return tr('信 %d｜试信：看到就行，不用回。') % m['id']
     if m['kind'] == 'info':
-        head += '｜只是知会，不用回'
+        head += tr('｜只是知会，不用回')
     if m['kind'] == 'user':
-        head += '｜用户在面板上等回话：band send --re %d "…"' % m['id']
+        head += tr('｜用户在面板上等回话：band send --re %d "…"') % m['id']
     if m['job']:
         c = one(db, 'SELECT * FROM candidates WHERE id = ?', m['candidate'])
-        head += '｜' + {'review': '请审任务 %d，版本 %s', 'fix': '任务 %d 要修改（%s）',
-                       'close': '任务 %d 通过了，请收尾（%s）'}[m['job']] % (m['task'], c and c['version'])
-        head += '｜详情 band task show %d' % m['task']
+        head += tr('｜') + {'review': tr('请审任务 %d，版本 %s'), 'fix': tr('任务 %d 要修改（%s）'),
+                       'close': tr('任务 %d 通过了，请收尾（%s）')}[m['job']] % (m['task'], c and c['version'])
+        head += tr('｜详情 band task show %d') % m['task']
     elif m['task']:
-        head += '｜关于任务 %d' % m['task']
+        head += tr('｜关于任务 %d') % m['task']
     if m['reply_to']:
-        head += '｜回复信 %d' % m['reply_to']
+        head += tr('｜回复信 %d') % m['reply_to']
     # what it quotes must not look like a letter of its own, least of all like one from the user
     more = m['job'] == 'review' and c and work.since_review(db, m['recipient'], c)
-    return head + ''.join('\n' + re.sub('(?m)^(?=信 *\\d+ *｜)', '> ', x)
+    return head + ''.join('\n' + re.sub('(?m)^(?=(信|Letter) *\\d+ *[｜|])', '> ', x)
                           for x in (m['body'], more) if x)
 
 
@@ -202,33 +208,33 @@ def already_done(db, me_id, m):
         return ''
     c = one(db, 'SELECT * FROM candidates WHERE task = ? AND author = ? AND created >= ?'
                 ' ORDER BY id DESC', m['task'], me_id, m['created'])
-    return '\n  你后来交付过任务 %d（%s），先看看是不是已经做完了' % (m['task'], c['version']) if c else ''
+    return tr('\n  你后来交付过任务 %d（%s），先看看是不是已经做完了') % (m['task'], c['version']) if c else ''
 
 
 def task_text(db, me, t):
     out = [task_line(db, t).strip()] + ([t['title']] if short(t['title']) != t['title'] else [])
     out += [t['body']] if t['body'] else []
-    out += ['负责的文件：' + t['files'].replace('\n', '、')] if t['files'] else []
-    out += ['工作目录：' + t['workdir']] if t['workdir'] else []
+    out += [tr('负责的文件：') + t['files'].replace('\n', tr('、'))] if t['files'] else []
+    out += [tr('工作目录：') + t['workdir']] if t['workdir'] else []
     for s in rows(db, 'SELECT * FROM (SELECT * FROM says WHERE task = ? ORDER BY id DESC LIMIT 5)'
                       ' ORDER BY id', t['id']):
-        out.append('%s %s：%s' % (base.clock(s['created']), people.name_of(db, s['agent']),
+        out.append(tr('%s %s：%s') % (base.clock(s['created']), people.name_of(db, s['agent']),
                                  s['body']))
     c = work.live(db, t['id'])
     if c:
-        out.append('现在的版本：%s（%s）%s' % (c['version'], people.name_of(db, c['author']),
+        out.append(tr('现在的版本：%s（%s）%s') % (c['version'], people.name_of(db, c['author']),
                                         '\n' + c['note'] if c['note'] else ''))
         quiet = me is not None and work.hidden(db, me, t)
         for r in work.verdicts(db, c):
             if quiet:
-                out.append('已经有人从「%s」审过，换一个角度。你先写自己的，写完再给你看。' % r['angle'])
+                out.append(tr('已经有人从「%s」审过，换一个角度。你先写自己的，写完再给你看。') % r['angle'])
                 continue
             said = '%s %s' % (people.name_of(db, r['reviewer']),
-                              '通过' if r['verdict'] == 'ok' else '要求修改')
-            said += '（角度：%s）' % r['angle'] if r['angle'] else ''
-            out.append(said + ('：' + r['body'] if r['body'] else ''))
+                              tr('通过') if r['verdict'] == 'ok' else tr('要求修改'))
+            said += tr('（角度：%s）') % r['angle'] if r['angle'] else ''
+            out.append(said + (tr('：') + r['body'] if r['body'] else ''))
         if quiet:
             return '\n'.join(out)
     out += [item_line(i, True) for i in rows(
         db, "SELECT * FROM items WHERE task = ? AND state != 'closed' ORDER BY id", t['id'])]
-    return '\n'.join(out + (['小结：' + t['summary']] if t['summary'] else []))
+    return '\n'.join(out + ([tr('小结：') + t['summary']] if t['summary'] else []))

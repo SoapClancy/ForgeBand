@@ -18,7 +18,7 @@ import unicodedata
 import urllib.parse
 
 from . import base, board, device, mail, people, quota, view, waiting, work
-from .base import Stop, ago, now, one, rows, tx
+from .base import Stop, ago, now, one, rows, tr, tx
 
 PORT = 4717
 NAMES = 'forgeband.localhost', '127.0.0.1', 'localhost'      # all of them are this computer
@@ -52,20 +52,20 @@ def title(db, name):
 def mood(v):
     """One word for the mark, a few for the user. Where nobody can tell, it says so."""
     if v['paused']:
-        return {True: ('busy', '还没停，要等它做完这一步'), False: ('off', '已停下')}.get(
-            v['busy'], ('lost', '不确定停没停'))
+        return {True: ('busy', tr('还没停，要等它做完这一步')), False: ('off', tr('已停下'))}.get(
+            v['busy'], ('lost', tr('不确定停没停')))
     if v['held']:
-        return 'wait', '额度用完，预计 %s 回来' % base.clock(v['held'])
+        return 'wait', tr('额度用完，预计 %s 回来') % base.clock(v['held'])
     if v['waiting']:
-        return 'wait', '在等：' + view.short(v['waiting'], 40)
+        return 'wait', tr('在等：') + view.short(v['waiting'], 40)
     if v['busy']:
-        return 'busy', '在干活'
+        return 'busy', tr('在干活')
     if v['busy'] is None:
-        return 'bad' if v['stuck'] else 'lost', '说不准，%s没动静' % ago(now() - v['since'])
+        return 'bad' if v['stuck'] else 'lost', tr('说不准，%s没动静') % ago(now() - v['since'])
     if v['doing'] or v['owes']:
-        return 'bad' if v['stuck'] else 'off', '歇着，任务做到一半' if v['doing'] else '歇着，还有消息没处理完'
-    return 'idle', '空闲' + ('' if v['alone'] else '，没在收信' if not v['reach'] else
-                           '，叫得醒' if v['proven'] else '，还没试过叫醒')
+        return 'bad' if v['stuck'] else 'off', tr('歇着，任务做到一半') if v['doing'] else tr('歇着，还有消息没处理完')
+    return 'idle', tr('空闲') + ('' if v['alone'] else tr('，没在收信') if not v['reach'] else
+                           tr('，叫得醒') if v['proven'] else tr('，还没试过叫醒'))
 
 
 @functools.lru_cache(maxsize=300)
@@ -76,7 +76,8 @@ def landed(root, version, slot):
     with contextlib.suppress(Stop):
         bad, inside = work.git(root, *ask, '--contains', version)
         name = (inside or work.git(root, *ask)[1]).split('\n')[0].split('/')[-1]
-        return '这个版本%s %s' % ('已进' if inside else '还没进', name) if name and not bad else ''
+        return (tr('这个版本已进 %s') if inside else tr('这个版本还没进 %s')) % name \
+            if name and not bad else ''
 
 
 def merged(db, root, i):
@@ -86,13 +87,16 @@ def merged(db, root, i):
 
 
 STEPS = """
-SELECT closed AS at, coalesce(owner, creator) AS who, id, title, CASE state WHEN 'closed' THEN
-  '做完了' ELSE '不做了' END AS what, summary AS body FROM tasks WHERE closed IS NOT NULL
-UNION ALL SELECT c.created, c.author, t.id, t.title, '交付审查', c.note FROM candidates c
+SELECT closed AS at, coalesce(owner, creator) AS who, id, title, state AS sign,
+  summary AS body FROM tasks WHERE closed IS NOT NULL
+UNION ALL SELECT c.created, c.author, t.id, t.title, 'delivered', c.note FROM candidates c
   JOIN tasks t ON t.id = c.task WHERE t.risk != 'low'
-UNION ALL SELECT r.created, r.reviewer, t.id, t.title, CASE r.verdict WHEN 'ok' THEN '审查通过'
-  ELSE '要求修改' END, r.body FROM reviews r JOIN candidates c ON c.id = r.candidate
-  JOIN tasks t ON t.id = c.task"""
+UNION ALL SELECT r.created, r.reviewer, t.id, t.title, r.verdict, r.body
+  FROM reviews r JOIN candidates c ON c.id = r.candidate JOIN tasks t ON t.id = c.task"""
+
+
+SIGNS = {'closed': '做完了', 'dropped': '不做了', 'delivered': '交付审查', 'ok': '审查通过',
+         'change': '要求修改', 'took': '接了这个任务', 'note': '记了一笔'}
 
 
 def stand(db, t, moods=None):
@@ -101,20 +105,20 @@ def stand(db, t, moods=None):
         if moods is None:
             moods = {a['id']: mood(view.agent_view(db, a))[0] for a in people.team(db)}
         if moods.get(t['owner']) != 'busy':
-            return 'off', '做到一半', []
-        return 'busy', '在做', []
+            return 'off', tr('做到一半'), []
+        return 'busy', tr('在做'), []
     if t['state'] != 'delivered':
-        return 'open' if t['state'] == 'open' else 'ok', work.STATE[t['state']], []
-    left, stuck = '；'.join(work.missing(db, t)), work.blockers(db, t['id'])
+        return 'open' if t['state'] == 'open' else 'ok', tr(work.STATE[t['state']]), []
+    left, stuck = work.missing(db, t), work.blockers(db, t['id'])
     who = work.asked(db, t) or [people.name_of(db, w) for w in sorted(
         {work.confirmer(db, b) for b in stuck if b['state'] == 'fixed'} - {None})]
-    for sign, mark, words in (('要求修改', 'fix', '要修改'), ('子任务', 'wait', '等子任务')):
+    for sign, mark, words in (('change', 'fix', tr('要修改')), ('parts', 'wait', tr('等子任务'))):
         if sign in left:
             return mark, words, []
     if any(b['state'] == 'open' for b in stuck):
-        return 'fix', '有问题没解决', []
-    return ('ok', '通过了，等收尾', []) if not left else (
-        'wait', '等 %s 审' % '、'.join(who) if who else '还没人审', who)
+        return 'fix', tr('有问题没解决'), []
+    return ('ok', tr('通过了，等收尾'), []) if not left else (
+        'wait', tr('等 %s 审') % tr('、').join(who) if who else tr('还没人审'), who)
 
 
 def job(db, t, moods=None):
@@ -124,7 +128,7 @@ def job(db, t, moods=None):
 
 
 def steps(db, more='', *args):
-    return [dict(s, who=people.name_of(db, s['who'])) for s in rows(
+    return [dict(s, who=people.name_of(db, s['who']), what=tr(SIGNS[s['sign']])) for s in rows(
         db, 'SELECT * FROM (%s) %s' % (STEPS, more), *args)]
 
 
@@ -171,7 +175,7 @@ def snapshot(db, root):
                     ' ORDER BY left_at DESC LIMIT 5', now() - 7 * 86400)],
             'tasks': [job(db, t, moods) for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
-                dict({k: s[k] for k in ('at', 'who', 'id', 'title', 'what')},
+                dict({k: s[k] for k in ('at', 'who', 'id', 'title', 'sign', 'what')},
                      main=merged(db, root, s['id'])) for s in steps(
                     db, 'GROUP BY id HAVING at = max(at) ORDER BY at DESC LIMIT 4')]}
 
@@ -183,30 +187,32 @@ ANSWER = """sender = ?1 AND kind = 'info' AND reply_to
 def look(root, agent=None, task=None):
     """One agent or one task in full, only when the user opens it."""
     if root not in base.projects()[0]:
-        raise Stop('没有这个项目')
+        raise Stop(tr('没有这个项目'))
     with contextlib.closing(base.open_box(root, wait=3)) as db:
         if agent:
             a = one(db, 'SELECT * FROM agents WHERE id = ?', agent)
             return a and {'talk': talk(db, a), 'changes': [dict(e) for e in rows(
-                db, "SELECT at, body FROM events WHERE agent = ? AND (body LIKE '担任%' OR"
-                    " body LIKE '放下%' OR body LIKE '换成%') ORDER BY id DESC LIMIT 12", agent)]}
+                db, 'SELECT at, body FROM events WHERE agent = ? AND %s ORDER BY id DESC LIMIT 12'
+                % base.begins('担任', '放下', '换成 %s（原来 %s）'), agent)]}
         t = one(db, 'SELECT * FROM tasks WHERE id = ?', task)
         if not t:
             return None
         parts = rows(db, 'SELECT * FROM tasks WHERE parent = ? OR id = ? ORDER BY id',
                      task, t['parent'])
-        story = [{'at': e['at'], 'who': people.name_of(db, e['agent']), 'what': '接了这个任务',
+        story = [{'at': e['at'], 'who': people.name_of(db, e['agent']), 'sign': 'took',
                   'body': ''} for e in rows(db, 'SELECT * FROM authors WHERE task = ?', task)] + [
-            {'at': s['created'], 'who': people.name_of(db, s['agent']), 'what': '记了一笔',
+            {'at': s['created'], 'who': people.name_of(db, s['agent']), 'sign': 'note',
              'body': s['body']} for s in rows(db, 'SELECT * FROM says WHERE task = ?', task)] + \
             steps(db, 'WHERE id = ?', task)
         return dict(job(db, t), body=t['body'], risk=work.label(work.RISK, t['risk']),
                     near=[dict(job(db, p), whole=p['id'] == t['parent']) for p in parts],
-                    story=sorted(story, key=lambda s: s['at']), main=merged(db, root, t['id']),
+                    story=sorted((dict(s, what=tr(SIGNS[s['sign']])) for s in story),
+                                 key=lambda s: s['at']), main=merged(db, root, t['id']),
                     issues=[
                         {'title': i['title'], 'body': i['body'], 'who': people.name_of(
                             db, i['raiser']), 'kind': work.label(work.KIND, i['kind']),
-                         'state': {'open': '', 'fixed': '说是修好了', 'closed': '解决了'}[i['state']]}
+                         'over': i['state'] == 'closed', 'state': {
+                             'open': '', 'fixed': tr('说是修好了'), 'closed': tr('解决了')}[i['state']]}
                         for i in rows(db, 'SELECT * FROM items WHERE task = ? ORDER BY state ='
                                           " 'closed', id", task)])
 
@@ -214,15 +220,15 @@ def look(root, agent=None, task=None):
 def fate(db, a, state):
     """How far a letter of the user got with one agent."""
     wait = quota.until(db, a)
-    return {'read': '看到了', 'handled': '它说办完了', 'dropped': '不用了'}.get(
-        state, '等额度，预计 %s' % base.clock(wait) if wait else '它停着，继续以后才看' if mail.paused(
-            db, a) else '还没看') + (
-            '，但它走了' if a['left_at'] and state not in ('handled', 'dropped') else '')
+    return {'read': tr('看到了'), 'handled': tr('它说办完了'), 'dropped': tr('不用了')}.get(
+        state, tr('等额度，预计 %s') % base.clock(wait) if wait else tr('它停着，继续以后才看') if mail.paused(
+            db, a) else tr('还没看')) + (
+            tr('，但它走了') if a['left_at'] and state not in ('handled', 'dropped') else '')
 
 
 def talk(db, a):
     """What the user and this agent wrote to each other here. An answer is nobody's letter."""
-    return [{'id': m['id'], 'at': m['created'], 'body': m['body'] or '（内容已经清理了）',
+    return [{'id': m['id'], 'at': m['created'], 'body': m['body'] or tr('（内容已经清理了）'),
              'mine': bool(m['sender']), 'state': '' if m['sender'] else fate(db, a, m['state'])}
             for m in rows(db, """SELECT m.*, l.state FROM messages m
                 LEFT JOIN letters l ON l.message = m.id AND l.recipient = ?1
@@ -252,7 +258,7 @@ def data():
                 out.append(dict(snapshot(db, root), name=called[root]))
         except Exception as e:      # one unreadable project must not hide the others
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
-                '这个项目的记录打不开，要你决定怎么办'], 'broken': str(base.failed(root, e))})
+                tr('这个项目的记录打不开，要你决定怎么办')], 'broken': str(base.failed(root, e))})
     try:
         uses, said, asks = device.listed(), board.everything(called), [
             {'id': u['id'], 'by': board.sign(dict(u, name=u['agent']), called), 'what': u['what'],
@@ -260,7 +266,7 @@ def data():
     except (OSError, sqlite3.Error) as e:
         uses, said, asks = [], [], []
         if type(e) is sqlite3.DatabaseError:      # not only busy: it would look as if all was gone
-            wrong = wrong or '坏的是' + base.damaged(e)
+            wrong = wrong or tr('坏的是') + base.damaged(e)
     return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses,
             'board': said, 'asks': asks}
 
@@ -289,20 +295,21 @@ def rename(db, agent, name):
     """Everything goes by number except what is changed here. The old name still finds it."""
     old, name = agent['name'], unicodedata.normalize('NFKC', name).strip()
     if not re.fullmatch(r'[^\W\d_][\w-]{0,23}', name):
-        raise Stop('名字要用文字开头，后面只能有文字、数字、- 和 _，最多 24 个字')
+        raise Stop(tr('名字要用文字开头，后面只能有文字、数字、- 和 _，最多 24 个字'))
     other = {a.ACCOUNT for a in people.adapters().values()} | {
-        x for role, (title, _) in people.role_cards().items() for x in (role, title)}
-    if name.casefold() in {'all', '全部', '用户', '工具'} | other:
-        raise Stop('「%s」有别的用处，换一个' % name)
+        x.casefold() for tongue in base.LANGUAGES
+        for role, (title, _) in people.role_cards(tongue).items() for x in (role, title)}
+    if name.casefold() in {'all', '全部', 'user', '用户', 'tool', '工具'} | other:
+        raise Stop(tr('「%s」有别的用处，换一个') % name)
     if people.taken(db, name) not in (None, agent['id']):
-        raise Stop('重名了：「%s」是别的 AI 的名字，或它以前的名字，换一个' % name)
+        raise Stop(tr('重名了：「%s」是别的 AI 的名字，或它以前的名字，换一个') % name)
     if name == old:
         return
     db.execute('DELETE FROM meta WHERE key = ?', ('was-' + name,))      # its own, taken up again
     base.put(db, 'was-' + old, str(agent['id']))
     db.execute('UPDATE agents SET name = ? WHERE id = ?', (name, agent['id']))
     db.execute('UPDATE OR REPLACE readings SET account = ? WHERE account = ?', (name, old))
-    base.note(db, None, '把 %s 改名为 %s' % (old, name))
+    base.note(db, None, tr('把 %s 改名为 %s') % (old, name))
     with contextlib.suppress(OSError, sqlite3.Error), contextlib.closing(board.shared()) as shared:
         for table in ('uses', 'asked'):
             shared.execute('UPDATE %s SET agent = ? WHERE agent = ? AND root = ?' % table,
@@ -314,14 +321,14 @@ def retitle(db, root, roots, name):
     """Only on this page: the folder keeps its name, for agents too. Empty goes back to that."""
     name, own = ' '.join(unicodedata.normalize('NFKC', name).split()), names(roots)
     if len(name) > 24 or not name.replace('\u200d', '').isprintable():      # it joins emoji
-        raise Stop('项目名%s' % ('最多 24 个字' if len(name) > 24 else '里有看不见的字，去掉再试'))
+        raise Stop(tr('项目名%s') % (tr('最多 24 个字') if len(name) > 24 else tr('里有看不见的字，去掉再试')))
     for r in set(roots) - {root}:
         other = own[r]
         with contextlib.suppress(Stop, OSError, sqlite3.Error), contextlib.closing(
                 base.open_box(r, wait=1)) as there:
             other = title(there, other)
         if (name or own[root]).casefold() == other.casefold():
-            raise Stop('重名了：「%s」是另一个项目，换一个' % other)
+            raise Stop(tr('重名了：「%s」是另一个项目，换一个') % other)
     base.put(db, 'title', name)
 
 
@@ -348,13 +355,13 @@ def act(do, to, body):
                     elif do == 'pass':
                         if not [a for a in people.team(db) if a['id'] in ids
                                 and quota.let_pass(db, a)]:
-                            raise Stop('额度还没到提醒线，或者已经真的用完：放行没有用')
+                            raise Stop(tr('额度还没到提醒线，或者已经真的用完：放行没有用'))
                     elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'stop' and 'known' in to and (new := [
                             a['name'] for a in people.team(db) if not mail.paused(db, a)
                             and a['id'] in ids and a['id'] not in to['known']]):
-                        raise Stop('没停：刚刚来了 %s，再点一次「停下」' % '、'.join(new))
+                        raise Stop(tr('没停：刚刚来了 %s，再点一次「停下」') % tr('、').join(new))
                     elif do == 'stop':
                         mail.pause(db, some)
                     elif do == 'continue':
@@ -365,12 +372,35 @@ def act(do, to, body):
                     quota.recovered(db, to['account'])
             out.append(name)
             if len(ids) < len(to.get('agents') or ()):
-                bad.append('%s（选的人里有 %d 个已经不在了）' % (name, len(to['agents']) - len(ids)))
+                bad.append(tr('%s（选的人里有 %d 个已经不在了）') % (name, len(to['agents']) - len(ids)))
         except (Stop, sqlite3.Error) as e:
-            why = '正被别的程序占着，过一会儿再点一次' if 'locked' in str(e) else str(e).split('\n')[0]
-            bad.append(why if do == 'name' else '%s（%s）' % (name, why))
+            why = tr('正被别的程序占着，过一会儿再点一次') if 'locked' in str(e) else str(e).split('\n')[0]
+            bad.append(why if do == 'name' else tr('%s（%s）') % (name, why))
     clicked.set()      # waking takes a while, and the user should not have to wait for it
     return out, bad
+
+
+def zone():
+    return str(base.chosen().get('zone') or '')
+
+
+def run():
+    """A page that is still open under another one of these loads itself again."""
+    return '-'.join((RUN, base.language(), urllib.parse.quote(zone(), '')))
+
+
+def told():
+    """The words of the page in the language of the user; in Chinese it has them itself."""
+    return json.loads(base.page('page.json') or '{}') if base.language() == 'en' else {}
+
+
+def written(text):
+    """The words outside the script of the page."""
+    words = told()
+    body, script = text.split('<script nonce="{{KEY}}">\n"use strict";\nconst $', 1)
+    return re.sub('(?<=[>"])[^<>"]*[\u3400-\u9fff][^<>"]*(?=[<"])', lambda m: m.group().replace(
+        m.group().strip(), html.escape(words.get(m.group().strip(), m.group().strip()))), body) + (
+            '<script nonce="{{KEY}}">\n"use strict";\nconst $' + script)
 
 
 @functools.lru_cache()
@@ -391,29 +421,28 @@ def icons():
 
 def prompts():
     """What the user can copy into a chat, from prompts.md. The page fills in the {words}."""
-    here = os.path.dirname(os.path.realpath(__file__))
     out = []
-    for part in ('\n' + base.read(os.path.join(here, 'prompts.md'))).split('\n# ')[1:]:
+    for part in ('\n' + base.page('prompts.md')).split('\n# ')[1:]:
         head, *some = part.split('\n## ')
         name, _, about = head.partition('\n')
         texts = []
         for one_ in some:
             title, when, text = one_.split('\n', 2)
             title, _, how = title.partition(' | ')
-            texts.append({'name': title, 'how': how, 'when': when.partition('：')[2],
+            texts.append({'name': title, 'how': how, 'when': re.split('：|: ', when, 1)[1],
                           'text': text.strip()})
         out.append({'name': name, 'about': about.strip(), 'texts': texts})
     return {'folder': base.door(), 'version': base.VERSION, 'groups': out,
-            'commands': commands(here)}
+            'commands': commands()}
 
 
-def commands(here):
+def commands():
     """What band can do, in plain words, from commands.md. A test keeps the list complete."""
     out = []
-    for part in ('\n' + base.read(os.path.join(here, 'commands.md'))).split('\n# ')[1:]:
+    for part in ('\n' + base.page('commands.md')).split('\n# ')[1:]:
         head, *lines = part.strip().split('\n- ')
         name, _, about = head.partition('\n')
-        out.append({'name': name, 'about': about, 'lines': [x.split('：', 1) for x in lines]})
+        out.append({'name': name, 'about': about, 'lines': [re.split('：|: ', x, 1) for x in lines]})
     return out
 
 
@@ -435,7 +464,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         for k, v in (('Content-Type', kind + '; charset=utf-8'), ('Cache-Control', 'no-store'),
                      ('Content-Length', str(len(body))), ('X-Content-Type-Options', 'nosniff'),
-                     ('Referrer-Policy', 'no-referrer'), ('X-Run', RUN),
+                     ('Referrer-Policy', 'no-referrer'), ('X-Run', run()),
                      ('Content-Security-Policy', "default-src 'none'; connect-src 'self';"
                       " style-src 'nonce-%s'; script-src 'nonce-%s'; img-src data:;"
                       " base-uri 'none'; form-action 'none'; frame-ancestors 'none'" % (KEY, KEY))):
@@ -445,11 +474,15 @@ class Page(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed():
-            return self.reply(403, {'error': '只能从这台电脑打开'})
+            return self.reply(403, {'error': tr('只能从这台电脑打开')})
         if self.path == '/':
-            path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'panel.html')
-            return self.reply(200, base.read(path).replace('{{KEY}}', KEY).replace(
-                '{{RUN}}', RUN).replace('{{ICONS}}', icons()).encode(), 'text/html')
+            text = written(base.read(os.path.join(base.HERE, 'panel.html')))
+            for name, words in (
+                    ('KEY', KEY), ('RUN', run()), ('ICONS', icons()),
+                    ('LANG', base.LANGUAGES[base.language()]),
+                    ('WORDS', html.escape(json.dumps(told()))), ('ZONE', html.escape(zone()))):
+                text = text.replace('{{%s}}' % name, words)
+            return self.reply(200, text.encode(), 'text/html')
         if self.path == '/data':
             return self.reply(200, data())
         if self.path == '/prompts':
@@ -463,24 +496,27 @@ class Page(http.server.BaseHTTPRequestHandler):
                 found = look(q.get('project'), int(q.get('agent') or 0), int(q.get('task') or 0))
             except (Stop, ValueError, sqlite3.Error) as e:
                 return self.reply(400, {'error': str(e)})
-            return self.reply(200, found) if found else self.reply(404, {'error': '找不到了'})
-        return self.reply(404, {'error': '没有这一页'})
+            return self.reply(200, found) if found else self.reply(404, {'error': tr('找不到了')})
+        return self.reply(404, {'error': tr('没有这一页')})
 
     def do_POST(self):
         if not self.allowed() or not secrets.compare_digest(
                 self.headers.get('X-Band') or '', KEY):
-            return self.reply(403, {'error': '只能从面板自己的页面操作，刷新一下再试'})
+            return self.reply(403, {'error': tr('只能从面板自己的页面操作，刷新一下再试')})
         size = int(self.headers.get('Content-Length') or 0)
         if self.path != '/do' or not 0 < size < 200000:
-            return self.reply(400, {'error': '太长了，或者没有内容'})
+            return self.reply(400, {'error': tr('太长了，或者没有内容')})
         try:
             ask = json.loads(self.rfile.read(size))
             body = (ask.get('body') or '').strip()
             if ask['do'] == 'board':
                 told = board.decide(int(ask['to']['remark']), body, ask['to'].get('state'))
                 clicked.set()
-                return self.reply(200, {'done': told or ['留言板'], 'bad': [] if told else [
-                    '做 ForgeBand 的项目里现在没有 AI，还没人收到']})
+                return self.reply(200, {'done': told or [tr('留言板')], 'bad': [] if told else [
+                    tr('做 ForgeBand 的项目里现在没有 AI，还没人收到')]})
+            if ask['do'] == 'choose':
+                base.choose(ask['to']['name'], str(ask['to']['value'] or ''))
+                return self.reply(200, {'done': ['ok'], 'bad': []})
             if ask['do'] == 'ask':
                 told = device.decide(int(ask['to']['ask']), ask['to'].get('state'))
                 clicked.set()
@@ -492,16 +528,16 @@ class Page(http.server.BaseHTTPRequestHandler):
             if set(to) - {'project', 'agents', 'account', 'known'} or not to.get('project') and (
                     ask['do'] != 'back' or 'agents' in to) or ask['do'] == 'name' and len(
                         to.get('agents', 'x')) != 1:
-                raise ValueError('没说清是哪个项目的谁')
+                raise ValueError(tr('没说清是哪个项目的谁'))
             if not body and (ask['do'] == 'send' or ask['do'] == 'name' and 'agents' in to):
-                return self.reply(400, {'error': '还没写内容'})
+                return self.reply(400, {'error': tr('还没写内容')})
             done, bad = act(ask['do'], to, body)
         except (ValueError, LookupError, TypeError, AttributeError) as e:
-            return self.reply(400, {'error': '看不懂这个请求：%s' % e})
+            return self.reply(400, {'error': tr('看不懂这个请求：%s') % e})
         except (Stop, sqlite3.Error, OSError) as e:      # of the board; projects say it themselves
-            return self.reply(200, {'error': '没记下来：%s' % e})
+            return self.reply(200, {'error': tr('没记下来：%s') % e})
         return self.reply(200, {'done': done, 'bad': bad} if done or bad else {
-            'error': '没有这样的收件人'})
+            'error': tr('没有这样的收件人')})
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -531,22 +567,22 @@ def serve():
     except OSError:
         lock.seek(0)
         url, _, code = lock.read().partition('\n')
-        say('面板已经开着：%s%s' % (url, '' if code in ('', base.CODE) else
-                               '\n它是另一份工具开的：%s\n要换成这一份，先关掉它再运行一次。' % code))
+        say(tr('面板已经开着：%s%s') % (url, '' if code in ('', base.CODE) else
+                               tr('\n它是另一份工具开的：%s\n要换成这一份，先关掉它再运行一次。') % code))
         return
     try:
         server = Server(('127.0.0.1', PORT), Page)
     except PermissionError:
-        say('这里不许开本机端口（多半是沙盒）。请用户在自己的终端里运行 %s panel' % mail.command())
+        say(tr('这里不许开本机端口（多半是沙盒）。请用户在自己的终端里运行 %s panel') % mail.command())
         return
     except OSError:
         server = Server(('127.0.0.1', 0), Page)
-    server.daemon_threads = True
+    server.daemon_threads = base.zoned = True
     url, old = ('http://%s:%d/' % (h, server.server_port) for h in NAMES[:2])
     lock.truncate(0)
     lock.write(url + '\n' + base.CODE)
     lock.flush()
-    say('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。' % (url, old))
+    say(tr('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。') % (url, old))
     threading.Thread(target=carry, daemon=True).start()
     try:
         server.serve_forever()

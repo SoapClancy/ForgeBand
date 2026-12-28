@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from . import base
-from .base import ago, clock, now
+from .base import ago, clock, now, tr
 
 QUIET = 7200      # nothing moved for this long: the user is asked if it was forgotten
 TEST = re.compile(r'(/.*?/)?xcodebuild\s(.*?(?<!-scheme)\s)?test(-without-building)?(\s|$)')
@@ -209,15 +209,15 @@ def who(seen, group, mine):
     held, words, roots = [c for c in mine if c['next'] == 'theirs'], [], set()
     called = seen.get('called', os.path.basename)
     for c in mine:
-        words.append(('%s（%s）登记着：%s' if c in held else '%s（%s）登记过，到点没续。%s') % (
-            c['agent'], called(c['path']), c['why'] if c in held else NEXT[c['next']]))
+        words.append((tr('%s（%s）登记着：%s') if c in held else tr('%s（%s）登记过，到点没续。%s')) % (
+            c['agent'], called(c['path']), c['why'] if c in held else tr(NEXT[c['next']])))
         roots |= {c['path']} if c in held else set()
     sims, running = (seen['found'] or ({},))[0], seen['running']
     some = [pid for pid, used_ in tests(sims, running).items() if used_ & set(group)]
     for pid in some:
         home, vendor = seen['from'].get(pid, (None, None))
-        words.append('%s在跑测试，%s了%s' % (called(home) + ' ' if home else '有人', ago(
-            now() - running[pid].since), '，%s 开的' % vendor if vendor else ''))
+        words.append(tr('%s在跑测试，%s了%s') % (called(home) + ' ' if home else tr('有人'), ago(
+            now() - running[pid].since), tr('，%s 开的') % vendor if vendor else ''))
         # a team may sit above or below the folder of its tests: that is still one project
         if home and not any(os.path.commonpath([home, r]) in (home, r) for r in roots):
             roots.add(home)
@@ -235,28 +235,30 @@ def one(seen, group, claims):
     mine = {(c['agent'], c['path']): c for c in (claims.get(u) for u in group) if c}.values()
     words, roots, tested = who(seen, group, mine)
     if not seen['found'] or not seen['running']:
-        mood, state = 'lost', '不知道有没有人在用'
+        mood, state = 'lost', tr('不知道有没有人在用')
     elif tested or any(c['next'] == 'theirs' for c in mine):
-        mood, state = ('busy', '在用') if live else ('open', '登记着，还没开')
+        mood, state = ('busy', tr('在用')) if live else ('open', tr('登记着，还没开'))
     elif not live:
-        mood, state = 'off', '关着'
+        mood, state = 'off', tr('关着')
     elif unsure(seen['found'], seen['running'], group):
-        mood, state = 'lost', '不知道有没有人在用'
+        mood, state = 'lost', tr('不知道有没有人在用')
     elif now() - last < QUIET:
-        mood, state = 'idle', '可能在用，%s 还有动静' % clock(last)
+        mood, state = 'idle', tr('可能在用，%s 还有动静') % clock(last)
     else:
-        mood, state = 'wait', '%s没动静了' % ago(now() - last)
+        mood, state = 'wait', tr('%s没动静了') % ago(now() - last)
     short = [n.split(' - ', 1) for n in names]      # of a pair only the devices differ, mostly
     if len(names) > 1 and len({tuple(s[1:]) for s in short}) == 1:
-        names = [' - '.join([' ＋ '.join(s[0] for s in short)] + short[0][1:])]
+        names = [' - '.join([tr(' ＋ ').join(s[0] for s in short)] + short[0][1:])]
     each = [seen['load'][0].get(u, (0, 0)) for u in live]
     apps = sorted({a for u in group if u in there for a in there[u][2].values() if a})
-    return {'name': ' ＋ '.join(names), 'mood': mood, 'state': state, 'on': len(live),
-            'words': words + ['没登记'] * bool(live and not mine), 'by': [c['agent'] for c in mine],
+    return {'name': tr(' ＋ ').join(names), 'mood': mood, 'state': state, 'on': len(live),
+            'words': words + [tr('没登记')] * bool(live and not mine),
+            'by': [c['agent'] for c in mine],
             'cpu': sum(x[0] for x in each), 'bytes': sum(x[1] for x in each),
             'crash': sorted(map(seen.get('called', os.path.basename), roots)) * (len(roots) > 1),
-            'facts': [['编号', group], ['机型', kinds], ['系统', systems], ['开着的应用', apps],
-                      ['上次有动静', [clock(last)] if last else []]]}
+            'facts': [[tr('编号'), group], [tr('机型'), kinds], [tr('系统'), systems],
+                      [tr('开着的应用'), apps],
+                      [tr('上次有动静'), [clock(last)] if last else []]]}
 
 
 def judge(seen, uses):
@@ -269,9 +271,10 @@ def judge(seen, uses):
         near[0].append(u) if near else groups.append([u])
     out = [one(seen, g, claims) for g in groups]
     quiet, (each, whole) = sum(d['on'] for d in out if d['mood'] == 'wait'), seen['load']
-    needs = ['%s 上撞车了：%s 都在用' % (d['name'], ' 和 '.join(d['crash'])) for d in out if d['crash']]
+    needs = [tr('%s 上撞车了：%s 都在用') % (d['name'], tr(' 和 ').join(d['crash']))
+             for d in out if d['crash']]
     return {'devices': out, 'ok': bool(sims and seen['running']), 'needs': needs + [
-        '%d 台模拟器两小时没动静，是不是忘了关' % quiet] * bool(quiet), 'off': sorted(
+        tr('%d 台模拟器两小时没动静，是不是忘了关') % quiet] * bool(quiet), 'off': sorted(
             [s.get('kind') or '', s['name']] for u, s in sims.items() if not any(
                 u in g for g in groups)),
             'all': whole and dict(whole, sims=[sum(x[i] for x in each.values()) for i in (0, 1)])}

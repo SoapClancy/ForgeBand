@@ -15,9 +15,9 @@ ICON = '/Applications/ChatGPT.app/Contents/Resources/electron.icns'
 HOME = os.path.expanduser('~/.codex')
 BINARY = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'
 
-NOTES = """收信：不用开监听，处理完就结束这一轮，有信时会有人叫醒你。沙盒会挡住 .git、上网和别的文件夹。
-自己写的代码自己管 Git：开自己的 worktree 和分支、添加、提交，都可以申请放行，只动自己的。用户在这个聊天里同意了合并或推送，
-也照样申请、照样做。审查用 `git archive` 导出到 .forgeband/tmp/，不用申请。`band` 写不进这个项目、用户在这里直接
+NOTES = """收信：不用开监听，处理完就结束这一轮，有信时会有人叫醒你。沙盒会挡住命令里的 .git、上网和
+别的文件夹。查网页用你自带的网页搜索，沙盒不管它。自己写的代码自己管 Git：开自己的 worktree 和分支、添加、提交，都可以申请放行，
+只动自己的。用户在这个聊天里同意了合并或推送，也照样申请、照样做。审查用 `git archive` 导出到 .forgeband/tmp/，不用申请。`band` 写不进这个项目、用户在这里直接
 说过可以申请，才申请这一个文件夹的写入，批了就重试并读回。别的被挡住就写明没做。应用的定时任务要花额度，用户同意才用，醒来先删掉它。"""
 
 
