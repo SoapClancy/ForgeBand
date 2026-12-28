@@ -5,6 +5,7 @@ import re
 import shutil
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -82,29 +83,53 @@ class Backup(Case):
         self.close()
         ours = self.saved()
         self.assertEqual(len(ours), 10)
-        self.assertEqual([n for n in ours if n.startswith('band-2099')],
-                         ['band-20991231-2359%02d-000.db' % (59 - n) for n in range(11, 2, -1)])
+        self.assertEqual(ours[:-1], [      # they got their numbers in the order they were made
+            'band-%06d-20991231-2359%02d-000.db' % (n + 1, 59 - n) for n in range(3, 12)])
+        self.assertTrue(ours[-1].startswith('band-000013-'), ours)
         for name in strange:
             self.assertTrue(os.path.exists(os.path.join(self.folder, name)), name)
 
     def test_the_number_says_which_is_newer_and_no_clock(self):
         os.makedirs(self.folder)
         t = time.time()
-        for n in range(10):      # from before there were numbers, and from the future
+        for n in range(10):      # of an older version of the tool, and from the future
             path = os.path.join(self.folder, 'band-20991231-2359%02d-000.db' % n)
             open(path, 'w').close()
             os.utime(path, (t + 9e6 + n,) * 2)
         db = self.db()
-        for n in range(1, 13):      # every time the clock was put back by a day
+        for n in range(11, 23):      # every time the clock was put back by a day
             with mock.patch.object(self.base.time, 'time', return_value=t - n * 86400):
                 self.assertIsNone(self.base.backup(db, self.project))
             new, = [x for x in self.saved() if x.startswith('band-%06d-' % n)]      # it stays
             os.utime(os.path.join(self.folder, new), (t - n * 86400,) * 2)
             self.assertEqual(len(self.saved()), 10)
         db.close()
-        self.assertEqual([int(x[5:11]) for x in self.saved()], list(range(3, 13)))
+        self.assertEqual([int(x[5:11]) for x in self.saved()], list(range(13, 23)))
         out = str(self.base.broken(self.project, 'x'))
-        self.assertEqual(re.findall(r'band-0+(\d+)-', out), [str(n) for n in range(12, 2, -1)])
+        self.assertEqual(re.findall(r'band-0+(\d+)-', out), [str(n) for n in range(22, 12, -1)])
+
+    def test_chats_with_an_older_version_make_copies_in_between(self):
+        """Theirs have no number, and are the newest all the same."""
+        for _ in range(10):
+            self.close()
+        later = ['band-20200101-0000%02d-000.db' % n for n in range(8)]
+        for n, name in enumerate(later):
+            shutil.copy(os.path.join(self.folder, self.saved()[0]), os.path.join(self.folder, name))
+            os.utime(os.path.join(self.folder, name), (time.time() - 60 + n,) * 2)
+        out = str(self.base.broken(self.project, 'x'))
+        self.assertIn('从新到旧：%s、%s' % (later[7], later[6]), out)
+        self.close()
+        self.assertEqual([n[5:11] for n in self.saved()], ['%06d' % n for n in range(10, 20)])
+        self.assertEqual([n[12:] for n in self.saved()[1:9]], [n[5:] for n in later])
+
+    def test_one_that_the_user_locked_does_not_stop_the_cleaning(self):
+        self.close()
+        locked = os.path.join(self.folder, self.saved()[0])
+        os.chflags(locked, stat.UF_IMMUTABLE)
+        self.addCleanup(os.chflags, locked, 0)
+        for _ in range(12):
+            self.assertNotIn('没备份成', self.close())
+        self.assertEqual(len(self.saved()), 11)
 
     def test_a_damaged_database_does_not_push_out_good_copies(self):
         self.close()

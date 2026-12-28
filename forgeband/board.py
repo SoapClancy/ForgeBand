@@ -179,8 +179,9 @@ def heard(db, agent):
     with suppress(OSError, sqlite3.Error):      # a broken board keeps nobody from its letters
         new = device.seen(
             'SELECT a.*, a.rowid AS n, r.body AS mine FROM replies a JOIN remarks r'
-            ' ON r.id = a.remark WHERE r.who = ? AND a.rowid > ? ORDER BY a.rowid',      # not `at`:
-            device.me_as(db, agent), int(base.get(db, key) or 0), of='replies')      # may be late
+            ' ON r.id = a.remark WHERE r.who = ?1 AND a.rowid > (SELECT CASE WHEN max(rowid) < ?2'
+            ' THEN 0 ELSE ?2 END FROM replies) ORDER BY a.rowid',      # fewer: a copy was put back
+            device.me_as(db, agent), int(base.get(db, key) or 0), of='replies')
     if new:
         base.put(db, key, str(new[-1]['n']))
     return ''.join('你在留言板写的第 %d 条「%s…」有人回了。%s：%s\n' % (

@@ -253,8 +253,10 @@ def data():
         uses, said, asks = device.listed(), board.everything(called), [
             {'id': u['id'], 'by': board.sign(dict(u, name=u['agent']), called), 'what': u['what'],
              'why': u['why']} for u in device.asked()]
-    except (OSError, sqlite3.Error):
+    except (OSError, sqlite3.Error) as e:
         uses, said, asks = [], [], []
+        if type(e) is sqlite3.DatabaseError:      # not only busy: it would look as if all was gone
+            wrong = wrong or '坏的是' + base.damaged(e)
     return {'now': now(), 'version': base.VERSION, 'projects': out, 'wrong': wrong, 'uses': uses,
             'board': said, 'asks': asks}
 
