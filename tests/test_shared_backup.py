@@ -5,8 +5,11 @@ import shutil
 import sqlite3
 import time
 import unittest
+from unittest import mock
 
 from util import Case
+
+from forgeband import board, panel
 
 HOUR = 3600
 
@@ -103,6 +106,40 @@ class Shared(Case):
         shutil.copy(os.path.join(self.folder, one), self.shared)
         self.assertIn('第一条留言', self.a.run('board', 'list'))
         self.assertNotIn('没备份成', self.close())
+
+    def test_only_a_part_is_damaged(self):
+        """Most commands still work then, so it has to be said in full where it is found."""
+        self.close()
+        one, = self.saved()
+        self.age(one, 5)
+        db = sqlite3.connect(self.shared)
+        page, size = (db.execute(sql).fetchone()[0] for sql in (
+            "SELECT rootpage FROM sqlite_master WHERE name = 'remarks'", 'PRAGMA page_size'))
+        db.close()
+        with open(self.shared, 'r+b') as f:
+            f.seek((page - 1) * size)
+            f.write(b'\xff' * size)
+        out = self.close()
+        self.assertIn('坏的是几个项目共用的 ' + self.shared, out)
+        self.assertIn(one, out)
+        self.assertEqual(os.listdir(self.folder), [one])
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            self.assertIn('坏的是几个项目共用的', panel.data()['wrong'])
+
+    def test_after_a_copy_was_put_back_the_ai_hears_the_next_reply(self):
+        def reply(*words):
+            with mock.patch.dict(os.environ, self.env, clear=True):
+                for text in words:
+                    board.decide(1, text, None)
+        reply('一')
+        self.a.run('inbox')
+        self.close()
+        reply('二', '三')
+        self.assertIn('三', self.a.run('inbox'))
+        shutil.copy(os.path.join(self.folder, self.saved()[0]), self.shared)
+        reply('四')
+        self.assertIn('用户：四', self.a.run('inbox'))
+        self.assertNotIn('用户', self.a.run('inbox'))
 
     def test_damaged_before_there_was_a_copy(self):
         self.spoil()

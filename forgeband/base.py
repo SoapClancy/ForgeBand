@@ -296,14 +296,15 @@ def shelf(root=None):
 
 def backups(folder, what):
     """The copies this tool made, oldest first. By their number, not by any clock: that may be put
-    back, and the newest would go as the oldest. Those from before there were numbers are older."""
+    back, and the newest would go as the oldest. One without comes from an older version of this
+    tool, after the last that has one: `backup` gives them all their numbers."""
     out = []
     with contextlib.suppress(OSError):
         for name in os.listdir(folder):
             made = re.fullmatch(what + r'-(?:(\d{6,})-)?\d{8}-\d{6}-\d{3}\.db', name)
             with contextlib.suppress(OSError):
                 if made:
-                    out.append((int(made[1] or 0), 0 if made[1] else os.lstat(
+                    out.append((int(made[1]), 0, name) if made[1] else (float('inf'), os.lstat(
                         os.path.join(folder, name)).st_mtime, name))
     return [name for _, _, name in sorted(out)]
 
@@ -313,22 +314,27 @@ def backup(db, root=None, keep=10):
     damaged database would push out the good copies. Only a complete one gets a real name.
     Returns what went wrong, if anything."""
     (folder, what), t = shelf(root), time.time()
-    last = re.match(what + r'-(\d{6,})-\d{8}-', ''.join(backups(folder, what)[-1:]))
-    name = '%s-%06d-%s-%03d.db' % (what, int(last[1]) + 1 if last else 1, time.strftime(
-        '%Y%m%d-%H%M%S', time.localtime(t)), t % 1 * 1000)      # the date is for people
+    date, n = '%s-%03d.db' % (time.strftime('%Y%m%d-%H%M%S', time.localtime(t)), t % 1 * 1000), 0
     part = os.path.join(folder, 'part-%d-%s' % (os.getpid(), uuid.uuid4().hex))      # nobody has it
     if os.path.islink(folder):      # another project may use it too, and lose its copies here
         return '%s 是通到别处的链接，别的项目可能也在用。换成真的文件夹才备份' % folder
     try:
         os.makedirs(folder, exist_ok=True)
+        for old in backups(folder, what):
+            made = re.match(what + r'-(\d{6,})-\d{8}-', old)
+            n = int(made[1]) if made else n + 1
+            if not made:
+                with contextlib.suppress(OSError):      # another chat was faster
+                    os.rename(os.path.join(folder, old), os.path.join(folder, '%s-%06d-%s' % (
+                        what, n, old[len(what) + 1:])))
         with contextlib.closing(sqlite3.connect(part)) as copy:
             db.backup(copy)
             found = copy.execute('PRAGMA integrity_check').fetchone()[0]
         if found != 'ok':
             return '数据库里有坏的地方（%s），这次没有备份，以前的都留着' % found
-        os.replace(part, os.path.join(folder, name))
+        os.replace(part, os.path.join(folder, '%s-%06d-%s' % (what, n + 1, date)))
         for old in backups(folder, what)[:-keep]:
-            with contextlib.suppress(FileNotFoundError):      # another chat was faster
+            with contextlib.suppress(OSError):      # another chat was faster, or the user locked it
                 os.remove(os.path.join(folder, old))
     except (OSError, sqlite3.Error) as e:
         return str(e)
@@ -357,6 +363,9 @@ def backup_shared(every=4 * 3600):
         if ages and 0 <= ages[0] < every or not os.access(folder, os.W_OK):
             return None
         with contextlib.closing(machine()) as db:
+            found = one(db, 'PRAGMA integrity_check')[0]
+            if found != 'ok':      # only a part of it: most commands do not notice
+                raise sqlite3.DatabaseError(found.split('\n')[-1])
             return backup(db)
     except (OSError, sqlite3.OperationalError):
         return None
@@ -371,8 +380,8 @@ def damaged(why):
     folder, what = shelf()
     saved = [os.path.join(folder, n) for n in backups(folder, what)[-1:]]
     return '几个项目共用的 %s（%s）。把它挪走就行（有 machine.db-journal 也一起挪），会自己重建，但留言板从头来%s。占着设备的要重新登记' % (
-        os.path.join(local(), 'machine.db'), why, '；想找回留言，挪走以后再把一份备份复制成 machine.db，'
-        '最新的是 %s，用哪份由用户决定' % saved[0] if saved else '')
+        os.path.join(local(), 'machine.db'), why, '；想找回留言，挪走以后再把一份备份复制成 machine.db（可能'
+        '已经自动建了个空的，直接覆盖），最新的是 %s，用哪份由用户决定' % saved[0] if saved else '')
 
 
 def broken(root, why):
