@@ -139,6 +139,30 @@ KEPT = {'Requirements': "state != 'closed' AND kind = 'decision' ORDER BY id",
                 ' ORDER BY closed'}
 
 
+# while it works, when it stopped before the end, and before it looked
+DOES = {'own': ('在做', '做到一半', ''), 'review': ('在审', '看了，没审完', '等它审'),
+        'fix': ('在改', '看了，没改完', '等它改'), 'close': ('在收尾', '看了，没收尾', '等它收尾'),
+        'user': ('在回你的话', '看了，没回你', '你的话，还没看'),
+        'ask': ('在办来信', '看了，没办完', '来信，还没看')}
+
+
+def hands(db, v, busy):
+    """What it has in hand, as far as it was noted down: its tasks, and the letters that ask
+    something of it. What it began last comes first, then what it has not looked at."""
+    do = lambda what, at: tr(DOES[what][2 if not at else 0 if busy else 1])
+    out = [{'task': t['id'], 'job': 'own', 'do': do('own', 1), 'text': t['title'], 'who': None,
+            'at': t['claimed'] or 1} for t in v['doing']]
+    for m in rows(db, 'SELECT m.*, l.read, t.title FROM letters l JOIN messages m ON'
+                      ' m.id = l.message LEFT JOIN tasks t ON t.id = m.task WHERE l.recipient = ?'
+                      " AND m.kind IN ('ask', 'user') AND l.state IN ('stored', 'notified', 'read')"
+                      ' ORDER BY m.id', v['agent']['id']):
+        who = tr('你') if m['kind'] == 'user' else tr('工具')
+        out.append({'task': m['task'], 'job': m['job'], 'do': do(m['job'] or m['kind'], m['read']),
+                    'text': m['title'] if m['job'] else view.short(m['body'], 160), 'at': m['read'],
+                    'who': people.name_of(db, m['sender']) if m['sender'] else who})
+    return sorted(out, key=lambda x: -(x['at'] or 0))
+
+
 def snapshot(db, root):
     """What the first page shows of one project: only what fits in a glance."""
     team = [view.agent_view(db, a) for a in people.team(db)]
@@ -159,7 +183,7 @@ def snapshot(db, root):
                 full=quota.line(quota.FULL, r['minutes']), **{
                     'pass': quota.passed(db, a, r)}) for r in v['quota']],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
-                      for t in v['doing']]})
+                      for t in v['doing']], 'hands': hands(db, v, colour == 'busy')})
     moods = {a['id']: a['mood'] for a in agents}
     disputes = [{'title': i['title'], 'says': [
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(

@@ -98,6 +98,7 @@ h3 { font-size: 13px; font-weight: 500; margin: 0; color: var(--faint); }
 #roles .pill[aria-pressed=true] { background: var(--quiet); color: var(--ink); }
 .role, .tag { display: inline-block; font-size: 13px; padding: 0 9px; border-radius: 999px; background: var(--quiet); color: var(--soft); margin-right: 4px; white-space: nowrap; }
 .tag.news { background: var(--blue); color: var(--page); }
+.tag.lead { flex: none; margin: 0 0 0 8px; background: none; box-shadow: inset 0 0 0 1px var(--good); color: var(--good); }
 /* a project: who is there, who does what for whom, what happened last */
 .project { margin-top: 22px; }
 summary { list-style: none; cursor: pointer; }
@@ -113,7 +114,7 @@ td { padding: 9px 10px; vertical-align: middle; overflow-wrap: anywhere; }
 th:first-child, td:first-child { width: 36px; padding-left: 8px; padding-right: 0; border-radius: 10px 0 0 10px; }
 td:last-child { border-radius: 0 10px 10px 0; }
 .c-role { text-align: center; } .role { margin: 0 2px; }
-.c-who { width: 27%; } .c-role { width: 14%; } .c-runs { width: 19%; }
+.c-who { width: 32%; } .c-role { width: 12%; } .c-runs { width: 18%; }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--hover); }
 tbody tr.picked { background: var(--pick); }
@@ -128,6 +129,7 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .now .mark { margin-top: 5px; }
 .now .tag { margin-left: 8px; }
 .now .small { white-space: nowrap; }
+.now .doing { display: -webkit-box; margin-top: 1px; white-space: normal; }
 /* the picture: left who does it, in the middle what, right for whom it waits */
 .map { position: relative; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) minmax(0, 200px); gap: 8px 76px; align-items: center; }
 .map svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
@@ -135,7 +137,7 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .map > h3 { grid-row: 1; margin: 0; }
 .node, .job { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; text-align: left; background: var(--page); border-radius: 12px; padding: 9px 13px; }
 .node { font-size: 14px; }
-.node.nobody { border-style: dashed; color: var(--soft); cursor: default; }
+.node.nobody, .node.still { border: 1px solid var(--line); cursor: default; } .node.nobody { border-style: dashed; color: var(--soft); } .whose { display: none; }
 .job .short { flex: 1; min-width: 0; white-space: normal; }
 .job.part { margin-left: 26px; width: calc(100% - 26px); }
 .job.shown, .node.shown { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
@@ -267,7 +269,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   #choose { margin-right: auto; }
   header { flex-wrap: wrap; justify-content: flex-end; }
   #tabs { order: 1; flex-basis: 100%; }
-  thead, .map > h3, .map > .node, .waits, .wires, .step .who { display: none; }
+  thead, .map > h3:not(.main), .map > .node, .waits, .wires, .step .who { display: none; } .whose { display: inline; }
   table, tbody { display: block; }
   tr { display: grid; grid-template-columns: 30px 1fr auto; gap: 0 6px; padding: 9px 6px; border-radius: 10px; }
   td, td:first-child, td:last-child { display: block; width: auto; padding: 1px 0; }
@@ -563,14 +565,17 @@ function row(p, a) {
   box.type = "checkbox"; box.checked = picked.has(key); box.dataset.key = "row" + key;
   box.setAttribute("aria-label", T`选 ${a.name}`);
   box.addEventListener("change", () => toggle([key]));
-  const first = h("td", "", box), open = () => show({ project: p.path, agent: a.id });
+  const first = h("td", "", box), it = a.hands.find(x => x.at), many = things(p, a).length;
   first.addEventListener("click", e => { e.stopPropagation(); if (e.target === first) toggle([key]); });
-  const tr = h("tr", (box.checked ? "picked " : "") + (isShown(p, "agent", a.id) ? "shown" : ""), first,
-    h("td", "", h("div", "named", face(a.name), button(a.name, e => { e.stopPropagation(); open(); }, "link name", "agent" + key))),
+  const tr = h("tr", (box.checked ? "picked " : "") + (a === front(p) ? "shown" : ""), first,
+    h("td", "", h("div", "named", face(a.name), button(a.name, e => { e.stopPropagation(); talkTo(p, a); }, "link name", "agent" + key), p.tasks.some(t => t.owner === a.name) ? h("span", "tag lead", T("负责人")) : null)),
     h("td", "c-role", rolesOf(a).map(r => h("span", "role", r))), h("td", "small", runs(a)),
     h("td", "", h("div", "now", mark(a.mood), h("span", "", a.words, a.unread && !a.reach ? h("span", "small", T`　${a.unread} 封信没读`) : null,
-      full ? h("span", "tag", T`上下文 ${a.about.context}%`) : null, a.said > (read[key] || 0) ? h("span", "tag news", T("回你话了")) : null))));
-  tr.addEventListener("click", () => { if (getSelection().isCollapsed) open(); });
+      full ? h("span", "tag", T`上下文 ${a.about.context}%`) : null, a.said > (read[key] || 0) ? h("span", "tag news", T("回你话了")) : null,
+      many > 1 ? h("span", "small", T`　手上 ${many} 件`) : null,
+      it ? h("span", "small short doing", a.mood === "busy" || it.job !== "own" ? T`${it.do}：${it.text}` : it.text) : a.mood === "busy" ? h("span", "small short doing", T("没登记在做什么")) : null))));
+  tr.title = T("点这一行，下面换成它的图；点名字，和它说话");
+  tr.addEventListener("click", () => { if (getSelection().isCollapsed) turnTo(p, a); });
   return tr;
 }
 function people(p, team) {
@@ -600,40 +605,63 @@ const wires = new ResizeObserver(seen => seen.forEach(({ target }) => {
   }
   target.firstChild.replaceChildren(...all);
 }));
-function map(p, team) {
-  const names = new Set(team.map(a => a.name)), by = new Map(p.agents.map((a, i) => [a.name, i]));
-  const place = t => t.owner === null ? 1e6 : by.has(t.owner) ? by.get(t.owner) : 1e5;
-  const wanted = p.tasks.filter(t => !only.size || names.has(t.owner) || t.waits.some(w => names.has(w))).sort((a, b) => place(a) - place(b));
-  const key = "tasks" + p.path, few = opened[key] || wanted.length < 8 ? wanted : wanted.slice(0, 6);
-  if (!few.length) return h("section", "none", T("没有在做的任务"));
+const chosen = {};      // whose picture the user wants to see, in each project: one at a time
+function front(p) {      // else whoever has a task, or at least something to do
+  const team = p.agents.filter(seen), has = f => team.find(f);
+  return has(a => a.id === chosen[p.path]) || has(a => p.tasks.some(t => t.owner === a.name)) || has(a => a.hands.length || p.tasks.some(t => t.waits.includes(a.name)));
+}
+function turnTo(p, a) {      // an open talk goes along
+  chosen[p.path] = a.id;
+  if (shown && shown.agent && !isShown(p, "agent", a.id)) show({ project: p.path, agent: a.id }); else draw(last, true);
+}
+const talkTo = (p, a) => { chosen[p.path] = a.id; show({ project: p.path, agent: a.id }); draw(last, true); };
+function things(p, a) {      // what the row counts, and the picture shows
+  const how = x => !x || !x.at ? "open" : a.mood === "busy" ? "busy" : "wait", its = t => a.hands.find(x => x.job === "review" && x.task === t.id);
+  const task = (t, stand, on, mine) => ({ mood: mine ? t.mood : how(its(t)), text: t.title, stand, on, mine, part: t.parent, id: t.id, click: () => show({ project: p.path, task: t.id }) });
+  const own = p.tasks.filter(t => t.owner === a.name), asked = p.tasks.filter(t => t.owner !== a.name && t.waits.includes(a.name));
+  return [...own.map(t => task(t, t.waits.length ? T("等审查") : t.stand, t.waits.length ? t.waits : t.mood === "wait" && t.stand === T("还没人审") ? [t.stand] : [], true)),
+    ...asked.map(t => task(t, (its(t) || { do: T("等它审") }).do, t.owner ? [t.owner] : [])),
+    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, stand: x.do, on: [x.who], click: x.task ? () => show({ project: p.path, task: x.task }) : () => talkTo(p, a) }))];
+}
+function map(p) {
+  const a = front(p);
+  if (!a) return p.tasks.length ? null : h("section", "none", T("没有在做的任务"));
+  const node = (name, click) => {
+    const b = p.agents.find(b => b.name === name);
+    if (!b) return h("div", name === T("还没人审") ? "node nobody" : "node still", name);
+    const e = button([mark(b.mood), face(name), h("span", "cut", name)], () => click(p, b), "node" + (isShown(p, "agent", b.id) ? " shown" : ""), "node" + p.path + b.id);
+    e.title = T`${name}：${b.words}`;
+    return e;
+  };
+  const key = "tasks" + p.path + a.id, all = things(p, a), few = opened[key] || all.length < 8 ? all : all.slice(0, 6), n = Math.max(1, few.length);
   const box = h("div", "map", document.createElementNS("http://www.w3.org/2000/svg", "svg")), lines = [], right = new Map();
   box.firstChild.setAttribute("class", "wires"); box.firstChild.setAttribute("aria-hidden", "true");
-  const node = name => {
-    const a = p.agents[by.get(name)];
-    if (!a) return h("div", "node nobody", name);
-    const b = button([mark(a.mood), face(name), h("span", "cut", name)], () => show({ project: p.path, agent: a.id }), "node" + (isShown(p, "agent", a.id) ? " shown" : ""));
-    b.title = T`${name}：${a.words}`;
-    return b;
-  };
   const put = (e, column, from, n) => { e.style.gridColumn = column; e.style.gridRow = `${from} / span ${n}`; box.append(e); return e; };
-  let owner = null, whose = "";
-  few.forEach((t, i) => {
-    if (t.owner && t.owner !== whose) owner = put(node(t.owner), 1, i + 2, few.filter(o => o.owner === t.owner).length);
-    whose = t.owner;
-    const near = i && t.parent && [few[i - 1].id, few[i - 1].parent].includes(t.parent);
-    const job = put(button([mark(t.mood), h("span", "short", t.title), h("span", "small", t.waits.length ? T("等审查") : t.stand), h("span", "small who", [t.owner, t.stand].filter(Boolean).join(T("，")))],
-      () => show({ project: p.path, task: t.id }), "job" + (near ? " part" : "") + (isShown(p, "task", t.id) ? " shown" : ""), "task" + p.path + t.id), 2, i + 2, 1);
-    if (t.owner) lines.push([owner, job, { busy: "--good", fix: "--warn" }[t.mood] || "--faint", false]);
-    for (const w of t.waits.length ? t.waits : t.mood === "wait" && t.stand === T("还没人审") ? [t.stand] : []) {
-      if (!right.has(w)) right.set(w, node(w));
-      lines.push([job, right.get(w), "--warn", true]);
+  const heads = [h("h3", "", "AI"), h("h3", "main", h("span", "whose", a.name + "　"), T("手上的事")), h("h3")].map((e, i) => put(e, i + 1, 1, 1));
+  const left = put(node(a.name, talkTo), 1, 2, n);
+  if (!few.length) put(h("div", "job nobody", T("手上没有登记着的事")), 2, 2, 1);
+  few.forEach((x, i) => {
+    const near = i && x.part && [few[i - 1].id, few[i - 1].part].includes(x.part);
+    const e = put(button([mark(x.mood), h("span", "short", x.text), h("span", "small", x.stand), h("span", "small who", [x.mine ? "" : x.on[0], x.stand].filter(Boolean).join(T("，")))],
+      x.click, "job" + (near ? " part" : "") + (x.id && isShown(p, "task", x.id) ? " shown" : ""), "task" + p.path + (x.id || "letter" + i)), 2, i + 2, 1);
+    e.title = x.text;
+    lines.push([left, e, { busy: "--good", fix: "--warn" }[x.mood] || "--faint", false]);
+    for (const w of x.on) {
+      if (!right.has(w)) right.set(w, node(w, turnTo));
+      lines.push([e, right.get(w), "--warn", true]);
     }
   });
-  [T("负责人"), T("任务"), right.size ? T("在等谁") : ""].forEach((t, i) => { const e = h("h3", "", t); e.style.gridColumn = i + 1; box.append(e); });
-  if (right.size) put(h("div", "waits", ...right.values()), 3, 2, few.length);
+  const waits = few.filter(x => x.on.length), whom = waits.every(x => x.mine) ? T("在等谁") : waits.some(x => x.mine) ? T("和谁有关") : T("谁在等它");
+  heads[2].textContent = right.size ? whom : "";
+  if (right.size) put(h("div", "waits", ...right.values()), 3, 2, n);
   edges.set(box, lines);
   wires.observe(box);
-  return h("section", "", box, wanted.length > few.length ? button(T`还有 ${wanted.length - few.length} 个任务`, () => { opened[key] = true; draw(last, true); }, "bare") : null);
+  return h("section", "", box, all.length > few.length ? button(T`还有 ${all.length - few.length} 件`, () => { opened[key] = true; draw(last, true); }, "bare") : null);
+}
+function free(p) {      // what nobody here has
+  const all = only.size ? [] : p.tasks.filter(t => !p.agents.some(a => a.name === t.owner)), key = "free" + p.path, few = opened[key] || all.length < 7 ? all : all.slice(0, 5);
+  return all.length ? h("section", "", h("h3", "", T`还没人接的任务 ${all.length}`), few.map(t => button([mark(t.mood), h("span", "cut title-of", t.title), h("span", "faint small", t.owner ? T`${t.owner} 走了` : "")], () => show({ project: p.path, task: t.id }), "step", "task" + p.path + t.id)),
+    all.length > few.length ? button(T`还有 ${all.length - few.length} 个任务`, () => { opened[key] = true; draw(last, true); }, "bare") : null) : null;
 }
 const SIGNS = { closed: "ok", ok: "ok", change: "fix", delivered: "up", took: "busy" };
 function step(p, e, now) {
@@ -655,7 +683,7 @@ const MOODS = { bad: T("有事没做完"), busy: T("在干活"), lost: T("说不
 function project(p, now) {
   if (p.broken) return [h("div", "said", p.broken)];
   const team = p.agents.filter(seen);
-  return [p.agents.length ? people(p, team) : h("section", "none", T("没有人在")), map(p, team),
+  return [p.agents.length ? people(p, team) : h("section", "none", T("没有人在")), map(p), free(p),
     p.steps.length ? h("section", "", h("h3", "", T("最近")), p.steps.map(e => step(p, e, now))) : null, kept(p, now)].filter(Boolean);
 }
 function filter(p) {

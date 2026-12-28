@@ -214,6 +214,65 @@ class Looking(Panel):
         until(lambda: len(self.woken()) > before, 25)
 
 
+class InHand(Panel):
+    """What each AI is doing: only what was noted down, and in whose words."""
+
+    def hands(self, who):
+        a = [a for a in self.project_data()['agents'] if a['name'] == who.name][0]
+        return [(x['do'], x['text'], x['who'], x['task'], bool(x['at'])) for x in a['hands']]
+
+    def test_from_a_task_to_its_review(self):
+        b = self.chat('chatgpt-1').join('--role', '审查')
+        self.open()
+        self.assertEqual([self.hands(self.a), self.hands(b)], [[], []])
+        self.a.run('task', 'add', '日历')
+        self.a.run('task', 'claim', 1)
+        self.assertEqual(self.hands(self.a), [('在做', '日历', None, 1, True)])
+        self.a.run('deliver', 1, '--commit', 'HEAD', '--to', b.name)
+        self.assertEqual(self.hands(self.a), [])      # it is the other one's turn
+        self.assertEqual(self.hands(b), [('等它审', '日历', self.a.name, 1, False)])
+        b.run('inbox')
+        self.assertEqual(self.hands(b), [('在审', '日历', self.a.name, 1, True)])
+        b.run('end')      # it says itself that it stopped, so it is not at it
+        self.assertEqual(self.hands(b), [('看了，没审完', '日历', self.a.name, 1, True)])
+        b.run('review', 1, '--commit', self.first, '--change', '--issue', '挡住：少了一月')
+        self.assertEqual(self.hands(b), [])
+        self.assertEqual(self.hands(self.a), [('等它改', '日历', b.name, 1, False)])
+
+    def test_letters_the_last_it_took_up_first(self):
+        b = self.chat('chatgpt-1').join('--role', '审查')
+        self.a.run('task', 'add', '日历')
+        self.a.run('send', '--to', b.name, '--task', 1, '先找问题\n第二行')
+        self.a.run('send', '--to', b.name, '--info', '只是知会')
+        self.open()
+        self.assertEqual(self.hands(b), [('来信，还没看', '先找问题 第二行', self.a.name, 1, False)])
+        b.run('inbox')
+        self.later(60)
+        self.a.run('send', '--to', b.name, '再看一眼颜色')
+        b.run('inbox')
+        self.a.run('send', '--to', b.name, '还没看的')
+        self.assertEqual([x[:2] + x[4:] for x in self.hands(b)], [
+            ('在办来信', '再看一眼颜色', True), ('在办来信', '先找问题 第二行', True),
+            ('来信，还没看', '还没看的', False)])
+        last = self.db().execute("SELECT id FROM messages WHERE body = '再看一眼颜色'").fetchone()[0]
+        b.run('done', last)
+        self.assertEqual([x[1] for x in self.hands(b)], ['先找问题 第二行', '还没看的'])
+
+    def test_the_word_of_the_user(self):
+        self.open()
+        key = self.ask('/')[2].split('"X-Band": "', 1)[1].split('"', 1)[0]
+        do = lambda do, to, body='': self.ask('/do', 'POST', json.dumps(
+            {'do': do, 'body': body, 'to': to}).encode(), X_Band=key)
+        for body in ('换成红色', '换成蓝色'):
+            do('send', [{'project': self.project, 'agents': [1]}], body)
+        self.assertEqual([x[1] for x in self.hands(self.a)], ['换成红色', '换成蓝色'])
+        red = [m['id'] for m in self.look(agent=1)['talk'] if m['body'] == '换成红色']
+        do('unsend', {'project': self.project, 'agents': [1], 'letter': red[0]})      # taken back
+        self.assertEqual(self.hands(self.a), [('你的话，还没看', '换成蓝色', '你', None, False)])
+        self.a.run('inbox')
+        self.assertEqual(self.hands(self.a), [('在回你的话', '换成蓝色', '你', None, True)])
+
+
 class Naming(Panel):
     """The user gives the chats names of their own."""
     def setUp(self):
