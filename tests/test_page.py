@@ -567,6 +567,8 @@ class Script(unittest.TestCase):
             same([see(0), see(1)], [0, 1]);      // a task and an item may have the same number
             T.hide(); same(document.activeElement === rows()[1], true);      // back on the line it was opened from
             const box = document.querySelectorAll(".job")[0]; box.click(); settle(); T.hide(); same(document.activeElement.dataset.key.startsWith("task/p"), true);
+            const after = (...steps) => { steps.forEach(n => { n === "back" ? id("back").click() : n === "a" ? T.show({ project: "/p", agent: A.id }) : rows()[n].click(); settle(); }); T.hide(); return document.activeElement.dataset.key; };
+            const [i1, t1, , , t5] = rows().map(b => b.dataset.key); same([after("a", 1, "back"), after(4, 1, "back"), after(0, 1, "back"), after(4, "a", "back")], ["agent" + JSON.stringify(["/p", A.id]), t5, i1, t5]);      // as what is closed says, not what was open before
             rows()[0].click(); settle(); T.hide(); same(document.activeElement === rows()[0], true); T.show({ project: "/p", task: 1 });
             const said = (versions, back, issues, ended = null) => { T.hide(); globalThis.job = { begun: NOW - 700, ended, versions, back, issues: issues.map((block, i) => ({ title: "x" + i, block: !!block, real: block !== null, over: false, kind: "一般" })), spent: [{ agent: 1, who: A.name, provider: "claude", own: true, model: null }] }; T.show({ project: "/p", task: 1 }); settle();
               return id("facts").querySelectorAll(".cost")[0].parent.kids[2].textContent; };

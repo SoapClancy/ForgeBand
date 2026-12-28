@@ -328,6 +328,21 @@ class Tasks(Follows):
         no()
         self.assertEqual(self.titles('进行中', 'TODO', 'Done'), [[], ['换门'], []])
 
+    def test_a_review_turns_it_down_as_well(self):
+        n = self.begin('做灯')
+
+        def sent_back(*more):
+            v = self.deliver(n, ok=False).split('已交付：')[1].split()[0]
+            self.b.run('review', n, '--commit', v, '--change', *more)
+        sent_back('--issue', '挡住：不亮')
+        i = self.one('SELECT max(id) FROM items')[0]
+        self.link(self.begin('换灯泡'), i)
+        self.end(2)
+        self.assertEqual((self.states(i), self.titles('等确认', 'Done')), (['fixed'], [['不亮'], []]))
+        sent_back('--body', '还是不亮')
+        self.assertEqual((self.states(i), self.titles('进行中', 'TODO', 'Done')), (
+            ['open'], [['做灯'], ['不亮'], []]))
+
     def test_a_month_later_it_is_still_there_once(self):
         i = self.note('加灯')
         self.link(self.begin('做灯'), i)
@@ -364,13 +379,15 @@ class Tasks(Follows):
                                    " VALUES (?, 'todo', 'x', 'closed', ?, 1, ?)", (n, a, n))
                         db.execute("INSERT INTO says (item, task, agent, body, created)"
                                    " VALUES (?, ?, ?, 'x', 1)", (n, t, a))
+                        db.execute("INSERT INTO items (id, kind, title, state, raiser, created, closed)"
+                                   " VALUES (?, 'issue', 'x', 'closed', ?, 1, 1)", (10000 + n, a))
                 seen = []
                 db.set_progress_handler(lambda: seen.append(1), 1000)
                 out = panel.kept(db, *panel.took(db, 'x'))
                 self.assertEqual([len(out['Done']), out['Done'][0]['took']['items']], [5 * tasks, 5])
                 return len(seen)
         few, many = steps(20), steps(80)
-        self.assertLess(many, 20 * few)      # four times as much: at most 16 times, never 64
+        self.assertLess(many, 8 * few)      # four times as much
 
 
 class Answers(Follows):

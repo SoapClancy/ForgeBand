@@ -148,7 +148,7 @@ KEPT = {'Requirements': "state != 'closed' AND kind = 'decision' ORDER BY id",
         '进行中': "state = 'open' AND %s ORDER BY id" % work.RUNS,
         '等确认': "state = 'fixed' ORDER BY by_user DESC, id",      # the user's own on top
         'Done': "state = 'closed' AND replaced_by IS NULL AND kind != 'decision' AND (kind !="
-                " 'issue' OR %s IS NOT NULL) ORDER BY closed" % work.DOES}
+                " 'issue' OR id IN (SELECT item FROM says WHERE task)) ORDER BY closed"}
 
 
 def waits(db, i):

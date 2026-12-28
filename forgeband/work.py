@@ -483,8 +483,8 @@ def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
         if ok and any(s == 'block' for s, _ in parsed):
             raise Stop(tr('有挡住的问题就不能通过，去掉 --ok'))
         for b in blockers(db, i, me['id']):      # still there although it was said to be fixed
-            db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?"
-                       " AND state = 'fixed'", (b['id'],))
+            if b['state'] == 'fixed':
+                again(db, b['id'])
         for severity, text in parsed:
             _item(db, me, 'issue', text, None, i, severity)
         db.execute('INSERT INTO reviews (candidate, reviewer, verdict, angle, body, created)'
@@ -583,11 +583,12 @@ def links(db):
                          ' s.task AND i.replaced_by IS NULL ORDER BY s.id'))
 
 
-def not_it(db, n):
-    """What a closed task had made of this item was turned down: the page does not call it done."""
+def again(db, n):
+    """Turned down, so it is to do again. The page does not call the task done that did it."""
     t = doer(db, n)
     if t and t['state'] == 'closed':
         base.put(db, 'undone-%d' % t['id'], str(n))
+    db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
 
 
 def doer(db, n):
@@ -652,8 +653,7 @@ def answered(db, n, good, text):
             settle(db, user, other)
         return
     who = people.heir(db, one(db, 'SELECT agent FROM says WHERE item = ? ORDER BY id DESC', n)[0])
-    not_it(db, n)
-    db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
+    again(db, n)
     db.execute('UPDATE says SET task = NULL WHERE item = ?', (n,))
     there = who in [a['id'] for a in people.team(db)]
     tell(db, user, n, tr('没做好：%s') % text + (
@@ -732,8 +732,7 @@ def bounce(db, me, n, text):
     with tx(db):
         row = item(db, n)
         confirm(db, me, row)
-        not_it(db, n)
-        db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
+        again(db, n)
         tell(db, me, n, tr('没修好：%s') % text, 'item')
         if row['task']:
             tell_owner(db, me, row['task'], tr('#%d 没修好：%s') % (n, text))
