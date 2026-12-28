@@ -10,8 +10,10 @@ import json
 import os
 import re
 import secrets
+import signal
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -632,6 +634,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.path == '/':
             text = written(base.read(os.path.join(base.HERE, 'panel.html')))
             for name, words in (
+                    ('ICON', urllib.parse.quote(base.read(os.path.join(base.HERE, 'icon.svg')))),
                     ('KEY', KEY), ('RUN', run()), ('ICONS', icons()),
                     ('LANG', base.LANGUAGES[base.language()]),
                     ('WORDS', html.escape(json.dumps(told()))), ('ZONE', html.escape(zone()))):
@@ -671,6 +674,9 @@ class Page(http.server.BaseHTTPRequestHandler):
                     'agents', []):
                 if type(n) is not int or n < 1:      # True would be number 1
                     raise ValueError(n)
+            if ask['do'] == 'quit':
+                self.reply(200, {'done': ['ok'], 'bad': []})
+                return threading.Thread(target=self.server.shutdown).start()      # not from here
             if ask['do'] == 'board':
                 told = board.decide(to['remark'], body, to.get('state'))
                 clicked.set()
@@ -752,6 +758,7 @@ def pending(url):
 
 def warn(url):
     """A word on the screen for each new one, as nobody looks at the page all day."""
+    _notice.ready()
     while _notice.works():
         time.sleep(20)
         with contextlib.suppress(OSError, sqlite3.Error):
@@ -769,14 +776,48 @@ def say(text):
     print(text, flush=True)      # whoever started this in the background needs the address
 
 
-def serve():
-    os.makedirs(base.local(), exist_ok=True)
-    lock = open(os.path.join(base.local(), 'panel.lock'), 'a+')
+def running(lock):
+    """[address, copy of the tool, process] of the one that runs. None: `lock` is taken now."""
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         lock.seek(0)
-        url, _, code = lock.read().partition('\n')
+        return (lock.read() + '\n\n').split('\n')[:3]
+
+
+def start():
+    """The address, for the app of `_notice`: of the one that runs, or of a new one that needs no
+    window. One of another copy of the tool makes way, so a new version needs nothing else."""
+    os.makedirs(base.local(), exist_ok=True)
+    log, child, left = os.path.join(base.local(), 'panel.log'), None, 3
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        with open(os.path.join(base.local(), 'panel.lock'), 'a+') as lock:
+            there = running(lock)
+        url, code, pid = there or ('', '', '')
+        if url and (code == base.CODE or not pid):      # before there was a third line, it stays
+            return say(url + _notice.last())
+        if url:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pid), signal.SIGTERM)
+        elif not there and (not child or child.poll() is not None):
+            if not left:
+                break
+            left -= 1      # it may have come just while the lock was looked at
+            with open(log, 'wb') as f:
+                child = subprocess.Popen(
+                    [sys.executable, os.path.join(base.door(), 'band'), 'panel'], cwd=base.local(),
+                    stdin=subprocess.DEVNULL, stdout=f, stderr=f, start_new_session=True)
+        time.sleep(.2)
+    raise SystemExit(tr('面板没开起来：%s') % (base.read(log) or log))
+
+
+def serve():
+    os.makedirs(base.local(), exist_ok=True)
+    lock = open(os.path.join(base.local(), 'panel.lock'), 'a+')
+    there = running(lock)
+    if there:
+        url, code, _ = there
         say(tr('面板已经开着：%s%s') % (url, '' if code in ('', base.CODE) else
                                tr('\n它是另一份工具开的：%s\n要换成这一份，先关掉它再运行一次。') % code))
         return
@@ -790,7 +831,7 @@ def serve():
     server.daemon_threads = True
     url, old = ('http://%s:%d/' % (h, server.server_port) for h in NAMES[:2])
     lock.truncate(0)
-    lock.write(url + '\n' + base.CODE)
+    lock.write('%s\n%s\n%d' % (url, base.CODE, os.getpid()))
     lock.flush()
     say(tr('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。') % (url, old))
     for each in (carry, count, ask_prices, functools.partial(warn, url)):

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ForgeBand</title>
+<link rel="icon" href="data:image/svg+xml,{{ICON}}">
 <script nonce="{{KEY}}">
 "use strict";
 const stored = (name, none) => { try { return JSON.parse(localStorage.getItem(name)) || none; } catch (e) { return none; } };
@@ -39,6 +40,7 @@ button { cursor: pointer; white-space: nowrap; border: 1px solid var(--line); bo
 button:hover { background: var(--hover); }
 button:disabled { opacity: .4; cursor: default; }
 button.bare { border-color: transparent; color: var(--soft); padding: 4px 9px; font-size: 14px; }
+#foot { margin: 28px 0 0 -10px; }
 button.bare:hover { background: var(--quiet); color: var(--ink); }
 button.link { border: 0; padding: 0; border-radius: 4px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 button.link:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
@@ -319,6 +321,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     <div id="texts"></div>
   </div>
   <div class="project" id="sims" hidden></div>
+  <p class="small" id="foot"><button type="button" class="bare" id="quit">关掉面板</button><span id="closing" role="status"></span></p>
 </main>
 <div id="write" hidden><form class="box">
   <div id="whom" role="group" aria-label="发给谁，可以多选"></div>
@@ -959,7 +962,7 @@ async function act(what, to, body, where) {
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
-    const good = { send: T("发出去了。"), stop: T("叫停了。正在干的那一步做完才会停。"), continue: T("可以继续了。"), back: T("记下了。"), pass: T("放行了，到线也接着干。"), board: T("记下了。"), ask: T("告诉它了。"), choose: T("换好了。"), name: T("改好了。"), unsend: T("撤回了，它看不到这句了。"), done: T("记下了。"), undone: T("放回 TODO 了。") }[what];
+    const good = { send: T("发出去了。"), stop: T("叫停了。正在干的那一步做完才会停。"), continue: T("可以继续了。"), back: T("记下了。"), pass: T("放行了，到线也接着干。"), board: T("记下了。"), ask: T("告诉它了。"), choose: T("换好了。"), name: T("改好了。"), unsend: T("撤回了，它看不到这句了。"), done: T("记下了。"), undone: T("放回 TODO 了。"), quit: T("关掉了。") }[what];
     words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board", "ask", "choose", "unsend", "done", "undone"].includes(what) ? "" : T("没成功的：")) + d.bad.join(T("、")) : "");
     return !d.error && d.done.length > 0;
   } catch (e) {
@@ -1009,7 +1012,7 @@ function ways(what) {      // only what would change something, and only in the 
 let warned = null;      // whom the user was told of: nobody else is stopped with them
 const count = way => (busy => busy ? T`${way.who.length} 个 AI，${busy} 个在干活` : T`${way.who.length} 个 AI`)(way.who.filter(a => a.mood === "busy").length);
 function question(words, ...kids) {
-  $("question").textContent = words; $("ways").replaceChildren(...kids); $("sure").hidden = !warned;
+  $("question").textContent = words; $("ways").replaceChildren(...kids); $("sure").hidden = !warned; $("sure").textContent = warned && warned.quit ? T("关掉") : T("确认停下");
   if (!$("asking").open) $("asking").showModal();
 }
 function warn(way, news) {
@@ -1029,12 +1032,18 @@ function ask(what) {
 for (const what of ["stop", "continue"]) $(what).addEventListener("click", () => ask(what));
 $("never").addEventListener("click", () => $("asking").close());
 $("sure").addEventListener("click", () => {
+  if (warned.quit) return $("asking").close(), act("quit", {}, "", $("closing"));
   const way = ways("stop").find(w => w.id === warned.id && w.to.project === warned.to.project), known = warned.who.map(a => a.id);
   if (way && !way.who.every(a => known.includes(a.id))) return warn(way, T("刚刚名单变了，再看一眼。"));
   $("asking").close();
   way ? act("stop", { ...way.to, known }, "", $("said")) : $("said").textContent = warned.to.project === here ? T("它们已经停了。") : T("没停：已经换到别的项目了。");
 });
 $("choose").addEventListener("click", () => { $("choose").setAttribute("aria-expanded", $("choose").getAttribute("aria-expanded") !== "true"); draw(last, true); });
+$("quit").addEventListener("click", () => {
+  warned = { quit: true };
+  question(T("关掉面板？"), h("p", "", T("关掉后不送信，叫不醒 AI，也不弹通知。要再开，双击 ForgeBand。")));
+  $("never").focus();
+});
 const it = () => ({ project: shown.project, agents: [shown.agent] });
 const decide = state => single({ remark: shown.remark, state }, $("told"), "board", !!state);
 $("reply").addEventListener("submit", e => {
@@ -1217,7 +1226,7 @@ async function load(now) {      // a hidden page still counts in its title what 
     $("lost").hidden = true;
   } catch (e) {
     $("lost").hidden = leaving;
-    $("lost").textContent = e === NEWER ? T("面板换了新版、语言或时区。先把没发出去的话复制下来，再刷新这一页。") : last ? T`面板断开了，下面停在 ${clock(last.now)} 的情况。重新运行 band panel 就会接上。` : T("面板断开了。重新运行 band panel 就会接上。");
+    $("lost").textContent = e === NEWER ? T("面板换了新版、语言或时区。先把没发出去的话复制下来，再刷新这一页。") : last ? T`面板断开了，下面停在 ${clock(last.now)} 的情况。双击 ForgeBand，或运行 band panel，就会接上。` : T("面板断开了。双击 ForgeBand，或运行 band panel，就会接上。");
   }
   asking = false;
   at = Date.now();

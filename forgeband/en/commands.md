@@ -1,6 +1,6 @@
 # For you
 Press "Copy" and paste it into a terminal. All but the first only look and change nothing; most of it is on this page too.
-- panel: open this page. Keep that terminal window open
+- panel: open this page. Keep that terminal window open; with --start it runs in the background and needs no window
 - state: how things are, on one page
 - who: who is there, what they are doing, how much quota is used, whether they get mail
 - task list: tasks that are not finished. With --all also the finished ones

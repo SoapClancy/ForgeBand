@@ -554,7 +554,7 @@ def parser():
     cmd('done', tr('信处理完了'), ('ids', {'type': int, 'nargs': '+'}))
     cmd('wait', tr('在等一件要很久的事'), ('what', {}), ('minutes', num))
     cmd('watch', tr('在后台听信'), ('--tick', {'type': float, 'default': 5, 'help': tr('测试用')}))
-    cmd('panel', tr('给用户看的面板，一个管所有项目'))
+    cmd('panel', tr('给用户看的面板，一个管所有项目'), ('--start', dict(flag, help=tr('在后台开'))))
     cmd('usage', tr('登记额度，或到线了存进度停下'), ('windows', {
         'nargs': '*', 'metavar': tr('多长:已用百分比:恢复时间'),
         'help': tr('例如 5h:72:19:30 或 7d:40:2026-10-01T09:00:00Z')}),
@@ -645,7 +645,7 @@ def main(argv):
                     base.register(shared, root)
             except (OSError, sqlite3.Error, Stop) as e:
                 print(tr('网页上不会有这个项目：%s\n%s') % (root, e), flush=True)
-        panel.serve()
+        panel.start() if c.a.start else panel.serve()
         return 0
     c.is_git = True
     verb = (c.a.cmd, c.a.do) if hasattr(c.a, 'do') else c.a.cmd

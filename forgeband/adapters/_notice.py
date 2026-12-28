@@ -1,12 +1,15 @@
 """A word in the corner of the Mac's screen when something waits for the user, the page open or not.
 
 Only an app may show one, so a small one is made in the tool's own folder. The system asks once
-whether it may. A click on the word starts that app again, and then it opens the page.
+whether it may. Started by the user, or by a click on the word, it opens the page instead, and
+the dashboard first if that is not there.
 """
 import contextlib
+import hashlib
 import json
 import os
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -22,7 +25,7 @@ SCRIPT = '''on run
 	set said to do shell script "cd " & here & " && cat notice.txt; rm -f notice.txt" ¬
 		without altering line endings
 	if said is "" then
-		open location (do shell script "cat " & here & "/notice.url")
+		open location (do shell script "BAND")
 	else
 		set AppleScript's text item delimiters to linefeed
 		set all to text items of said
@@ -49,11 +52,31 @@ def write(path, text):
     os.replace(f.name, path)
 
 
+def last():
+    """The project of the last notification, once: a click on it only starts the app, as any."""
+    path = os.path.join(base.local(), 'notice.url')
+    where = base.read(path).partition('#')[2]
+    with contextlib.suppress(OSError):
+        os.remove(path)
+    return where and '#' + where
+
+
+def ready():
+    """There from the start, so that the user can start it, also before anything is told."""
+    if works() and not os.environ.get('BAND_NOTICE'):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            app()
+
+
 def app():
-    """Made anew only when it is gone or this file says something else."""
+    """Made anew only when it is gone, or what it does or its picture is another."""
     path = os.path.join(base.local(), 'ForgeBand.app')
     about = os.path.join(path, 'Contents', 'Info.plist')
-    want = dict(APP, Made=SCRIPT)
+    band = shlex.quote(os.path.join(base.door(), 'band')) + ' panel --start'
+    script = SCRIPT.replace('BAND', band.replace('\\', '\\\\').replace('"', '\\"'))
+    icon = os.path.join(base.HERE, 'icon.icns')
+    with open(icon, 'rb') as f:
+        want = dict(APP, Made=script + hashlib.sha256(f.read()).hexdigest())
     try:
         with open(about, 'rb') as f:
             if want.items() <= plistlib.load(f).items():
@@ -61,9 +84,14 @@ def app():
     except (OSError, plistlib.InvalidFileException):
         pass
     shutil.rmtree(path, ignore_errors=True)
-    run('osacompile', '-o', path, '-e', SCRIPT)
+    run('osacompile', '-o', path, '-e', script)
+    inside = os.path.join(path, 'Contents', 'Resources')
+    shutil.copyfile(icon, os.path.join(inside, 'applet.icns'))
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(inside, 'Assets.car'))      # the usual picture, which would win
     with open(about, 'rb') as f:
         want = dict(plistlib.load(f), **want)
+    want.pop('CFBundleIconName', None)
     with open(about, 'wb') as f:
         plistlib.dump(want, f)
     run('codesign', '--force', '--sign', '-', path)      # what it says about itself has changed
