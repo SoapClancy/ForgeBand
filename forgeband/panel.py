@@ -676,8 +676,10 @@ class Page(http.server.BaseHTTPRequestHandler):
                     raise ValueError(n)
             if ask['do'] == 'quit':      # one that starts now must not take this address
                 os.truncate(os.path.join(base.local(), 'panel.lock'), 0)
-                self.reply(200, {'done': ['ok'], 'bad': []})
-                return threading.Thread(target=self.server.shutdown).start()      # not from here
+                try:
+                    return self.reply(200, {'done': ['ok'], 'bad': []})
+                finally:      # also when nobody waits for that; it cannot wait for itself
+                    threading.Thread(target=self.server.shutdown).start()
             if ask['do'] == 'board':
                 told = board.decide(to['remark'], body, to.get('state'))
                 clicked.set()
