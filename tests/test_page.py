@@ -331,15 +331,15 @@ class Script(unittest.TestCase):
                          (['claude', 'chatgpt', 'gemini'], [3] * len(m['rows'])))
         for i in range(3):
             column = [x for *_, cells in m['rows'] for x in cells[i]]
-            self.assertEqual([x['times'] for x in column if x['first']], [1])
-            self.assertEqual(column, sorted(column, key=lambda x: -x['times']))      # dearest first
+            self.assertEqual([x['times'] for x in column if x['first']], [[1, 1]])
+            self.assertEqual(column, sorted(column, key=lambda x: -x['times'][1]))      # dearest first
             for x in column:      # both prices say the same, so that one number is enough
                 self.assertAlmostEqual(float(x['price'][1]) / float(x['price'][0]), 5)
         self.js("""
             go("#models"); const table = id("texts").querySelector(".models"), of = name => table.querySelectorAll(".model").find(e => e.querySelector("b").textContent === name);
             same([id("prompts").hidden, id("fill").hidden, id("answer").textContent], [false, true, "该选哪个模型？"]);
             const firsts = table.querySelectorAll(".model").filter(e => e.querySelector(".tag")).map(e => e.querySelector(".rate").textContent);
-            same(firsts, ["1×", "1×", "1×"]);
+            same(firsts, ["1×", "1×", "1×"]); same(of("Haiku 5.5").querySelector(".rate").textContent, "1/40 – 1/8×");
             refresh(data([p(), q], NOW + 60)); same(id("texts").querySelector(".models") === table, true);
             go("#commands"); same([id("fill").hidden, !!id("texts").querySelector(".models"), id("texts").querySelectorAll(".verb").length > 0], [false, false, true]);
             go("#models"); same(id("texts").querySelectorAll(".models").length, 1);""")
@@ -428,7 +428,7 @@ class Script(unittest.TestCase):
     def test_an_answer_shows_on_the_tab(self):
         self.js("""
             refresh(data([p(), proj("q", [agent(1, "claude-c", { said: 9 })]), proj("r", [B])]));
-            same(answered(), [["p", false], ["q", true], ["r", false], ["模版", false], ["命令", false], ["模型", false], ["留言板", false], ["模拟器", false]]);
+            same(answered(), [["p", false], ["q", true], ["r", false], ["模版", false], ["命令", false], ["模型表", false], ["留言板", false], ["模拟器", false]]);
             go("#/q"); same(answered()[1], ["q", true]);
             open("/q", 1); same(answered()[1], ["q", true]);      // until it was read
             T.hide(); same(answered()[1], ["q", false]);""")

@@ -451,15 +451,16 @@ def commands():
 
 def models():
     """The makers' models side by side, from models.md. A star marks where a maker says to start,
-    and `times` is the price measured against that one."""
+    and `times` is the price measured against that one: in a short chat, and in a long one."""
     about, table, notes = base.page('models.md').strip().split('\n\n')
     head, _, *lines = [[c.strip() for c in x[1:-1].split('|')] for x in table.split('\n')]
-    one = re.compile(r'([^;*$]+?)(\*?) \$([\d.]+) / \$([\d.]+)')
+    one = re.compile(r'([^;*$]+?)(\*?) \$([\d.]+) / \$([\d.]+)(?: > \$[\d.]+ / \$([\d.]+))?')
     cells = [[one.findall(c) for c in x[1:]] for x in lines]
     first = [next(float(m[3]) for x in cells for m in x[i] if m[1]) for i in range(len(head) - 1)]
     return {'about': about, 'makers': head[1:], 'notes': notes[2:].split('\n- '), 'rows': [
         [*re.split('：|: ', x[0], 1), [[{'name': n.strip(), 'first': bool(star), 'price': [i, o],
-                                        'times': float(o) / per} for n, star, i, o in c]
+                                        'times': [float(x) / per for x in (o, more or o)]}
+                                       for n, star, i, o, more in c]
                                       for c, per in zip(row, first)]]
         for x, row in zip(lines, cells)]}
 

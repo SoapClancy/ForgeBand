@@ -290,7 +290,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="kinds" href="#models">模型</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
+  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="kinds" href="#models">模型表</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
     <div id="zones" role="dialog" aria-label="时区" hidden><input id="seek" role="combobox" aria-expanded="true" aria-controls="places" aria-label="找时区" placeholder="找别的城市或国家" autocomplete="off" spellcheck="false"><div id="places" role="listbox" aria-label="时区"></div></div></header>
   <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><p class="small">点「可以」：开着的那台它就能用，没有的机型它会新建一台。<span id="granted" role="status"></span></p></div><div class="box" id="taken" role="alert" hidden></div></div>
   <div id="accounts" role="group" aria-label="额度"></div>
@@ -693,7 +693,7 @@ function tabs(d, p) {
   if (here === "#board" && !document.hidden && newest > (read[here] || 0)) { read[here] = newest; keep("read", read); }
   tab($("words"), here === "#prompts", [T("可以复制给 AI 的话")], 0, false, T("模版"));
   tab($("verbs"), here === "#commands", [T("band 有哪些命令")], 0, false, T("命令"));
-  tab($("kinds"), here === "#models", [T("该选哪个模型？")], 0, false, T("模型"));
+  tab($("kinds"), here === "#models", [T("该选哪个模型？")], 0, false, T("模型表"));
   tab($("many"), here === "#board", [open ? T`${open} 条还没定` : ""], 0, newest > (read["#board"] || 0) && T("有新的留言"), T("留言板") + (open ? " " + open : ""));
   tab($("few"), here === "#sims", [sims ? T`${running()} 台开着` : ""], (sims ? sims.needs.length : 0) + asks(d).length, false, T("模拟器") + (sims ? " " + running() : ""));
 }
@@ -1017,15 +1017,15 @@ async function prompts(d) {
 function models(m) {      // one row for each price, one column for each maker
   const at = (role, name, ...kids) => { const e = h("div", name, ...kids); e.setAttribute("role", role); return e; };
   const one = x => {
-    const bar = h("i"), times = x.times >= 1 ? +x.times.toFixed(1) : "1/" + Math.round(1 / x.times);
-    bar.style.width = Math.max(x.times / 4 * 100, 3) + "%";
-    const e = h("div", "model", h("div", "", h("b", "", x.name), x.first ? h("span", "tag news", T("先用它")) : null), h("div", "rate", h("span", "meter", bar), h("span", "", times + "×")));
+    const bar = h("i"), said = x.times.map(t => t >= 1 ? +t.toFixed(1) : "1/" + Math.round(1 / t));
+    bar.style.width = Math.max(x.times[1] / 4 * 100, 3) + "%";
+    const e = h("div", "model", h("div", "", h("b", "", x.name), x.first ? h("span", "tag news", T("先用它")) : null), h("div", "rate", h("span", "meter", bar), h("span", "", [...new Set(said)].join(" – ") + "×")));
     e.title = T`每百万 token：读入 $${x.price[0]}，写出 $${x.price[1]}`;
     return e;
   };
   const table = at("table", "models", at("row", "", at("columnheader", ""), ...m.makers.map(n => at("columnheader", "", face(n), NAMES[n]))),
     ...m.rows.map(([name, use, cells]) => at("row", "", at("rowheader", "", h("b", "", name), h("span", "small", use)), ...cells.map((c, i) => at("cell", c.length ? "" : "none", h("span", "of", face(m.makers[i]), NAMES[m.makers[i]]), ...(c.length ? c.map(one) : ["—"]))))));
-  table.setAttribute("aria-label", T("模型"));
+  table.setAttribute("aria-label", T("该选哪个模型？"));
   return h("div", "", h("p", "small", m.about), table, h("ul", "small", ...m.notes.map(x => h("li", "", x))));
 }
 const NAMES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
