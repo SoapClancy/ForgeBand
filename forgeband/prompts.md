@@ -194,6 +194,10 @@ python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text =
 用在：它的沙盒看不到 ForgeBand，每次运行 band 都要你点同意。在它的 Settings > Permissions > Tool permissions > Terminal commands 里点 Add，选 Allow，贴这一行。照它的说明，以后 band 就不问了；还没真的试过，照样问就每次点同意。
 {tool}
 
+## 看得到 Antigravity 的额度 | terminal
+用在：它的额度写着「未知」。它的命令行要另外登录一次：运行后会打开浏览器，选你在应用里用的那个账号。登录后，它下次干活时就会显示。
+/Applications/Gemini.app/Contents/Helpers/agy login
+
 ## 重开这个网页 | terminal
 用在：网页打不开了。运行以后那个终端窗口要一直开着。
 {tool} panel

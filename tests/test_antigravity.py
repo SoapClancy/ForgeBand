@@ -2,10 +2,11 @@
 have the shape that a real chat wrote on 2026-12-28 (1.5.31, app)."""
 import json
 import os
+import time
 import unittest
 
 import test_team
-from util import Case, ends
+from util import Case, ends, until
 
 SAID = {'step_index': 0, 'source': 'USER_EXPLICIT', 'type': 'USER_INPUT', 'status': 'DONE',
         'created_at': '2026-12-28T12:08:40Z', 'content': 'x'}
@@ -60,6 +61,82 @@ class Antigravity(Case):
         self.record(SAID, dict(DONE, input_tokens=None))
         self.assertEqual(self.known('about'), {})
         self.assertIsNone(self.known('quota'))
+
+    def looked_up(self, *buckets, fails=False):
+        """A command line that answers like the real one did on 2026-12-28, and counts the calls."""
+        path, self.calls = os.path.join(self.tmp, 'no-agy'), os.path.join(self.tmp, 'calls')
+        said = os.path.join(self.tmp, 'said')
+        with open(said, 'w') as f:
+            json.dump({'status': 'SUCCESS', 'command': {'name': 'usage', 'data': {'groups': [
+                {'name': 'Gemini Models', 'buckets': list(buckets)}]}}}, f)
+        with open(path, 'w') as f:
+            f.write('#!/bin/sh\necho "$@" >> "%s"\n%s\n' % (
+                self.calls, 'exit 1' if fails else 'cat "%s"' % said))
+        os.chmod(path, 0o755)
+
+    def times(self):
+        if not os.path.exists(self.calls):
+            return 0
+        with open(self.calls) as f:
+            return f.read().count('--log-file /dev/null usage --json')
+
+    def aged(self, name, seconds):
+        path = os.path.join(self.tmp, 'local', name)
+        os.utime(path, (time.time() - seconds,) * 2)
+        return path
+
+    def test_the_quota_is_asked_for_in_the_background(self):
+        week = {'id': 'gemini-weekly', 'window': 'weekly', 'reset_time': '2027-01-04T12:08:41Z',
+                'remaining_fraction': 0.2083072066307068}
+        self.folder('local')
+        path = os.path.join(self.tmp, 'local', 'gemini-usage.json')
+        self.looked_up(dict(week, id='gemini-other'), week)
+        self.record(SAID, DONE)
+        self.assertIsNone(self.known('quota'))
+        until(lambda: os.path.exists(path))
+        q = self.known('quota')
+        self.assertEqual(q['windows'], [{'minutes': 10080, 'used': 79.2, 'resets': 1799064521}])
+        self.assertAlmostEqual(q['at'], os.path.getmtime(path), 3)
+        self.assertEqual(self.times(), 1)
+        self.aged('gemini-usage.json', 500)      # it works on, but that was just now
+        self.record(SAID, DONE, WAKES)
+        self.assertTrue(self.known('quota'))
+        self.aged('gemini-usage.json', 700)
+        self.assertTrue(self.known('quota'))      # the old one meanwhile
+        until(lambda: self.times() == 2 and time.time() - os.path.getmtime(path) < 60)
+        old = self.aged('gemini-usage.json', 7000)
+        for folder, _, names in os.walk(os.path.join(self.home, '.gemini')):
+            for n in names:      # nothing done since then
+                os.utime(os.path.join(folder, n), (os.path.getmtime(old) - 5,) * 2)
+        self.assertTrue(self.known('quota'))
+        time.sleep(.5)
+        self.assertEqual((self.times(), os.listdir(os.path.dirname(path))),
+                         (2, ['gemini-usage.json']))
+
+    def test_a_quota_that_cannot_be_looked_up(self):
+        """Not signed in, or no such app: unknown, and not tried again all the time."""
+        self.folder('local')
+        self.looked_up(fails=True)
+        self.record(SAID, DONE)
+        for _ in range(3):
+            self.assertIsNone(self.known('quota'))
+            until(lambda: self.times() == 1)
+        self.aged('gemini-usage.json.new', 700)
+        self.assertIsNone(self.known('quota'))
+        until(lambda: self.times() == 2)
+
+    def test_answers_that_say_nothing_about_this_chat(self):
+        path = os.path.join(self.folder('local'), 'gemini-usage.json')
+        self.record(SAID, DONE)
+        for odd in ('', 'Error: Please sign in', '{}', '{"command": {"data": {"groups": [{"buckets": '
+                    '[{"id": "gemini-weekly", "reset_time": "2027-01-04T12:08:41Z"}]}]}}}'):
+            with open(path, 'w') as f:
+                f.write(odd)
+            self.assertIsNone(self.known('quota'), odd)
+        self.record(SAID, dict(DONE, model='claude-opus-5-5'))
+        self.looked_up()
+        self.assertIsNone(self.known('quota'))
+        self.assertEqual(self.times(), 0)
 
     def test_it_joins_by_itself_and_hears_how_mail_works_there(self):
         x = self.chat('gemini-1', ANTIGRAVITY_ROOT_CONVERSATION_ID='gemini-1')

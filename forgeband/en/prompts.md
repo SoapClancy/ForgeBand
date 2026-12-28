@@ -194,6 +194,10 @@ python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text =
 When: its sandbox cannot see ForgeBand, so it asks you each time it runs band. There, under Settings > Permissions > Tool permissions > Terminal commands, press Add, choose Allow and paste this line. Its manual says it then no longer asks about band. That is not tried yet: if it still asks, agree each time.
 {tool}
 
+## See the quota of Antigravity | terminal
+When: its quota is "unknown". Its command line has a sign-in of its own, once: this opens the browser, choose the account you use in the app. After that it shows up as soon as that chat works again.
+/Applications/Gemini.app/Contents/Helpers/agy login
+
 ## Open this page again | terminal
 When: the page does not open any more. Keep that terminal window open afterwards.
 {tool} panel
