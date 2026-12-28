@@ -12,7 +12,8 @@ POWERS = ('none', 'low', 'medium', 'high', 'xhigh', 'max')
 
 NOTES = """你的沙盒看不到这个工具，也挡住 .git、上网和别的文件夹。运行 `band`、写 Git、上网时，给 run_command 加上
 BypassSandbox，用户点同意就行；别的命令照常在沙盒里跑。
-收信：这样在后台运行 `band watch`，NotificationTimeoutSeconds 写 86400，不要等它，也不要去查它，直接结束这一轮。有信它就结束，应用会接着跑这个聊天。
+收信：这样在后台运行 `band watch`，NotificationTimeoutSeconds 写 86400（不收就写它肯收的最大值），
+不要等它，也不要去查它，直接结束这一轮。有信它就结束，应用会接着跑这个聊天。
 查网页用你自带的工具。自己写的代码自己管 Git：开自己的 worktree 和分支、添加、提交，只动自己的。
 子任务不用运行 `band`，由你代表它们。额度这里读不到，用户告诉你了再登记。"""
 
@@ -56,8 +57,10 @@ def steps(session, size=400000):
 def turn(session):
     """An answer that calls no tool ends it. What a command in the background says begins one."""
     for d in steps(session):
-        ended = d['type'] == 'PLANNER_RESPONSE' and not d.get('tool_calls')
-        return not ended, stamp({'timestamp': d['created_at']})
+        if d['status'] not in ('DONE', 'RUNNING'):      # not seen yet: no guess
+            return None
+        answer = d['type'] == 'PLANNER_RESPONSE' and not d.get('tool_calls')
+        return not answer or d['status'] == 'RUNNING', stamp({'timestamp': d['created_at']})
     return None
 
 
@@ -67,5 +70,6 @@ def about(session, brief=False):
             name, _, power = d['model'].rpartition('-')
             return {'model': name if power in POWERS else d['model'],
                     'effort': power if power in POWERS else None,
-                    'context_tokens': d.get('input_tokens', 0) + d.get('cache_read_tokens', 0)}
+                    'context_tokens': sum(d.get(k, 0) for k in ('input_tokens',
+                                                                'cache_read_tokens'))}
     return {}

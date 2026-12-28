@@ -91,15 +91,17 @@ def add_agent(db, provider, kind, session, seed, secret, address, cwd):
 
 # ---- who is running this command
 
-def detect(env):
-    found = [(a, a.ask('session', env)) for a in adapters().values()]
-    found = [(a, s) for a, s in found if s]
-    if len(found) > 1:
+def detect(env, new=None):
+    """`new` is what the chat calls itself. A sub-task is nobody, whatever else it inherited."""
+    found = [(a, s) for a, s in ((a, a.ask('session', env)) for a in adapters().values()) if s]
+    if any(a.ask('child', env) for a, _ in found):
+        raise Stop(tr('你是子任务，由主聊天代表：可以看 band state，不要登记，也不要改东西。'))
+    if new and [a.PROVIDER for a, _ in found] == [new]:
+        raise Stop(tr('工具已经认出这个聊天就是 %s，不用 --new，直接运行 band join') % new)
+    if len(found) > 1 and not new:
         raise Stop(tr('环境里同时有几家的会话编号（%s），认不准你是谁。运行 band join --new 你是哪家')
                    % tr('、').join(a.PROVIDER for a, _ in found))
-    if found and found[0][0].ask('child', env):
-        raise Stop(tr('你是子任务，由主聊天代表：可以看 band state，不要登记，也不要改东西。'))
-    return found[0] if found else (None, None)
+    return found[0] if found and not new else (None, None)
 
 
 def me(db, as_name=None, env=os.environ):
@@ -173,13 +175,10 @@ def join(db, env=os.environ, new=None, as_name=None, cwd=None):
         db.execute('UPDATE agents SET left_at = NULL WHERE id = ? AND successor IS NULL',
                    (row['id'],))
         return must(db, as_name)['id'], as_name, False
-    kind, session = (None, None) if new else detect(env)
+    kind, session = detect(env, new)
     if new:
         if not re.match(r'[a-z][a-z0-9]{1,15}$', new):
             raise Stop(tr('--new 后面写你是哪家的模型，小写英文，例如 --new acme'))
-        found = [a.PROVIDER for a in adapters().values() if a.ask('session', env)]
-        if len(found) == 1 and detect(env)[0].PROVIDER == new:
-            raise Stop(tr('工具已经认出这个聊天就是 %s，不用 --new，直接运行 band join') % new)
         secret = '%04d' % random.SystemRandom().randrange(10000)
         seed = '%s%s' % (now(), random.SystemRandom().random())
         with tx(db):
