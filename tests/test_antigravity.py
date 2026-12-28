@@ -117,6 +117,19 @@ class Antigravity(Case):
         self.assertEqual((self.times(), sorted(os.listdir(os.path.dirname(path)))),
                          (2, ['gemini-usage.json', 'gemini-usage.json.asked']))
 
+    def test_a_paid_account_has_five_hours_too(self):
+        """As the real one answered on 2026-12-28; Claude models there have windows of their own."""
+        day = {'reset_time': '2026-12-28T18:27:39Z', 'remaining_fraction': 1}
+        self.looked_up(dict(day, id='gemini-weekly', reset_time='2027-01-04T13:27:39Z'),
+                       dict(day, id='gemini-5h', remaining_fraction=0.25),
+                       dict(day, id='3p-weekly'), dict(day, id='3p-5h'))
+        os.rename(os.path.join(self.tmp, 'said'),
+                  os.path.join(self.folder('local'), 'gemini-usage.json'))
+        self.record(SAID, DONE)
+        self.assertEqual(self.known('quota')['windows'], [
+            {'minutes': 10080, 'used': 0, 'resets': 1799069259},
+            {'minutes': 300, 'used': 75, 'resets': 1798482459}])
+
     def test_a_quota_that_cannot_be_looked_up(self):
         """Not signed in, or no such app: unknown, and not tried again all the time."""
         self.folder('local')

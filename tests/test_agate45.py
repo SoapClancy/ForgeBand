@@ -47,10 +47,12 @@ class Reader(ag.Antigravity):
     def test_invalid_fraction(self):
         self.folder('local')
         self.record(ag.SAID, ag.DONE)
-        self.looked_up(dict(id='gemini-weekly', reset_time='2027-01-04T12:08:41Z',
-                            remaining_fraction=-1))
-        (Path(self.tmp)/'local/gemini-usage.json').write_bytes((Path(self.tmp)/'said').read_bytes())
-        self.assertFalse((self.known('quota') or {}).get('windows'))
+        for odd in (-1, False, True, 1.5):
+            self.looked_up(dict(id='gemini-weekly', reset_time='2027-01-04T12:08:41Z',
+                                remaining_fraction=odd))
+            (Path(self.tmp)/'local/gemini-usage.json').write_bytes(
+                (Path(self.tmp)/'said').read_bytes())
+            self.assertFalse((self.known('quota') or {}).get('windows'), odd)
 
 
 for method in dir(ag.Antigravity):
