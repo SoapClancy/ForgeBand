@@ -87,26 +87,51 @@ class OwnFixes(Case):
         self.b.run('task', 'close', one, '好了')      # whoever ends the last of them
         self.assertEqual(self.states(i), ['closed'])
 
-    def test_only_an_approval_of_the_last_version_counts(self):
-        for risk, end in (('一般', 'closed'), ('低', 'fixed')):
-            self.a.run('task', 'add', '画图', '--risk', risk)
-            t = self.one('SELECT max(id) FROM tasks')[0]
-            self.a.run('task', 'claim', t)
-            mine = self.note(self.a, '待办', '擦窗')
-            self.a.run('item', 'fixed', mine, '修了')
-            v = self.commit('一%d' % t)
-            self.a.run('deliver', t, '--commit', v, '--to', self.b.name, '--note', '好了')
-            self.b.run('review', t, '--commit', v, '--change', '--issue', '一般：线是歪的')
-            its = self.one('SELECT max(id) FROM items')[0]
-            self.a.run('inbox')
-            self.a.run('item', 'fixed', its, '改了')
-            self.b.run('item', 'close', its, '直了')
-            if risk == '一般':      # the first one was never approved, and need not be
-                v = self.commit('二%d' % t)
-                self.a.run('deliver', t, '--commit', v, '--note', '改了')
-                self.b.run('review', t, '--commit', v, '--ok')
-            self.a.run('task', 'close', t, '好了')
-            self.assertEqual(self.states(mine), [end])
+    def low(self, n):
+        """One that may be closed without a review, with a fix in it."""
+        self.a.run('task', 'add', '画图', '--risk', '低')
+        self.a.run('task', 'claim', n)
+        i = self.note(self.a, '待办', '擦窗')
+        self.a.run('item', 'fixed', i, '修了')
+        return i
+
+    def test_it_takes_an_approval(self):
+        i, v = self.low(1), self.commit('一')
+        self.a.run('deliver', 1, '--commit', v, '--to', self.b.name, '--note', '好了')
+        self.b.run('review', 1, '--commit', v, '--change', '--issue', '一般：线是歪的')
+        self.a.run('inbox')
+        self.a.run('item', 'fixed', i + 1, '改了')
+        self.b.run('item', 'close', i + 1, '直了')
+        self.a.run('task', 'close', 1, '好了')
+        self.assertEqual(self.states(i), ['fixed'])
+
+    def test_and_one_of_two_is_not_enough(self):
+        self.a.run('task', 'add', '改数据', '--risk', '高')
+        self.a.run('task', 'claim', 1)
+        t, i, v = self.begin('甲'), self.note(self.a, '待办', '擦窗'), self.commit('一')
+        self.a.run('item', 'fixed', i, '修了')
+        self.a.run('deliver', 1, '--commit', v, '--to', self.b.name, '--note', '好了')
+        self.b.run('review', 1, '--commit', v, '--ok', '--angle', '数据')      # one more is needed
+        self.end(t)
+        self.assertEqual(self.states(i), ['fixed'])
+
+    def test_of_the_last_version(self):
+        i, v = self.low(1), self.commit('一')
+        self.a.run('deliver', 1, '--commit', v, '--to', self.b.name, '--note', '好了')
+        self.b.run('review', 1, '--commit', v, '--ok')
+        self.a.run('deliver', 1, '--commit', self.commit('二'), '--note', '又改了')
+        self.a.run('task', 'close', 1, '好了')
+        self.assertEqual(self.states(i), ['fixed'])
+
+    def test_that_was_delivered_with_the_fix_in_it(self):
+        t, v = self.begin('甲'), self.commit('一')
+        i = self.note(self.a, '待办', '擦窗')
+        self.a.run('deliver', t, '--commit', v, '--note', '好了')
+        self.later(60)
+        self.a.run('item', 'fixed', i, '修了')
+        self.b.run('review', t, '--commit', v, '--ok')      # has not seen it
+        self.a.run('task', 'close', t, '好了')
+        self.assertEqual(self.states(i), ['fixed'])
 
     def test_with_nothing_in_hand_it_waits(self):
         i = self.note(self.a, '问题', '一般：灯不亮')

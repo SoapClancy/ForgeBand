@@ -535,19 +535,19 @@ def close(db, me, i, summary, drop=False):
 
 
 def own_fixes(db, me):
-    """What one raised and fixed itself needs nobody to confirm it once all is reviewed and closed
-    that it had in hand when it said so: from its first claim on, as a later one hides that.
-    What the user wants done only ends by the user."""
+    """What one raised and fixed itself needs nobody to confirm it once it was seen to be reviewed:
+    each task it had in hand when it said so, from its first claim on, is closed with an approval
+    of a version delivered after that. Without that proof it waits, as does what the user wants."""
     out = []
     for i in rows(db, 'SELECT i.id, i.raiser, s.created FROM items i JOIN says s ON s.id ='
                       ' (SELECT max(id) FROM says WHERE item = i.id) AND s.agent = i.raiser'
                       " WHERE i.state = 'fixed' AND NOT i.by_user AND NOT i.disputed AND NOT"
                       ' EXISTS (SELECT 1 FROM tasks WHERE id = i.task AND state NOT IN'
                       " ('closed', 'dropped'))"):
-        had = rows(db, "SELECT t.state = 'closed' AND NOT EXISTS (SELECT 1 FROM candidates c"
-                       ' WHERE c.task = t.id AND c.live AND NOT EXISTS (SELECT 1 FROM reviews'
-                       " WHERE candidate = c.id AND verdict = 'ok')) FROM tasks t JOIN authors a"
-                       ' ON a.task = t.id WHERE a.agent = ?1 AND a.at <= ?2 AND'
+        had = rows(db, "SELECT t.state = 'closed' AND EXISTS (SELECT 1 FROM candidates c JOIN"
+                       " reviews r ON r.candidate = c.id AND r.verdict = 'ok' WHERE c.task = t.id"
+                       ' AND c.live AND c.created >= ?2) FROM tasks t JOIN authors a ON a.task ='
+                       ' t.id WHERE a.agent = ?1 AND a.at <= ?2 AND'
                        ' (t.closed IS NULL OR t.closed >= ?2)', i['raiser'], i['created'])
         if had and all(t[0] for t in had):
             db.execute("UPDATE items SET state = 'closed', closed = ? WHERE id = ?",
