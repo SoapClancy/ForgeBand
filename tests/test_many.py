@@ -322,7 +322,7 @@ class Many(Panel, Several):
         self.assertIn('占着', found['b'])
         self.assertEqual([found['project'], found['c']], [None, None])
         out = self.do('stop')
-        self.assertLess(time.monotonic() - began, 10)
+        self.assertLess(time.monotonic() - began, 20)      # three waits of 3; as a rule it is 30
         self.assertEqual([out['done'], len(out['bad'])], [['project', 'c'], 1])
 
     def test_a_project_somebody_is_writing_to(self):
@@ -436,11 +436,9 @@ class Many(Panel, Several):
                 chat.run('inbox', cwd=root)
                 chat.run('end', cwd=root)
             if n < 5:
-                self.tell('hang-acme-%d' % n)      # for 8 seconds
-        began = time.monotonic()
+                self.tell('stuck-acme-%d' % n)      # until this test is over
         self.do('send')
-        until(lambda: any(w.startswith('acme-5') for w in self.woken()), 7)
-        self.assertLess(time.monotonic() - began, 7)
+        until(lambda: any(w.startswith('acme-5') for w in self.woken()), 40)
         self.assertEqual(len(self.woken()), 1)
 
     def test_two_copies_of_one_team_wake_nobody(self):

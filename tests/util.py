@@ -32,6 +32,7 @@ def wake_command(session, text): return ['acme', 'poke', session, text]
 def wake(session, text):
     if told('refuse', session): return False, 'archived'
     if told('hang', session): __import__('time').sleep(8)
+    while told('stuck', session): __import__('time').sleep(.1)
     with open(os.path.join(FILES, 'woken'), 'a') as f: f.write(session + ' ' + text + '\\n')
     return True, 'ok'
 def life(session):
