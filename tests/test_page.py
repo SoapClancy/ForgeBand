@@ -508,8 +508,9 @@ class Script(unittest.TestCase):
     def test_nothing_moves_under_an_open_menu(self):
         self.js("""
             const one = t => data([p({ kept: { TODO: [{ id: 1, title: t, wait: "", kind: "待办", at: NOW }, { id: 2, title: "乙", wait: "", kind: "待办", at: NOW - 9 }] } })]), menu = () => document.querySelector(".kept").querySelector("select"), first = () => document.querySelector(".kept").querySelector(".short").textContent;
-            refresh(one("甲")); menu().fire("pointerdown"); refresh(one("丙")); same(first(), "甲");
-            menu().fire("blur"); refresh(one("丙")); same(first(), "丙");
+            for (const how of ["pointerdown", "keydown"]) {
+              refresh(one("甲")); menu().fire(how); refresh(one("丙")); same(first(), "甲");
+              menu().fire("blur"); refresh(one("丙")); same(first(), "丙"); }
             menu().fire("pointerdown"); menu().value = "old"; menu().fire("change"); same(first(), "乙"); refresh(one("丁")); same(document.querySelector(".kept").textContent.includes("丁"), true);
             menu().fire("pointerdown"); const then = Date.now; Date.now = () => then() + 21000; refresh(one("戊")); same(document.querySelector(".kept").textContent.includes("戊"), true); Date.now = then;      // it was left open""")
 

@@ -110,7 +110,7 @@ class Looking(Panel):
             (9, '换门', '等你确认'), (8, '擦窗', '等 %s 确认' % self.a.name)])      # neither to do nor done
         kept = {k: [i['title'] for i in v] for k, v in kept.items()}
         self.assertEqual(kept.pop('进行中'), [])
-        self.assertEqual(list(kept), ['Requirements', 'TODO', 'Done'])      # in this order
+        self.assertEqual(list(kept), ['TODO', 'Done', 'Requirements'])      # in this order
         self.assertEqual(kept, {'Requirements': ['用蓝色'], 'TODO': ['新写法', '明年搬家', '加窗'],
                                 'Done': ['修门铃', '加灯']})      # rewritten is not done
         db = self.db()

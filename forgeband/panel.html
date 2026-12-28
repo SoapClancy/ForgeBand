@@ -698,7 +698,7 @@ function cards(p, title, all) {      // each card opens in full
   const [on, , by] = sorts.find(([k]) => k === put[title]) || sorts[0], few = [...all].sort((a, b) => (by(b) || 0) - (by(a) || 0) || b.at - a.at).slice(0, many);
   options(pick, sorts, on);
   pick.dataset.key = key + "/sort";
-  pick.addEventListener("pointerdown", () => { choosing = Date.now(); });
+  ["pointerdown", "keydown"].forEach(how => pick.addEventListener(how, () => { choosing = Date.now(); }));
   pick.addEventListener("blur", () => { choosing = 0; });
   pick.addEventListener("change", () => { choosing = 0; keep("sorts", { ...stored("sorts", {}), [title]: pick.value }); draw(last, true); });
   const flip = button(open ? T("收起") : T("展开"), more(open ? 0 : 30), "", key);
