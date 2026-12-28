@@ -98,20 +98,24 @@ class Antigravity(Case):
         self.assertEqual(q['windows'], [{'minutes': 10080, 'used': 79.2, 'resets': 1799064521}])
         self.assertAlmostEqual(q['at'], os.path.getmtime(path), 3)
         self.assertEqual(self.times(), 1)
-        self.aged('gemini-usage.json', 500)      # it works on, but that was just now
-        self.record(SAID, DONE, WAKES)
+        self.aged('gemini-usage.json', 500)
+        self.aged('gemini-usage.json.asked', 500)
+        self.record(SAID, DONE, WAKES)      # it works on, but that was just now
         self.assertTrue(self.known('quota'))
-        self.aged('gemini-usage.json', 700)
+        time.sleep(.5)
+        self.assertEqual(self.times(), 1)
+        self.aged('gemini-usage.json.asked', 700)
         self.assertTrue(self.known('quota'))      # the old one meanwhile
         until(lambda: self.times() == 2 and time.time() - os.path.getmtime(path) < 60)
+        self.aged('gemini-usage.json.asked', 7000)
         old = self.aged('gemini-usage.json', 7000)
         for folder, _, names in os.walk(os.path.join(self.home, '.gemini')):
             for n in names:      # nothing done since then
                 os.utime(os.path.join(folder, n), (os.path.getmtime(old) - 5,) * 2)
         self.assertTrue(self.known('quota'))
         time.sleep(.5)
-        self.assertEqual((self.times(), os.listdir(os.path.dirname(path))),
-                         (2, ['gemini-usage.json']))
+        self.assertEqual((self.times(), sorted(os.listdir(os.path.dirname(path)))),
+                         (2, ['gemini-usage.json', 'gemini-usage.json.asked']))
 
     def test_a_quota_that_cannot_be_looked_up(self):
         """Not signed in, or no such app: unknown, and not tried again all the time."""
@@ -121,7 +125,7 @@ class Antigravity(Case):
         for _ in range(3):
             self.assertIsNone(self.known('quota'))
             until(lambda: self.times() == 1)
-        self.aged('gemini-usage.json.new', 700)
+        self.aged('gemini-usage.json.asked', 700)
         self.assertIsNone(self.known('quota'))
         until(lambda: self.times() == 2)
 

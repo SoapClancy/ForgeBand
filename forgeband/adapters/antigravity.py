@@ -1,5 +1,6 @@
 """Google's Antigravity, the app and its command line, whatever model runs in it."""
 import contextlib
+import fcntl
 import glob
 import json
 import os
@@ -88,15 +89,18 @@ def binary():
 
 def look_up(path):
     """Its command line asks Google, which takes seconds: beside us, for whoever comes next."""
-    new = path + '.new'      # stays where it failed, so that it is not tried again at once
-    if os.path.exists(new) and time.time() - os.path.getmtime(new) > ASK:
-        os.remove(new)
-    with open(new, 'x'):
+    with open(path + '.asked', 'a') as asked:
+        fcntl.flock(asked, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        last = os.fstat(asked.fileno())
+        if last.st_size and time.time() - last.st_mtime < ASK:      # also where that failed
+            return
+        asked.truncate(0)
+        asked.write('asked')
         subprocess.Popen([sys.executable, '-I', '-c', 'import os, subprocess, sys\n'
                           'agy, new, path = sys.argv[1:]\n'
                           'subprocess.run([agy, "--log-file", "/dev/null", "usage", "--json"],'
                           ' stdout=open(new, "w"), timeout=60, check=True)\n'
-                          'os.replace(new, path)', binary(), new, path],
+                          'os.replace(new, path)', binary(), path + '.new', path],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
 
@@ -107,12 +111,13 @@ def quota(session):
         return None      # other models have a limit of their own, not seen so far
     path = os.path.join(base.local(), 'gemini-usage.json')
     at = os.path.getmtime(path) if os.path.exists(path) else 0
-    if life(session) > at and time.time() - at > ASK:
-        with contextlib.suppress(OSError):      # somebody else asks, or a sandbox forbids it
+    if life(session) > at:
+        with contextlib.suppress(OSError):      # somebody else asks now, or a sandbox forbids it
             look_up(path)
     with open(path, encoding='utf-8') as f:
         groups = json.load(f)['command']['data']['groups']
     return {'at': at, 'windows': [{
         'minutes': 10080, 'used': round(100 - 100 * b['remaining_fraction'], 1),
         'resets': stamp({'timestamp': b['reset_time']})}
-        for g in groups for b in g['buckets'] if b['id'] == 'gemini-weekly']}
+        for g in groups for b in g['buckets']
+        if b['id'] == 'gemini-weekly' and 0 <= b['remaining_fraction'] <= 1]}
