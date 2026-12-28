@@ -484,7 +484,7 @@ def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
             raise Stop(tr('有挡住的问题就不能通过，去掉 --ok'))
         for b in blockers(db, i, me['id']):      # still there although it was said to be fixed
             if b['state'] == 'fixed':
-                again(db, b['id'])
+                reopen(db, b['id'])
         for severity, text in parsed:
             _item(db, me, 'issue', text, None, i, severity)
         db.execute('INSERT INTO reviews (candidate, reviewer, verdict, angle, body, created)'
@@ -583,7 +583,7 @@ def links(db):
                          ' s.task AND i.replaced_by IS NULL ORDER BY s.id'))
 
 
-def again(db, n):
+def reopen(db, n):
     """Turned down, so it is to do again. The page does not call the task done that did it."""
     t = doer(db, n)
     if t and t['state'] == 'closed':
@@ -653,7 +653,7 @@ def answered(db, n, good, text):
             settle(db, user, other)
         return
     who = people.heir(db, one(db, 'SELECT agent FROM says WHERE item = ? ORDER BY id DESC', n)[0])
-    again(db, n)
+    reopen(db, n)
     db.execute('UPDATE says SET task = NULL WHERE item = ?', (n,))
     there = who in [a['id'] for a in people.team(db)]
     tell(db, user, n, tr('没做好：%s') % text + (
@@ -732,7 +732,7 @@ def bounce(db, me, n, text):
     with tx(db):
         row = item(db, n)
         confirm(db, me, row)
-        again(db, n)
+        reopen(db, n)
         tell(db, me, n, tr('没修好：%s') % text, 'item')
         if row['task']:
             tell_owner(db, me, row['task'], tr('#%d 没修好：%s') % (n, text))

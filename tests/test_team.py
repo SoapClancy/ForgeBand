@@ -1,4 +1,5 @@
 """Places, names, joining, taking over."""
+import ast
 import json
 import os
 import subprocess
@@ -7,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from util import Case, START
+from util import REPO, Case, START
 
 from forgeband import base, people
 from forgeband.adapters import claude
@@ -471,6 +472,17 @@ class Core(unittest.TestCase):
         for name, text in list(self.sources()) + rules:
             for w in words.split():
                 self.assertNotIn(w, text.lower(), name)
+
+    def test_no_name_is_given_twice_in_a_file(self):
+        """The second one takes the place of the first, and Python does not say so."""
+        for folder in ('forgeband', 'forgeband/adapters', 'tests'):
+            for name in sorted(os.listdir(os.path.join(REPO, folder))):
+                if name.endswith('.py'):
+                    with open(os.path.join(REPO, folder, name), encoding='utf-8') as f:
+                        tree = ast.parse(f.read())
+                    for part in [tree] + [n for n in tree.body if isinstance(n, ast.ClassDef)]:
+                        names = [n.name for n in part.body if hasattr(n, 'name') and not n.decorator_list]
+                        self.assertEqual(sorted(set(names)), sorted(names), name)
 
     def test_sizes(self):
         core = list(self.sources())

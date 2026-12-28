@@ -717,12 +717,12 @@ def carry():
 def count():
     """Apart from `carry`: some chats have a record of gigabytes, and no wake-up waits for that."""
     while True:
+        time.sleep(10)      # the first wake-ups come before it
         seen = watched.is_set()
         watched.clear()
         for root in base.projects()[0]:
             with contextlib.suppress(Exception):
                 spent.keep(root, seen)
-        time.sleep(15)
 
 
 def say(text):
