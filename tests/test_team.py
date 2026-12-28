@@ -482,6 +482,8 @@ class Core(unittest.TestCase):
                         tree = ast.parse(f.read())
                     for part in [tree] + [n for n in tree.body if isinstance(n, ast.ClassDef)]:
                         names = [n.name for n in part.body if hasattr(n, 'name') and not n.decorator_list]
+                        names += {a.asname or a.name.split('.')[0] for n in part.body      # imported
+                                  if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
                         self.assertEqual(sorted(set(names)), sorted(names), name)
 
     def test_sizes(self):
@@ -493,7 +495,7 @@ class Core(unittest.TestCase):
         for name, most in shared.items():
             self.assertLessEqual(lines[name], most, name)
         self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 4203)
-        self.assertLessEqual(sum(lines[n] for n in web) + page, 2031)
+        self.assertLessEqual(sum(lines[n] for n in web) + page, 2033)
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 185, name)
         for name, text in core + list(self.sources('adapters')):

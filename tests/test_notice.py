@@ -110,7 +110,7 @@ class Waiting(test_panel.Panel):
     def waits(self):
         with mock.patch.dict(os.environ, self.env, clear=True):
             base.known.clear()
-            return panel.waiting('http://x.test/')
+            return panel.pending('http://x.test/')
 
     def test_what_the_page_says_only_the_user_can_do(self):
         name, url, needs = self.waits()[self.project]
@@ -119,7 +119,13 @@ class Waiting(test_panel.Panel):
         self.a.run('item', 'add', '待办', '自己的事')
         for n in ('1', '2'):
             self.a.run('item', 'fixed', n, '做了')
-        self.assertEqual(self.waits()[self.project][2], [('item 1', '等你确认：擦窗')])
+        (key, words), = self.waits()[self.project][2]
+        self.assertEqual(words, '等你确认：擦窗')
+        self.a.run('item', 'bounce', '1', '还有灰')      # done once more: that is news
+        self.assertEqual(self.waits()[self.project][2], [])
+        self.a.run('item', 'fixed', '1', '又擦了')
+        self.assertNotEqual(self.waits()[self.project][2], [(key, words)])
+        self.assertEqual([w for _, w in self.waits()[self.project][2]], [words])
         self.a.run('device', 'ask', 'iPhone 99 iOS 99', '--for', '要测')
         asked = [x for x in self.waits()[self.project][2] if x[0].startswith('ask')]
         self.assertEqual(len(asked), 1)

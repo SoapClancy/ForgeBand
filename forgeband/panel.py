@@ -731,7 +731,7 @@ def count():
                 spent.keep(root, seen)
 
 
-def waiting(url):
+def pending(url):
     """What only the user can do, for `_notice.tell`. How long it takes already is nothing new."""
     out = {}
     for root, name in names(base.projects()[0]).items():
@@ -740,8 +740,10 @@ def waiting(url):
             team = [view.agent_view(db, a) for a in people.team(db)]
             out[root] = title(db, name), url + '#' + urllib.parse.quote(root), [
                 *zip(view.needs_user(db, team, lambda s: ''), view.needs_user(db, team)),
-                *(('item %d' % i['id'], tr('等你确认：') + view.short(i['title'])) for i in rows(
-                    db, "SELECT * FROM items WHERE state = 'fixed' AND by_user ORDER BY id DESC"))]
+                *(('item %d, %d' % (i['id'], i['said']), tr('等你确认：') + view.short(i['title']))
+                  for i in rows(db, 'SELECT *, (SELECT count(*) FROM says WHERE item = items.id)'
+                                " said FROM items WHERE state = 'fixed' AND by_user"
+                                ' ORDER BY id DESC'))]
     for u in device.asked():      # also from who shares only the simulators, without a project
         out.setdefault(u['root'], (os.path.basename(u['root'] or '') or tr('模拟器'), url, []))[
             2].insert(0, ('ask %d' % u['id'], tr('%s 申请用「%s」') % (u['agent'], u['what'])))
@@ -753,7 +755,7 @@ def warn(url):
     while _notice.works():
         time.sleep(20)
         with contextlib.suppress(OSError, sqlite3.Error):
-            _notice.tell(waiting(url))
+            _notice.tell(pending(url))
 
 
 def ask_prices():
