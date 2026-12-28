@@ -12,6 +12,7 @@ from .base import now, rows, tx
 GAP = 600      # no step takes longer: it waited for the user, or the computer slept
 CLAIM = '接了任务 %d'
 later = {}      # {(project, task): when to look again for a record that was not there}
+live = {}      # {(project, task): (when, what `reckon` found)}, until it is put away
 
 # 1 begins, 0 hands over and waits, -1 is through with it; 2 went away, -2 is back
 SEEN = """WITH mine AS (SELECT task FROM authors WHERE agent = ?1), claims AS (SELECT * FROM authors
@@ -107,15 +108,31 @@ def of(db, i):
     return json.loads(kept) if kept else reckon(db, i)
 
 
-def keep(root):
+def brief(db, root, i):
+    """The sums, for a line in a list, as counted last: nothing is read for it."""
+    kept = base.get(db, 'spent-%d' % i)
+    found = json.loads(kept) if kept else live.get((root, i), (0, []))[1]
+    known = [r for r in found if r['model']]
+    return {'time': sum(r['time'] for r in known), 'written': sum(r['written'] for r in known),
+            'part': len(known) < len(found), 'back': work.returned(db, i)}
+
+
+def keep(root, seen=False):
     """The apps delete old chats: what a task took is put away soon after its end. One each time,
-    since some chats have a record of gigabytes. Until a day has passed what is unknown may come."""
+    since some chats have a record of gigabytes. Until a day has passed what is unknown may come.
+    While somebody looks, what is under way is counted too, once a minute."""
     with contextlib.closing(base.open_box(root, wait=3)) as db:
+        for t in rows(db, 'SELECT id FROM tasks WHERE claimed AND closed IS NULL') if seen else ():
+            at, found = live.get((root, t['id']), (0, []))
+            if not 0 <= now() - at < 60:      # the clock may have been put back
+                live[root, t['id']] = now(), found      # one that fails does not hold up the others
+                live[root, t['id']] = now(), reckon(db, t['id'])
         for t in rows(db, "SELECT id, closed FROM tasks WHERE claimed AND closed < ? AND 'spent-'"
                           ' || id NOT IN (SELECT key FROM meta) ORDER BY closed DESC', now() - 60):
             if later.get((root, t['id']), 0) <= now():
                 later[root, t['id']] = now() + 3600
                 found = reckon(db, t['id'])
+                live[root, t['id']] = now(), found
                 if all(r['model'] for r in found) or t['closed'] < now() - 86400:
                     with tx(db):
                         base.put(db, 'spent-%d' % t['id'], json.dumps(found))

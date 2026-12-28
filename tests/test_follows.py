@@ -4,6 +4,9 @@ import re
 import unittest
 
 from test_panel import Panel
+from util import START
+
+from forgeband import panel
 
 
 class Follows(Panel):
@@ -226,6 +229,53 @@ class Follows(Panel):
         self.a.run('task', 'close', 2, '好了')      # cleans up what is old
         self.open()
         self.assertEqual(self.look(item=i)['by']['title'], '打扫')
+
+
+class Tasks(Follows):
+    """In the lists a task that does nothing noted stands for itself."""
+    def rows(self, name):
+        return [(r['title'], r.get('task', False), r['took'] and (r['took']['back'], r['took'].get('items')))
+                for r in panel.kept(self.db(), self.project)[name]]
+
+    def test_each_is_there_once(self):
+        self.link(self.begin('做灯'), self.note('加灯'), self.note('加门铃'))
+        self.begin('刷墙')
+        self.a.run('task', 'add', '没人接')
+        self.assertEqual(self.rows('TODO'), [])
+        self.assertEqual(self.rows('进行中'), [
+            ('加门铃', False, (0, 2)), ('加灯', False, (0, 2)), ('刷墙', True, (0, None))])
+        self.assertEqual([r['wait'] for r in panel.kept(self.db(), self.project)['进行中']],
+                         ['%s 在做' % self.a.name] * 3)
+        self.at(START + 100)
+        self.end(2)
+        self.assertEqual(self.rows('Done'), [('刷墙', True, (0, None))])
+        self.at(START + 200)
+        self.end(1)
+        self.assertEqual(self.rows('Done'), [
+            ('加灯', False, (0, 2)), ('加门铃', False, (0, 2)), ('刷墙', True, (0, None))])      # the newest first
+        self.at(START + 300)
+        self.link(self.begin('铺路'), self.note('修路'))
+        self.a.run('task', 'drop', 4, '不要了')
+        self.assertEqual((self.rows('进行中'), self.rows('TODO')), ([], [('修路', False, None)]))
+        self.end(self.begin('种树'))
+        self.assertEqual([r[0] for r in self.rows('Done')], ['种树', '加灯', '加门铃', '刷墙'])
+
+    def test_how_often_it_was_sent_back(self):
+        n, item = self.begin('做灯'), self.note('加灯')
+        self.link(n, item)
+        self.a.run('item', 'add', '决定', '灯要亮')
+        for _ in range(2):
+            v = self.deliver(n, ok=False).split('已交付：')[1].split()[0]
+            self.b.run('review', n, '--commit', v, '--change', '--issue', '挡住：不亮%d' % _)
+        self.assertEqual(self.rows('进行中'), [('加灯', False, (2, 1))])
+        self.assertEqual(self.rows('Requirements'), [('灯要亮', False, None)])
+        self.a.run('item', 'undo', item, '以后再说')      # then the task stands for itself again
+        self.assertEqual((self.rows('进行中'), self.rows('TODO')[-1:]), (
+            [('做灯', True, (2, None))], [('加灯', False, None)]))
+        self.open()
+        t = self.look(task=n)
+        self.assertEqual((t['versions'], t['back'], [i['block'] for i in t['issues']]), (2, 2, [True, True]))
+        self.assertIsNone(self.look(item=item)['took'])
 
 
 class Answers(Follows):

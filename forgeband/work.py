@@ -633,7 +633,10 @@ def answered(db, n, good, text):
         if other:
             settle(db, user, other)
         return
-    who = people.heir(db, one(db, 'SELECT agent FROM says WHERE item = ? ORDER BY id DESC', n)[0])
+    who, t = people.heir(db, one(
+        db, 'SELECT agent FROM says WHERE item = ? ORDER BY id DESC', n)[0]), doer(db, n)
+    if t:
+        base.put(db, 'undone-%d' % t['id'], str(n))      # so the page does not call it done
     db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
     db.execute('UPDATE says SET task = NULL WHERE item = ?', (n,))
     there = who in [a['id'] for a in people.team(db)]

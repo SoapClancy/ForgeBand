@@ -33,7 +33,7 @@ def answer(at, new=0, out=0, again=0, on=True, kind=OPUS, mark=None, **more):
 class Spent(Case):
     def setUp(self):
         super().setUp()
-        for x in (mock.patch.dict(os.environ, self.env),
+        for x in (mock.patch.dict(os.environ, self.env), mock.patch.dict(spent.live, clear=True),
                   mock.patch.object(chatgpt, 'HOME', os.path.join(self.home, '.codex'))):
             x.start()
             self.addCleanup(x.stop)
@@ -332,6 +332,70 @@ class Spent(Case):
         self.assertEqual(self.one("SELECT count(*), max(key) FROM meta WHERE key LIKE 'spent-%'")[:], (
             1, 'spent-1'))
 
+    def brief(self, n=1):
+        with base.open_box(self.project) as db:
+            return tuple(spent.brief(db, os.path.realpath(self.project), n).values())
+
+    def test_what_is_under_way_is_counted_while_somebody_looks(self):
+        root = os.path.realpath(self.project)
+        self.begin()
+        self.a.run('task', 'add', '没人接')
+        self.write('claude-1', said(0), answer(30, 5, 3), said(31), answer(40, 5, 4))
+        self.at(START + 50)
+        spent.keep(root)
+        self.assertEqual(self.brief(), (0, 0, False, 0))      # nobody looks
+        spent.keep(root, True)
+        self.assertEqual((self.brief(), list(spent.live)), ((40, 7, False, 0), [(root, 1)]))
+        self.write('claude-1', said(0), answer(100, 5, 9))
+        self.at(START + 109)
+        spent.keep(root, True)
+        self.assertEqual(self.brief(), (40, 7, False, 0))      # once a minute
+        self.at(START + 111)
+        spent.keep(root, True)
+        self.assertEqual(self.brief(), (100, 9, False, 0))
+        spent.live[root, 1] = START + 9999, []
+        spent.keep(root, True)      # the clock was put back
+        self.assertEqual(self.brief(), (100, 9, False, 0))
+        self.end(1, 112)
+        self.assertEqual(self.brief(), (100, 9, False, 0))      # until it is put away
+        self.write('claude-1', said(0), answer(100, 5, 9), said(101), answer(110, 5, 1))
+        self.at(START + 180)
+        spent.keep(root)
+        self.assertEqual(self.brief(), (110, 10, False, 0))
+        spent.live.clear()
+        self.assertEqual(self.brief(), (110, 10, False, 0))
+
+    def test_what_nobody_can_read_makes_it_at_least(self):
+        root, b = os.path.realpath(self.project), self.chat('claude-2').join('--role', '审查')
+        self.begin()
+        self.write('claude-1', said(0), answer(30, 5, 3))
+        self.at(START + 50)
+        v = self.commit('v1')
+        self.a.run('deliver', 1, '--commit', v, '--to', b.name)
+        b.run('inbox')
+        self.at(START + 60)
+        b.run('review', 1, '--commit', v, '--change', '--issue', '一般：门是歪的')
+        spent.keep(root, True)
+        self.assertEqual(self.brief(), (30, 3, True, 1))
+        self.at(START + 70)
+        self.a.run('task', 'drop', 1, '算了')
+        self.at(START + 200)
+        spent.live.clear()      # the page was started again
+        spent.keep(root)      # not put away yet: the rest may still come
+        self.assertEqual(self.brief(), (30, 3, True, 1))
+        self.assertIsNone(self.one("SELECT 1 FROM meta WHERE key = 'spent-1'"))
+
+    def test_one_under_way_that_cannot_be_counted_does_not_hold_up_the_others(self):
+        self.begin()
+        self.begin('二', at=20)
+        self.write('claude-1', said(0), *[answer(t, 1, 1) for t in range(1, 50)])
+        self.at(START + 100)
+        root, right = os.path.realpath(self.project), spent.reckon
+        with mock.patch.object(spent, 'reckon', lambda db, i: 1 / 0 if i == 1 else right(db, i)):
+            self.assertRaises(ZeroDivisionError, spent.keep, root, True)
+            spent.keep(root, True)
+        self.assertEqual([self.brief(n)[1] for n in (1, 2)], [0, 29])
+
     def test_a_chat_that_nobody_can_read(self):
         self.begin()
         self.assertEqual(self.took(), [1])
@@ -435,6 +499,9 @@ class Shown(Panel, Spent):
                'effort': 'xhigh', 'time': 30, 'new': 5, 'written': 1, 'again': 0}
         self.assertEqual([t['spent'] for t in (one, two, three)], [
             [row], [dict(row, new=7, written=2)], []])
+        kept = json.loads(self.ask('/data')[2])['projects'][0]['kept']      # as the lists show it
+        self.assertEqual(kept['Done'][0]['took'], {'time': 30, 'written': 1, 'part': False, 'back': 0})
+        until(lambda: json.loads(self.ask('/data')[2])['projects'][0]['tasks'][0]['took']['written'])
 
 
 for name in dir(Spent):      # only once

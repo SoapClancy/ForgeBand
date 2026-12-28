@@ -551,8 +551,23 @@ class Script(unittest.TestCase):
               ["haiku-5-5", "不到 1 分钟", "20", "900", "0"], ["chatgpt-b　审的"], ["没有这一段的记录，算不出"],
               ["合计", "17 分钟", "8.0 万", "28 万", "1427 万"]]);
             same([said.includes("前后 1 小时"), said.includes("到现在"), said.includes("后三列是 token")], [true, false, true]);
-            T.hide(); const one = see({ begun: NOW - 700, ended: null, spent: all.slice(2) });      // nobody knows: no numbers, no total
+            T.hide(); const going = "正在做的这一步还没算"; same(["busy", "wait"].map(mood => { const all = see({ mood, begun: NOW - 700, ended: null, spent: [] })[0]; T.hide(); const t = see({ mood, begun: NOW - 700, ended: null, spent: [took(1, A.name, true, null)] })[2]; T.hide(); return [all, t.includes(going)]; }), [[0, true], [0, false]]);
+            const one = see({ begun: NOW - 700, ended: null, spent: all.slice(2) });      // nobody knows: no numbers, no total
             same([one[1], one[2].includes("到现在 11 分钟"), one[2].includes("后三列")], [[["chatgpt-b　审的"], ["没有这一段的记录，算不出"]], true, false]);""")
+
+    def test_what_each_line_took(self):
+        self.js("""
+            const took = more => ({ time: 5000, written: 171000, part: false, back: 0, ...more }), row = (n, more) => ({ id: n, title: "事" + n, wait: "", took: null, ...more });
+            refresh(data([p({ tasks: [{ ...task, took: took({ back: 2 }) }], kept: { 进行中: [row(1, { wait: "claude-a 在做", took: took({ part: true, items: 2 }) }), row(1, { task: true, took: took({ time: 0, written: 0, back: 1 }) })],
+              Done: [row(3, { took: took({ time: 20, written: 900, items: 1 }) }), row(4), row(5, { task: true, took: took({ time: 0, written: 0, part: true }) })] } })]));
+            const lines = i => document.querySelectorAll(".lists")[0].kids[i].kids[1].kids.map(li => li.querySelectorAll(".small").map(x => x.textContent));
+            same([lines(0), lines(1)], [[["claude-a 在做", "1 小时 23 分", "写出 17 万 token", "2 条一起做的", "没算全"], ["打回 1 次"]], [["不到 1 分钟", "写出 900 token"], [], []]]);
+            same(document.querySelectorAll(".map")[0].querySelectorAll(".text").map(x => x.querySelectorAll(".small").map(s => s.textContent)), [["1 小时 23 分 · 写出 17 万 token · 打回 2 次"]]);
+            const rows = () => document.querySelectorAll(".lists")[0].querySelectorAll("button"), see = n => { rows()[n].click(); settle(); refresh(); return rows().map(b => b.className.includes("shown")).indexOf(true); };
+            same([see(0), see(1)], [0, 1]);      // a task and an item may have the same number
+            const said = (versions, back, issues) => { T.hide(); globalThis.job = { begun: NOW - 700, ended: null, versions, back, issues: issues.map((block, i) => ({ title: "x" + i, block, over: false, kind: "一般" })), spent: [{ agent: 1, who: A.name, provider: "claude", own: true, model: null }] }; T.show({ project: "/p", task: 1 }); settle();
+              return id("facts").querySelectorAll(".cost")[0].parent.kids[2].textContent; };
+            same([said(3, 2, [true, false, false]), said(1, 0, [false]), said(0, 0, [])], ["交付 3 次，打回 2 次，记过 3 个问题，其中 1 个挡住", "交付 1 次，没被打回过，记过 1 个问题", "还没交付过"]);""")
 
     def test_an_answer_shows_on_the_tab(self):
         self.js("""

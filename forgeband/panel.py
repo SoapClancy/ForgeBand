@@ -155,13 +155,41 @@ def waits(db, i):
     if i['state'] == 'fixed':
         return tr('等你确认') if i['by_user'] else tr('等 %s 确认') % people.name_of(
             db, people.heir(db, i['raiser']))
-    t = i['state'] == 'open' and work.doer(db, i['id'])
-    if not t or t['state'] not in ('doing', 'delivered'):
-        return ''
-    return tr('等审查') if t['state'] == 'delivered' else tr('%s 在做') % people.name_of(db, t['owner'])
+    return i['state'] == 'open' and under_way(db, work.doer(db, i['id'])) or ''
 
 
-def noted(db, i):
+def under_way(db, t):
+    return '' if not t or t['state'] not in ('doing', 'delivered') else tr(
+        '等审查') if t['state'] == 'delivered' else tr('%s 在做') % people.name_of(db, t['owner'])
+
+
+def took(db, root, n):
+    """What the task took so far that does this item, maybe several at once."""
+    t = work.doer(db, n)
+    return dict(spent.brief(db, root, t['id']), items=len(work.does(db, t['id']))) if t and t[
+        'state'] in ('doing', 'delivered', 'closed') else None
+
+
+def kept(db, root):
+    """What was noted down, by how far it is. A task that does none of it stands for itself."""
+    _, _, doing, _, done = KEPT
+    out = {name: [{'id': i['id'], 'title': i['title'], 'wait': waits(db, i), 'at': i['closed'],
+                   'took': took(db, root, i['id'])} for i in rows(
+                       db, 'SELECT * FROM items WHERE %s DESC' % which)]
+           for name, which in KEPT.items()}
+    does = {s[0] for s in rows(db, 'SELECT task FROM says WHERE item AND task UNION SELECT'
+                                   " substr(key, 8) + 0 FROM meta WHERE key LIKE 'undone-%'")}
+    for t in rows(db, "SELECT * FROM tasks WHERE state IN ('doing', 'delivered', 'closed')"
+                      ' ORDER BY id DESC'):
+        if t['id'] not in does:
+            out[done if t['closed'] else doing].append({
+                'id': t['id'], 'title': t['title'], 'wait': under_way(db, t), 'at': t['closed'],
+                'took': spent.brief(db, root, t['id']), 'task': True})
+    out[done].sort(key=lambda r: -r['at'])
+    return {tr(name): all_ for name, all_ in out.items()}
+
+
+def noted(db, root, i):
     if not i:
         return None
     t, by = one(db, 'SELECT * FROM tasks WHERE id = ?', i['task']), work.doer(db, i['id'])
@@ -171,7 +199,8 @@ def noted(db, i):
             tr('定下来的，一直有效') if i['kind'] == 'decision' else tr('还没做'))), mood={
         'closed': 'ok', 'fixed': 'wait'}.get(i['state'], 'busy' if wait else 'note'),
         user=bool(i['by_user']), kind=work.label(work.KIND, i['kind']),
-        who=people.name_of(db, i['raiser']), task=t and job(db, t), by=by and job(db, by), says=[
+        who=people.name_of(db, i['raiser']), task=t and job(db, t), by=by and job(db, by),
+        took=took(db, root, i['id']), says=[
             {'who': people.name_of(db, s['agent']), 'at': s['created'], 'body': s['body']}
             for s in rows(db, 'SELECT * FROM says WHERE item = ?', i['id'])])
 
@@ -227,15 +256,14 @@ def snapshot(db, root):
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
             db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
         for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
-    kept = {tr(name): [{'id': i['id'], 'title': i['title'], 'wait': waits(db, i)} for i in rows(
-        db, 'SELECT * FROM items WHERE %s DESC' % which)] for name, which in KEPT.items()}
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
             'together': bool(base.get(db, 'paused')),
-            'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
+            'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept(db, root),
             'gone': [r['name'] for r in rows(      # somebody may take over from them
                 db, 'SELECT name FROM agents WHERE successor IS NULL AND left_at > ?'
                     ' ORDER BY left_at DESC LIMIT 5', now() - 7 * 86400)],
-            'tasks': [job(db, t, moods) for t in rows(db, view.TASKS)], 'sent': sent(db),
+            'tasks': [dict(job(db, t, moods), took=spent.brief(db, root, t['id']))
+                      for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
                 dict({k: s[k] for k in ('at', 'who', 'id', 'title', 'sign', 'what')},
                      main=merged(db, root, s['id'])) for s in steps(
@@ -258,7 +286,7 @@ def look(root, agent=None, task=None, item=None):
                 db, 'SELECT at, body FROM events WHERE agent = ? AND %s ORDER BY id DESC LIMIT 12'
                 % base.begins('担任', '放下', '换成 %s（原来 %s）'), agent)]}
         if item:
-            return noted(db, one(db, 'SELECT * FROM items WHERE id = ?', item))
+            return noted(db, root, one(db, 'SELECT * FROM items WHERE id = ?', item))
         t = one(db, 'SELECT * FROM tasks WHERE id = ?', task)
         if not t:
             return None
@@ -274,13 +302,16 @@ def look(root, agent=None, task=None, item=None):
                     near=[dict(job(db, p), whole=p['id'] == t['parent']) for p in parts],
                     begun=t['claimed'], ended=t['closed'],
                     spent=taken(root, task, (t['state'], now() // 60)) if t['claimed'] else [],
-                    does=[{'id': i['id'], 'title': i['title'], 'stand': noted(db, i)['stand']}
+                    back=work.returned(db, task), versions=one(
+                        db, 'SELECT count(*) FROM candidates WHERE task = ?', task)[0],
+                    does=[{'id': i['id'], 'title': i['title'], 'stand': noted(db, root, i)['stand']}
                           for i in work.does(db, task)],
                     story=sorted((dict(s, what=tr(SIGNS[s['sign']])) for s in story),
                                  key=lambda s: s['at']), main=merged(db, root, t['id']),
                     issues=[
                         {'title': i['title'], 'body': i['body'], 'who': people.name_of(
                             db, i['raiser']), 'kind': work.label(work.KIND, i['kind']),
+                         'block': i['severity'] == 'block',
                          'over': i['state'] == 'closed', 'state': {
                              'open': '', 'fixed': tr('说是修好了'), 'closed': tr('解决了')}[i['state']]}
                         for i in rows(db, 'SELECT * FROM items WHERE task = ? ORDER BY state ='
@@ -596,6 +627,7 @@ class Page(http.server.BaseHTTPRequestHandler):
                 text = text.replace('{{%s}}' % name, words)
             return self.reply(200, text.encode(), 'text/html')
         if self.path == '/data':
+            watched.set()
             return self.reply(200, data())
         if self.path == '/prompts':
             return self.reply(200, prompts())
@@ -665,16 +697,18 @@ class Server(http.server.ThreadingHTTPServer):
     request_queue_size = 64      # with the usual 5, a few tabs at the same moment are refused
 
 
-clicked = threading.Event()
+clicked, watched = threading.Event(), threading.Event()      # `watched`: the page is open
 
 
 def carry():
     """While the page is up it also delivers wake-ups, like any listener outside a sandbox."""
     while True:
         mail.aside(base.projects()[0])
+        seen = watched.is_set()
+        watched.clear()
         for root in base.projects()[0]:
             with contextlib.suppress(Exception):      # numbers never stop the wake-ups
-                spent.keep(root)
+                spent.keep(root, seen)
         clicked.wait(15)
         clicked.clear()
 
