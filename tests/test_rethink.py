@@ -71,6 +71,9 @@ class Rethink(Rounds):
         self.assertTrue(self.told()[0].endswith('）。接着在改，有空看一眼：空文件总是漏。先换个读法试试'))
         self.a.run('task', 'note', i, '等你定：换了也漏。建议先不支持空文件')
         self.assertTrue(self.told()[0].endswith('）。等你定：换了也漏。建议先不支持空文件'))
+        self.later(60)      # the reviewer adds something about the same version
+        self.refuse(self.b, i, self.one('SELECT version FROM candidates WHERE live = 1')[0])
+        self.assertTrue(self.told()[0].endswith('）。等你定：换了也漏。建议先不支持空文件'))
         self.a.run('leave', '额度用完')      # whoever goes on finds it as it was
         c = self.chat('claude-3').join('--takeover', self.a.name)
         self.assertIn('（%s）。等你定：换了也漏' % c.name, self.told()[0])
