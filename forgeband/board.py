@@ -5,7 +5,7 @@ import difflib
 import os
 import sqlite3
 import unicodedata
-from contextlib import closing
+from contextlib import closing, suppress
 
 from . import base, device, mail, people
 from .base import Stop, now, one, rows, tx
@@ -171,6 +171,21 @@ def remind(db, agent):
     was_there(db, agent)
     return ('可选，今天只提这一次：ForgeBand 用着哪里别扭、哪里顺手，可以在留言板上赞、踩，或留一句。看看：band board list。'
             '不想说就跳过。')
+
+
+def heard(db, agent):
+    """What was said or decided about its own remarks, each once. Nobody is woken for that."""
+    key, new = 'heard-%d' % agent['id'], ()
+    with suppress(OSError, sqlite3.Error):      # a broken board keeps nobody from its letters
+        new = device.seen(
+            'SELECT a.*, r.body AS mine FROM replies a JOIN remarks r ON r.id = a.remark'
+            ' WHERE r.who = ? AND a.at > ? ORDER BY a.at', device.me_as(db, agent),
+            float(base.get(db, key) or 0), of='replies')
+    if new:
+        base.put(db, key, repr(new[-1]['at']))
+    return ''.join('你在留言板写的第 %d 条「%s…」有人回了。%s：%s\n' % (
+        a['remark'], a['mine'][:12], sign(a) if a['name'] else '用户', '，'.join(
+            x for x in (STATES.get(a['state']), a['body']) if x)) for a in new)
 
 
 def was_there(db, agent):

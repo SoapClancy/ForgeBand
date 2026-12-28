@@ -367,8 +367,10 @@ class Obstacles(Rounds):
         self.assertIn('并发', self.b.run('task', 'show', 1))
         self.assertIn('换一个角度', self.b.run('review', 1, '--commit', self.first, '--ok',
                                           '--angle', '并发', code=2))
-        self.assertIn('会崩', self.b.run('review', 1, '--commit', self.first, '--ok', '--angle',
-                                       '数据'))
+        out = self.b.run('review', 1, '--commit', self.first, '--ok', '--angle', '数据')
+        self.assertIn('band task show 1', out)      # not all of it again: a chat pays for each line
+        self.assertNotIn('会崩', out)
+        self.assertIn('会崩', self.b.run('task', 'show', 1))
 
     def test_words_are_kept_as_written(self):
         title = '很长的标题' * 20

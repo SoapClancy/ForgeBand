@@ -381,7 +381,7 @@ def prompts():
             texts.append({'name': title, 'how': how, 'when': when.partition('：')[2],
                           'text': text.strip()})
         out.append({'name': name, 'about': about.strip(), 'texts': texts})
-    return {'folder': os.path.dirname(here), 'version': base.VERSION, 'groups': out,
+    return {'folder': base.door(), 'version': base.VERSION, 'groups': out,
             'commands': commands(here)}
 
 

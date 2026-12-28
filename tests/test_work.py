@@ -153,12 +153,15 @@ class Work(Case):
         self.a.run('deliver', i, '--commit', self.first)
         self.assertEqual(self.asked(self.first), 2)
         self.assertIn('--angle', self.b.run('review', i, '--commit', self.first, '--ok', code=2))
-        self.b.run('review', i, '--commit', self.first, '--ok', '--angle', '断电', '--body', '秘密看法')
+        self.assertNotIn('别人怎么审的', self.b.run(
+            'review', i, '--commit', self.first, '--ok', '--angle', '断电', '--body', '秘密看法'))
         seen = c.run('task', 'show', i)
         self.assertNotIn('秘密看法', seen)
         self.assertIn('先写自己的', seen)
         self.assertIn('还欠 1 份审查', self.a.run('task', 'close', i, '完', code=2))
-        self.assertIn('秘密看法', c.run('review', i, '--commit', self.first, '--ok', '--angle', '安全'))
+        out = c.run('review', i, '--commit', self.first, '--ok', '--angle', '安全')
+        self.assertIn('band task show %d' % i, out)
+        self.assertIn('秘密看法', c.run('task', 'show', i))
         self.b.run('review', i, '--commit', self.first, '--ok', '--angle', '断电')
         self.a.run('task', 'close', i, '完')
 

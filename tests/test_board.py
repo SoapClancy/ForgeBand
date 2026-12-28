@@ -55,6 +55,27 @@ class Board(Panel):
         self.assertEqual(name['bad'], [])
         self.assertEqual(self.board()[0]['by'], '小甲（other）')
 
+    def test_who_wrote_it_hears_of_an_answer_once(self):
+        self.x.run('board', 'say', LIST)
+        self.a.run('board', 'answer', 1, '下一版改')
+        self.assertNotIn('有人回了', self.y.run('inbox'))      # not its own
+        out = self.x.run('inbox')
+        self.assertIn('你在留言板写的第 1 条「关任务时会连临时文件夹一…」有人回了。%s（project）：下一版改' % self.a.name, out)
+        self.assertNotIn('有人回了', self.x.run('inbox'))
+        self.show()
+        self.later(5)
+        self.rule(1, '好', 'yes')
+        self.assertIn('有人回了。用户：要做，好', self.x.run('inbox'))
+        self.assertNotIn('有人回了', self.a.run('inbox').replace('留言板第', ''))
+        self.assertEqual(self.x.run('board', 'list').count('下一版改'), 1)
+
+    def test_a_broken_board_keeps_nobody_from_its_letters(self):
+        self.x.run('board', 'say', LIST)
+        self.y.run('send', '--to', self.x.name, '看一下')
+        with open(os.path.join(self.env['BAND_LOCAL'], 'machine.db'), 'wb') as f:
+            f.write(b'no database at all' * 99)
+        self.assertIn('看一下', self.x.run('inbox'))
+
     def test_one_vote_each_and_none_for_oneself(self):
         self.x.run('board', 'say', LIST)
         self.assertIn('不用投', self.x.run('board', 'vote', 1, code=2))

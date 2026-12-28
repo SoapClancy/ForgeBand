@@ -105,7 +105,7 @@ def find(word, there):
 
 def linked(there, pairs, mine, new=None):
     """How the apps on a phone and its watch get to talk, for each pair in `mine`."""
-    script = shlex.quote(os.path.join(base.CODE, 'forgeband', 'sim-watch-link.sh'))
+    script = shlex.quote(os.path.join(base.door(), 'forgeband', 'sim-watch-link.sh'))
     return ''.join('\n%s 这一对，每次开机后（先手机，再手表，各自等 bootstatus 完成）跑一次，不然两边的应用连不上：\n%s %s\n'
                    '再把两边的应用退出重开。还连不上，或要传文件：band device link' % ((
                        there[u[0]]['name'], script, ' '.join(u))) for u in (sorted(

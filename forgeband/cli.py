@@ -169,6 +169,7 @@ def c_inbox(db, c):
             print(view.message(db, m) + (view.already_done(db, c.me['id'], m) if m in old else ''))
     if not old and not new:
         print('没有信')
+    print(board.heard(db, c.me), end='')
     hint = board.remind(db, c.me)
     mine = rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id'])
     if mine:
@@ -371,8 +372,8 @@ def c_review(db, c):
     owner = work.task(db, a.id)['owner']
     if not left and one(db, 'SELECT left_at FROM agents WHERE id = ?', owner)[0]:
         print('负责人已经交班：你可以 band task claim %d，再收尾。' % a.id)
-    if work.task(db, a.id)['risk'] == 'high':
-        print(view.task_text(db, c.me, work.task(db, a.id)))
+    if len(work.verdicts(db, work.live(db, a.id))) > 1:
+        print('别人怎么审的，现在可以看了：band task show %d' % a.id)
     return [owner]
 
 
@@ -526,10 +527,12 @@ def main(argv):
         from . import panel
         root, there, _ = base.find_root(folder or os.getcwd())
         if there:      # its chats may all be in a sandbox, where they cannot put it on the list
-            with contextlib.suppress(OSError, sqlite3.Error, Stop), \
-                    contextlib.closing(base.machine()) as shared:
-                base.open_box(root).close()      # but not a copy, or the real one gets no letters
-                base.register(shared, root)
+            try:
+                with contextlib.closing(base.machine()) as shared:
+                    base.open_box(root).close()      # not a copy, or the real one gets no letters
+                    base.register(shared, root)
+            except (OSError, sqlite3.Error, Stop) as e:
+                print('网页上不会有这个项目：%s\n%s' % (root, e), flush=True)
         panel.serve()
         return 0
     c.is_git = True

@@ -10,7 +10,7 @@ import struct
 import time
 import uuid
 
-VERSION = '0.6.6'
+VERSION = '0.6.7'
 SCHEMA = 1
 BOX = '.forgeband'
 CODE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -70,6 +70,12 @@ def local():
         return os.environ['BAND_LOCAL']
     above, name = os.path.split(os.path.dirname(CODE))
     return above if name == 'versions' else os.path.join(CODE, '.local')
+
+
+def door():
+    """The folder to call this tool by: `current` is whichever of the copies is in use."""
+    fixed = re.sub('/versions/[^/]+$', '/current', CODE)
+    return fixed if os.path.isfile(fixed + '/band') else CODE
 
 
 # ---- where the project is

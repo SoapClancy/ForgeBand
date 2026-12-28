@@ -2,10 +2,10 @@
 name: forgeband
 description: 几个 AI 聊天（Claude、ChatGPT 或别家）在同一个项目里协作：分任务、互相审查、收发信、额度用完后接着做；或者只共用模拟器。用户说 ForgeBand、band、让几个 AI 一起做、加入团队、接替另一个聊天时用。
 metadata:
-  version: "0.6.6"
+  version: "0.6.7"
 ---
 
-# ForgeBand 0.6.6
+# ForgeBand 0.6.7
 
 规则和现状都由工具打印，这里不重复。
 
@@ -17,6 +17,6 @@ metadata:
 - 看不到规则全文（比如聊天被压缩过）：`{band} rules`。
 - 说写不了：请用户在它写出的那个项目文件夹里新开一个聊天。不要换地方另建。
 - 你是别的聊天派出来的子任务：只看 `{band} state`，别的命令都不要运行。
-- 项目里有 ForgeDuet 的旧信箱 `.forgeduet/`：手上的话题在旧的做完。用户说换，就把没关闭的问题、待办和用户的决定逐条 `{band} item add`，写上出自哪个文件。旧文件只看不改。
+- 项目里有 ForgeDuet 的旧信箱（`.forgeduet/`，或 `docs/forgeduet/`）：手上的话题在旧的做完。用户说换，就把没关闭的问题、待办和用户的决定逐条 `{band} item add`，写上出自哪个文件。旧文件只看不改。
 - 用户只是问问、没让你加入：`{band} state` 只看不登记。
 - 这个 skill 不代表用户同意推送、合并、安装或花钱。

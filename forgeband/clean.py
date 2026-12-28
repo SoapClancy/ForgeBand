@@ -161,7 +161,8 @@ def files(db, root, i, here):
                    - {str(t['id']) for t in active} - {str(i), '.DS_Store'}
                    - {os.path.relpath(w, base.real(tmp)).split(os.sep)[0] for w in busy})
     if other:
-        out.append('%s 里还有没关闭的任务都不用的：%s。没人在里面做了就问用户：删，还是搬出 tmp 留着。' % (tmp, '、'.join(other[:9])))
+        out.append('%s 里还有没关闭的任务都不用的：%s。用过的 AI 都同意就删；'
+                   '有没提交的改动、没合并的提交，或看不出是谁的，先问用户。' % (tmp, '、'.join(other[:9])))
     return out if os.path.isdir(here) else out + ['你刚才所在的文件夹删掉了，先 cd %s' % shlex.quote(root)]
 
 

@@ -246,7 +246,7 @@ class Script(unittest.TestCase):
             const put = name => { id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name).querySelectorAll("button").find(b => b.textContent === "放进发信框").click(); settle(); };
             put("换成新版 ForgeBand");
             same([posts, location.hash, id("choose").textContent], [[], "#/p", "选了 2 个"]);
-            same([id("body").value.includes("`/tool/band -C /p`"), id("body").value.includes("是不是 " + WORDS.version + "（")], [true, true]);
+            same([id("body").value.includes("`/tool/band -C /p`"), id("body").value.includes("是不是 `/tool/band`（")], [true, true]);
             send(id("body")); same(posts.map(x => x.to), [[{ project: "/p", agents: [1, 2] }]]);
             pick("/p", 1); pick("/p", 2); go("#prompts"); put("问进度"); same(id("choose").textContent, "选人");      // the others leave it to the user""")
 
