@@ -53,7 +53,8 @@ class Antigravity(Case):
             'model': 'claude-opus-5-5', 'effort': None, 'context_tokens': 13411})
 
     def test_records_of_another_shape_are_no_trouble(self):
-        for odd in ({}, {'type': 'PLANNER_RESPONSE'}, [], dict(DONE, created_at=None)):
+        for odd in ({}, {'type': 'PLANNER_RESPONSE'}, [], dict(DONE, created_at=None),
+                    dict(RUNS, type='NEW_KIND'), dict(DONE, status='CANCELLED')):
             self.record(SAID, odd)
             self.assertIsNone(self.known('turn'))
         self.record(SAID, dict(DONE, input_tokens=None))

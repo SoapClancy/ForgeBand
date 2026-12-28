@@ -8,6 +8,7 @@ from .generic import stamp
 PROVIDER = ACCOUNT = 'gemini'
 SKILLS = '~/.gemini/config/skills'
 ICON = '/Applications/Gemini.app/Contents/Resources/AppIcon.icns'
+STEPS = ('USER_INPUT', 'PLANNER_RESPONSE', 'GENERIC', 'SYSTEM_MESSAGE')      # seen so far
 POWERS = ('none', 'low', 'medium', 'high', 'xhigh', 'max')
 
 NOTES = """你的沙盒看不到这个工具，也挡住 .git、上网和别的文件夹。运行 `band`、写 Git、上网时，给 run_command 加上
@@ -57,7 +58,7 @@ def steps(session, size=400000):
 def turn(session):
     """An answer that calls no tool ends it. What a command in the background says begins one."""
     for d in steps(session):
-        if d['status'] not in ('DONE', 'RUNNING'):      # not seen yet: no guess
+        if d['status'] not in ('DONE', 'RUNNING') or d['type'] not in STEPS:      # no guess
             return None
         answer = d['type'] == 'PLANNER_RESPONSE' and not d.get('tool_calls')
         return not answer or d['status'] == 'RUNNING', stamp({'timestamp': d['created_at']})
