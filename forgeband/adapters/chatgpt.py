@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 
-from .generic import stamp
+from .generic import after, stamp
 
 PROVIDER = ACCOUNT = 'chatgpt'
 PUSH = True
@@ -98,6 +98,37 @@ def turn(session):
 def cut(session):
     """Did its last turn die, and none has begun since?"""
     return last(session)[2:] == (True,)
+
+
+@functools.lru_cache(maxsize=None)
+def whose(path):
+    """A sub-task has a record of its own, which names the chat it belongs to."""
+    with open(path, encoding='utf-8') as f:
+        about = json.loads(f.readline())['payload']
+    return about.get('session_id') or about['id']
+
+
+def marks(session, since, until):
+    out = []
+    for _, path in [r for r in records('rollout-*.jsonl') if r[0] >= since]:
+        if whose(path) != session:
+            continue
+        kind, on, had = None, False, None
+        for at, d in after(path, since, until, 'turn_context'):
+            what, tokens = d['payload'].get('type'), (0, 0, 0)
+            if d['type'] == 'turn_context':
+                kind, on = (d['payload'].get('model'), d['payload'].get('effort')), True
+            elif what in ('task_started', 'task_complete', 'turn_aborted'):
+                on = what == 'task_started'
+            elif what == 'token_count' and d['payload'].get('info'):
+                info = d['payload']['info']
+                use, sums = info['last_token_usage'], info['total_token_usage']['total_tokens']
+                if sums != had:      # it says the same twice when only the limits changed
+                    again = use.get('cached_input_tokens') or 0
+                    tokens = use['input_tokens'] - again, use['output_tokens'], again
+                had = sums
+            out.append({'thread': path, 'at': at, 'on': on, 'kind': kind, 'tokens': tokens})
+    return out
 
 
 def quota(session):

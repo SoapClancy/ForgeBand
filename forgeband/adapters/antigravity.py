@@ -70,17 +70,37 @@ def turn(session):
     for d in steps(session):
         if d['status'] not in ('DONE', 'RUNNING') or d['type'] not in STEPS:      # no guess
             return None
-        answer = d['type'] == 'PLANNER_RESPONSE' and not d.get('tool_calls')
-        return not answer or d['status'] == 'RUNNING', stamp({'timestamp': d['created_at']})
+        return goes_on(d), stamp({'timestamp': d['created_at']})
     return None
+
+
+def goes_on(d):
+    return d['type'] != 'PLANNER_RESPONSE' or bool(d.get('tool_calls')) or d['status'] == 'RUNNING'
+
+
+def kind(name):
+    """The model and its strength, which it writes as one name."""
+    model, _, power = name.rpartition('-')
+    return (model, power) if power in POWERS else (name, None)
+
+
+def marks(session, since, until):
+    """What a sub-task did is in a record of its own; the chat's folder lists them."""
+    out, below = [], os.path.join(os.path.dirname(os.path.dirname(record(session))), 'subagents')
+    for one in [session] + [n[:-5] for n in sorted(os.listdir(below) if os.path.isdir(below)
+                                                   else []) if n.endswith('.json')]:
+        for d in reversed(list(steps(one, 10 ** 9))) if record(one) else ():
+            out.append({'thread': one, 'at': stamp({'timestamp': d['created_at']}), 'tokens': [
+                d.get(k) or 0 for k in ('input_tokens', 'output_tokens', 'cache_read_tokens')],
+                'on': goes_on(d), 'kind': kind(d['model']) if d.get('model') else None})
+    return out
 
 
 def about(session, brief=False):
     for d in steps(session):
         if d.get('model'):
-            name, _, power = d['model'].rpartition('-')
-            return {'model': name if power in POWERS else d['model'],
-                    'effort': power if power in POWERS else None,
+            name, power = kind(d['model'])
+            return {'model': name, 'effort': power,
                     'context_tokens': sum(d.get(k, 0) for k in ('input_tokens',
                                                                 'cache_read_tokens'))}
     return {}

@@ -251,6 +251,9 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 [open] > summary .peek { display: none; }
 .event summary:hover .small { color: var(--ink); }
 .event .said { color: var(--soft); padding: 4px 0 0; }
+.cost { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, auto); gap: 5px 14px; margin: 8px 0 12px; font-size: 14px; }
+.cost > div { display: contents; } .cost > div > :not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; align-self: end; }
+.cost .small { overflow-wrap: anywhere; } .cost .who { grid-column: 1 / 6; padding-top: 7px; } .cost .none { grid-column: 1 / 6; } .cost .all { padding-top: 7px; font-weight: 500; }
 #talk { flex: 1; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-height: 120px; }
 #talk .none { margin: auto; text-align: center; max-width: 300px; }
 .said + .stamp { margin-top: 3px; font-size: 12px; color: var(--faint); }
@@ -856,6 +859,19 @@ function item(p, i) {
     facts([[T("哪一类"), i.kind], [T("谁记的"), [face(i.who), i.who, i.user && T("，你亲口定的")]], [T("记下"), clock(i.at)], [T("做完"), i.closed && clock(i.closed)], [T("谁来做"), i.by && link(p, i.by)], [T("记在"), i.task && link(p, i.task)]]),
     i.says.length ? h("section", "", h("h3", "", T("后来")), i.says.map((s, n) => event("item" + p.path + i.at + "/" + n, "note", s.who, "", clock(s.at), s.body)).reverse()) : null];
 }
+function cost(t, who) {      // a line for each model at each strength; whose it is stands above its first
+  const known = t.spent.filter(r => r.model), KEYS = ["written", "new", "again"], time = s => s < 60 ? T("不到 1 分钟") : span(s);
+  const line = (kind, name, ...cells) => { const e = h("div", "", h("div", kind, name), cells); e.setAttribute("role", "row"); [...e.children].forEach(c => c.setAttribute("role", "cell")); return e; };
+  const numbers = (r, kind = "") => [time(r.time), ...KEYS.map(k => big(r[k]))].map(x => h("div", kind, x));
+  const rows = t.spent.map((r, i) => [
+    i && t.spent[i - 1].agent === r.agent ? null : line("who", [who(r.who), h("span", "small", "　" + (r.own ? T("做的") : T("审的")))]),
+    r.model ? line("small", runs({ provider: r.provider, about: r }), numbers(r)) : line("small none", T("没有这一段的记录，算不出"))]);
+  const all = Object.fromEntries(["time", ...KEYS].map(k => [k, known.reduce((n, r) => n + r[k], 0)]));
+  const table = h("div", "cost", known.length ? line("", "", ...[T("时间"), T("写出"), T("新读"), T("重读")].map(x => h("div", "small", x))) : null, rows, known.length > 1 ? line("all", T("合计"), numbers(all, "all")) : null);
+  table.setAttribute("role", "table"); table.setAttribute("aria-label", T("花了多少"));
+  return h("section", "", h("h3", "", T("花了多少")), h("div", "small", t.ended ? T`${clock(t.begun)} 开工，${clock(t.ended)} 关掉，前后 ${time(t.ended - t.begun)}` : T`${clock(t.begun)} 开工，到现在 ${time(last.now - t.begun)}`), table,
+    known.length ? h("div", "small", T("后三列是 token。重读：每一步都要把前面的内容再读一遍，所以数字大。时间只算它在干活的时候，停下来等的不算。手上同时有几件，就算在最后开始的那件里；中途和你说话也算。")) : null);
+}
 function task(p, t) {
   $("whose").textContent = t.title;
   const who = name => { const a = p.agents.find(a => a.name === name); return [face(name), a ? button(name, () => show({ project: p.path, agent: a.id }), "link") : name]; };
@@ -868,6 +884,7 @@ function task(p, t) {
     t.body ? h("section", "", h("h3", "", T("要求")), t.body.length < 160 ? h("div", "said", t.body)
       : fold(at + "body", "", h("summary", "", h("div", "peek chevron", h("span", "cut", t.body.split("\n")[0]))), h("div", "said", t.body), false)) : null,
     left.length ? h("section", "", h("h3", "", T("没解决的")), left.map(issue)) : null,
+    t.spent.length ? cost(t, who) : null,
     story.length ? h("section", "", h("h3", "", T("经过")), story.slice(0, 6), story.length > 6 ? fold(at + "old", "more", h("summary", "chevron", T`更早的 ${story.length - 6} 条 `), h("div", "", story.slice(6)), false) : null) : null,
     gone.length ? fold(at + "gone", "more", h("summary", "chevron", T`解决了的 ${gone.length} 条 `), h("div", "", gone.map(issue)), false) : null];
 }

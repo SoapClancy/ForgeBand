@@ -17,7 +17,7 @@ import time
 import unicodedata
 import urllib.parse
 
-from . import base, board, device, mail, people, quota, view, waiting, work
+from . import base, board, device, mail, people, quota, spent, view, waiting, work
 from .base import Stop, ago, now, one, rows, tr, tx
 
 PORT = 4717
@@ -66,6 +66,15 @@ def mood(v):
         return 'bad' if v['stuck'] else 'off', tr('歇着，任务做到一半') if v['doing'] else tr('歇着，还有消息没处理完')
     return 'idle', tr('空闲') + ('' if v['alone'] else tr('，没在收信') if not v['reach'] else
                            tr('，叫得醒') if v['proven'] else tr('，还没试过叫醒'))
+
+
+@functools.lru_cache(maxsize=100)
+def taken(root, task, slot):
+    """What a task took so far. Reads the chats of all who were at it, so once per minute."""
+    with contextlib.closing(base.open_box(root, wait=3)) as db:
+        names = {a['id']: (a['name'], a['provider']) for a in rows(db, 'SELECT * FROM agents')}
+        return [dict(r, **dict(zip(('who', 'provider'), names[r['agent']])))
+                for r in spent.of(db, task)]
 
 
 @functools.lru_cache(maxsize=300)
@@ -263,6 +272,8 @@ def look(root, agent=None, task=None, item=None):
             steps(db, 'WHERE id = ?', task)
         return dict(job(db, t), body=t['body'], risk=work.label(work.RISK, t['risk']),
                     near=[dict(job(db, p), whole=p['id'] == t['parent']) for p in parts],
+                    begun=t['claimed'], ended=t['closed'],
+                    spent=taken(root, task, (t['state'], now() // 60)) if t['claimed'] else [],
                     does=[{'id': i['id'], 'title': i['title'], 'stand': noted(db, i)['stand']}
                           for i in work.does(db, task)],
                     story=sorted((dict(s, what=tr(SIGNS[s['sign']])) for s in story),
@@ -661,6 +672,9 @@ def carry():
     """While the page is up it also delivers wake-ups, like any listener outside a sandbox."""
     while True:
         mail.aside(base.projects()[0])
+        for root in base.projects()[0]:
+            with contextlib.suppress(Stop, sqlite3.Error, OSError):
+                spent.keep(root)
         clicked.wait(15)
         clicked.clear()
 

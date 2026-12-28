@@ -538,6 +538,22 @@ class Script(unittest.TestCase):
             same(see(5)[0], false); id("facts").querySelectorAll("button").find(b => b.textContent === "打扫").click(); settle();
             same([id("whose").textContent, id("reply").hidden], ["T", true]);""")
 
+    def test_what_a_task_took(self):
+        self.js("""
+            refresh(data([p([A, B])]));
+            const took = (agent, who, own, model, effort, time, more) => ({ agent, who, provider: who.split("-")[0], own, model, effort, time, ...more });
+            const see = job => { globalThis.job = job; T.show({ project: "/p", task: 1 }); settle(); const c = id("facts").querySelectorAll(".cost"); return [c.length, ...(c.length ? [c[0].kids.map(line => line.kids.map(x => x.textContent)), id("facts").textContent] : [])]; };
+            same(see({ begun: null, spent: [] }), [0]);
+            const all = [took(1, A.name, true, "claude-opus-5-6", "xhigh", 1000, { new: 281000, written: 80000, again: 14269000 }),
+              took(1, A.name, true, "claude-haiku-5-5", null, 59, { new: 900, written: 20, again: 0 }), took(2, "chatgpt-b", false, null)];
+            T.hide(); const [n, lines, said] = see({ begun: NOW - 3700, ended: NOW - 100, spent: all });
+            same(lines, [["", "时间", "写出", "新读", "重读"], [A.name + "　做的"], ["opus-5-6 · 超高", "16 分钟", "8.0 万", "28 万", "1427 万"],
+              ["haiku-5-5", "不到 1 分钟", "20", "900", "0"], ["chatgpt-b　审的"], ["没有这一段的记录，算不出"],
+              ["合计", "17 分钟", "8.0 万", "28 万", "1427 万"]]);
+            same([said.includes("前后 1 小时"), said.includes("到现在"), said.includes("后三列是 token")], [true, false, true]);
+            T.hide(); const one = see({ begun: NOW - 700, ended: null, spent: all.slice(2) });      // nobody knows: no numbers, no total
+            same([one[1], one[2].includes("到现在 11 分钟"), one[2].includes("后三列")], [[["chatgpt-b　审的"], ["没有这一段的记录，算不出"]], true, false]);""")
+
     def test_an_answer_shows_on_the_tab(self):
         self.js("""
             refresh(data([p(), proj("q", [agent(1, "claude-c", { said: 9 })]), proj("r", [B])]));

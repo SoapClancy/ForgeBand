@@ -11,6 +11,7 @@ class Node0 {
   append(...ks) { for (const k of ks) { const n = k instanceof Node0 ? k : text(String(k)); if (n.parent) n.parent.kids = n.parent.kids.filter(x => x !== n); n.parent = this; this.kids.push(n); } }
   replaceChildren(...ks) { this.kids.forEach(k => k.parent = null); this.kids = []; this.append(...ks); }
   get firstChild() { return this.kids[0] || null; }
+  get children() { return this.kids.filter(k => k.tag !== "#text"); }
   get textContent() { return this.tag === "#text" ? this.data : this.kids.map(k => k.textContent).join(""); }
   set textContent(v) { this.replaceChildren(...(v === "" ? [] : [String(v)])); }
   setAttribute(k, v) { this.attrs[k] = String(v); if (k === "class") this.cls = String(v); }
@@ -62,6 +63,7 @@ globalThis.sims = null;        // what /sims answers
 globalThis.looks = 0;
 globalThis.talk = [];         // what /look answers
 globalThis.item = null;       // and for one that was noted down
+globalThis.job = {};          // and what a task has beside the usual
 globalThis.world = null;       // what /data answers
 globalThis.answer = () => ({ done: ["p"], bad: [] });      // what /do answers
 globalThis.run = "{{RUN}}";      // which dashboard answers; the page is of this one
@@ -78,7 +80,7 @@ const answers = async (url, o) => {
   if (url === "/prompts") return { ok: true, json: async () => WORDS };
   if (url === "/do") { const b = JSON.parse(o.body); globalThis.posts.push(b); const r = globalThis.answer(b); return { ok: true, json: async () => r }; }
   if (url.includes("item=")) { globalThis.asked = url; return { ok: true, json: async () => globalThis.item }; }
-  return { ok: true, json: async () => ({ talk: globalThis.talk, changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], does: [], body: "", story: [], issues: [], id: 1 }) };
+  return { ok: true, json: async () => ({ talk: globalThis.talk, changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], does: [], body: "", story: [], issues: [], spent: [], begun: null, ended: null, id: 1, ...globalThis.job }) };
 };
 const NOW = 1800000000;
 const agent = (id, name, more) => Object.assign({ id, name, provider: "claude", roles: ["开发"], mood: "idle", words: "空闲，叫得醒", quiet: 5, paused: false, reach: true, proven: true, unread: 0, woken: 0, account: "claude", joined: NOW, said: 0, about: {}, quota: [], doing: [], hands: [] }, more);

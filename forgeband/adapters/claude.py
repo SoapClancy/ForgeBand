@@ -3,7 +3,7 @@ import glob
 import json
 import os
 
-from .generic import stamp
+from .generic import after, stamp
 
 PROVIDER = 'claude'
 ACCOUNT = 'claude'
@@ -59,22 +59,47 @@ def tail(session, size=400000):
             continue
 
 
-def turn(session):
-    """An answer without another tool call ends it, unless something was said to it after that."""
-    for d in tail(session):
-        said = (d.get('message') or {}).get('content')
-        if d.get('isSidechain') or d.get('isMeta') or d.get('isCompactSummary') or isinstance(
-                said, str) and said.startswith(('<command-', '<local-command-')):
-            continue      # what the user did to the chat itself begins no turn
-        if d.get('type') == 'assistant':
-            return d['message'].get('stop_reason') in ('tool_use', None), stamp(d)
-        if d.get('type') == 'user':
-            stop = ('[Request interrupted by user]', '[Request interrupted by user for tool use]')
-            texts = [said] if isinstance(said, str) else [
-                x.get('text') for x in said or [] if isinstance(x, dict)
-                and x.get('type') == 'text']
-            return not any(isinstance(t, str) and t.startswith(stop) for t in texts), stamp(d)
+def goes_on(d):
+    """Does the turn go on after this record? An answer without another tool call ends it, unless
+    something was said to it after that. None: it has nothing to do with that."""
+    said = (d.get('message') or {}).get('content')
+    if d.get('isMeta') or d.get('isCompactSummary') or isinstance(said, str) and said.startswith(
+            ('<command-', '<local-command-')):
+        return None      # what the user did to the chat itself begins no turn
+    if d.get('type') == 'assistant':
+        return d['message'].get('stop_reason') in ('tool_use', None)
+    if d.get('type') == 'user':
+        stop = ('[Request interrupted by user]', '[Request interrupted by user for tool use]')
+        texts = [said] if isinstance(said, str) else [
+            x.get('text') for x in said or [] if isinstance(x, dict) and x.get('type') == 'text']
+        return not any(isinstance(t, str) and t.startswith(stop) for t in texts)
     return None
+
+
+def turn(session):
+    for d in tail(session):
+        on = None if d.get('isSidechain') else goes_on(d)
+        if on is not None:
+            return on, stamp(d)
+    return None
+
+
+def marks(session, since, until):
+    path, out = record(session), []
+    below = glob.glob(glob.escape(path[:-6]) + '/subagents/**/agent-*.jsonl', recursive=True)
+    for part in [path] + [p for p in below if os.path.getmtime(p) >= since]:
+        last, had = None, (0, 0, 0)
+        for at, d in after(part, since, until, 'assistant', 'user'):
+            on, kind, tokens = goes_on(d), None, (0, 0, 0)
+            if d['type'] == 'assistant' and not d.get('isApiErrorMessage'):
+                message, use = d['message'], d['message'].get('usage') or {}
+                kind = message.get('model'), d.get('effort')
+                sums = [use.get(k) or 0 for k in SIZE + ('output_tokens',)]
+                all_ = sums[0] + sums[2], sums[3], sums[1]
+                tokens = [a - b for a, b in zip(all_, had)] if message.get('id') == last else all_
+                last, had = message.get('id'), all_      # one answer spans several lines
+            out.append({'thread': part, 'at': at, 'on': on, 'kind': kind, 'tokens': tokens})
+    return out
 
 
 def spoken(session):

@@ -4,6 +4,8 @@ To support another AI, add one file next to this one and define only what is kno
 Everything left out falls back to the honest "don't know" below. The core never changes.
 """
 import calendar
+import json
+import os
 import time
 
 PROVIDER = None    # name prefix, e.g. 'acme'. None: the agent says who it is with `join --new`
@@ -23,6 +25,34 @@ def stamp(d):
     """The time in a record, with the fraction: a turn may die within a second of its start."""
     whole, _, part = d['timestamp'].rstrip('Z').partition('.')
     return calendar.timegm(time.strptime(whole, '%Y-%m-%dT%H:%M:%S')) + float('0.' + part)
+
+
+def after(path, since, until, sure, *only):
+    """(time, record) from a little before that time to a little after it. Records of the type
+    `sure` are in order: a long file, and some have gigabytes, is halved by them until the place
+    is near. Then come those and `only` these types, or all of them."""
+    def found(types):
+        for line in f:
+            if line.endswith(b'\n') and (not types or any(b'"%s"' % t.encode() in line
+                                                          for t in types)):
+                d = json.loads(line)
+                if 'timestamp' in d and (not types or d.get('type') in types):
+                    yield stamp(d), d
+    with open(path, 'rb') as f:
+        low, high = 0, os.path.getsize(path)
+        while high - low > 2 ** 20:
+            middle = (low + high) // 2
+            f.seek(middle)
+            f.readline()
+            late = next(found([sure]), (until,))[0] >= since
+            low, high = (low, middle) if late else (middle, high)
+        f.seek(low)
+        if low:
+            f.readline()
+        for at, d in found(only and (sure,) + only):
+            yield at, d
+            if at > until and d.get('type') == sure:
+                return
 
 
 def session(env):
@@ -90,3 +120,11 @@ def about(session, brief=False):
     """Any of model, effort, context (percent), tokens. Leave out what is unknown. Brief: only
     the model and its strength, and quickly."""
     return {}
+
+
+def marks(session, since, until):
+    """Every step of a chat and its sub-tasks in that time, or more, as dicts: `thread` tells them
+    apart, `at` when it ended, `on` whether the turn goes on after it (None: only if an answer
+    follows), `kind` (model, strength) or None, `tokens` (new, written, read again).
+    None: unknown."""
+    return None
