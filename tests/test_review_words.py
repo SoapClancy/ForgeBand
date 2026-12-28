@@ -13,6 +13,7 @@ class Skill(Case):
         tool = os.path.join(self.tmp, name)
         shutil.copytree(os.path.join(REPO, 'skill'), os.path.join(tool, 'skill'))
         home = self.folder('home')
+        os.makedirs(os.path.join(home, '.claude'))      # it is only put where there is an app
         subprocess.run(['/bin/zsh', '-c', test_page.skill(tool)], env=dict(self.env, HOME=home),
                        cwd=home, stderr=subprocess.DEVNULL)
         with open(os.path.join(home, '.claude/skills/forgeband/SKILL.md'), encoding='utf-8') as f:
