@@ -583,8 +583,8 @@ def commands():
 
 
 def models():
-    """The makers' models side by side, from models.md. A star marks where a maker says to start,
-    and `times` is the price measured against that one: in a short chat, and in a long one."""
+    """The makers' models side by side, from models.md. `times` is the price measured
+    against the one with a star, which is 1×: in a short chat, and in a long one."""
     about, table, notes = base.page('models.md').strip().split('\n\n')
     head, _, *lines = [[c.strip() for c in x[1:-1].split('|')] for x in table.split('\n')]
     one = re.compile(r'([^;*$]+?)(\*?) \$([\d.]+) / \$([\d.]+)(?: > \$[\d.]+ / \$([\d.]+))?')
@@ -593,9 +593,8 @@ def models():
              for x in lines]
     first = [next(m[3] for x in cells for m in x[i] if m[1]) for i in range(len(head) - 1)]
     return {'about': about, 'makers': head[1:], 'notes': notes[2:].split('\n- '), 'rows': [
-        [*re.split('：|: ', x[0], 1), [[{'name': n, 'first': bool(star), 'price': [i, o],
-                                        'times': [o / per, more / per]}
-                                       for n, star, i, o, more in c]
+        [*re.split('：|: ', x[0], 1), [[{'name': n, 'price': [i, o], 'times': [o / per, more / per]}
+                                       for n, _, i, o, more in c]
                                       for c, per in zip(row, first)]]
         for x, row in zip(lines, cells)], 'priced': _prices.stamp(),
             'at': {maker: known['at'] for maker, known in _prices.load().items()}}

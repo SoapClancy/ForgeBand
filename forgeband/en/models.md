@@ -1,4 +1,4 @@
-Start with the one marked "start here". For Claude and ChatGPT the makers suggest it; for Gemini it is what a new chat starts with. Go one row up when it is stuck, one row down for simple work.
+Go one row up when it is stuck, one row down for simple work.
 
 | Level | claude | chatgpt | gemini |
 |---|---|---|---|
@@ -8,7 +8,7 @@ Start with the one marked "start here". For Claude and ChatGPT the makers sugges
 | Light: simple work, to save quota | | GPT-6.1 Terra $1 / $5 | Helium $1.5 / $7.5; Hydrogen $1.5 / $7.5 |
 | Lightest: errands such as summaries and sorting | Haiku 5.5 $0.1 / $0.5 > $0.5 / $2.5 | GPT-6 Luna $0.1 / $0.5 | |
 
-- The longer the bar, the faster the quota goes. 1× is the one to start with, and the others of that maker are measured against it.
+- The longer the bar, the faster the quota goes. Each is measured against the one of the same maker that says 1×.
 - “In” and “out” are the makers' own API prices, in dollars for a million tokens, and the numbers follow them. With a subscription you do not really pay this: use it to compare. A higher effort thinks more and uses more, too.
 - Haiku has two numbers because it costs five times as much once a chat is longer than 100,000 tokens, and coding often is. Those of ChatGPT cost more above 270,000, but all by the same share, so their numbers stay.
 - Compare within one maker only: each has a quota of its own. One row means a similar price, not the same ability.

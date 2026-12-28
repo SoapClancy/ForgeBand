@@ -18,14 +18,15 @@ title: Pricing
 
 ## Model pricing
 
-The following table shows pricing for all models:
+The following table shows pricing for all Claude models:
 
 | Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |
 | :---- | :---- | :---- | :---- | :---- | :---- |
 | Claude Opus 5.6 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok<sup>2</sup> | $20 / MTok |
-| Claude Opus 5 ([retired, except](https://x.test/a)) | $5 / MTok | $6.25 / MTok | $10 / MTok | $0.50 / MTok | $25 / MTok |
+| Claude Opus 5 | $5 / MTok | $6.25 / MTok | $10 / MTok | $0.50 / MTok | $25 / MTok |
 | Claude Haiku 5.5 (for prompts up to 100,000 tokens) | $0.10 / MTok | $0.125 / MTok | $0.20 / MTok | $0.01 / MTok | $0.50 / MTok |
 | Claude Haiku 5.5 (for prompts over 100,000 tokens) | $0.50 / MTok | $0.625 / MTok | $1 / MTok | $0.05 / MTok | $2.50 / MTok |
+| Claude Old 1 ([retired, except](https://x.test/a)) | $5 / MTok | $6.25 / MTok | $10 / MTok | $0.50 / MTok | $25 / MTok |
 | Claude Free 1 | Not available | $1 | $1 | $1 | $1 |
 
 ### Fast mode
@@ -34,16 +35,18 @@ The following table shows pricing for all models:
 | Claude Opus 5.6 | $8 / MTok | $10 / MTok | $16 / MTok | $0.40 / MTok | $40 / MTok |
 """
 COLUMNS = ('| Model | Short context input | Short context output | Short context cached input |'
-           ' Short context 30m write | Short context 12h write | Long context input |\n'
-           '| --- | --- | --- | --- | --- | --- | --- |\n')
-CHATGPT = ('# Pricing\n\nPrices per 1M tokens.\n\n### Fast pricing data\n\n' + COLUMNS +
-           '| gpt-6.3-astra | $16.00 | $80.00 | $0.80 | $20.00 | $40.00 | $32.00 |\n\n'
-           '### Standard pricing data\n\n' + COLUMNS +
-           '| gpt-6.3-astra | $8.00 | $40.00 | $0.40 | $10.00 | $20.00 | $16.00 |\n')
+           ' Short context 30m write | Short context 12h write | Long context input |'
+           ' Long context output | Long context cached input | Long context 30m write |'
+           ' Long context 12h write |\n' + '| --- ' * 11 + '|\n')
+CHATGPT = ('# Pricing\n\nPrices per 1M tokens.\n\nFast\n\n### Fast pricing data\n\n' + COLUMNS +
+           '| gpt-6.3-astra | $16.00 | $80.00 | $0.80 | $20.00 | $40.00 | $32.00 | $120.00 | $1.60 | $40.00 | $80.00 |\n\n'
+           '    Prices per 1M tokens.\n\n  \n\nStandard\n\n      \n### Standard pricing data\n\n' + COLUMNS +
+           '| gpt-6.3-astra | $8.00 | $40.00 | $0.40 | $10.00 | $20.00 | $16.00 | $60.00 | $0.80 | $20.00 | $40.00 |\n'
+           '| gpt-5.5 (<272K context length) | $5.00 | $30.00 | $0.50 ' + '| - ' * 7 + '|\n')
 
 
 def section(title, name, *prices):
-    return '\n## %s {#%s}\n\nWords.\n\nStandard\n\n<table>\n<tr>\n<th>\n\nPaid Tier, per 1M tokens in USD\n\n</th>\n</tr>\n' % (
+    return '\n## %s {#%s}\n\nWords.\n\nStandard\n\n<table>\n<thead>\n<tr>\n<th>\n\nFeature\n\n</th>\n<th>\n\nFree Tier\n\n</th>\n<th>\n\nPaid Tier, per 1M tokens in USD\n\n</th>\n</tr>\n</thead>\n<tbody>\n' % (
         title, name) + ''.join('<tr>\n<td>\n\n%s\n\n</td>\n<td>\n\nNot available\n\n</td>\n<td>\n\n'
                                '%s\n\n</td>\n</tr>\n' % x for x in zip((
                                    'Input price', 'Output price (including thinking tokens)',
@@ -51,7 +54,7 @@ def section(title, name, *prices):
         '</table>\n\nBatch\n\n<table>\n<tr>\n<td>Input price</td><td>$0.01</td>\n</tr>\n</table>\n')
 
 
-GEMINI = '# Pricing\n' + section('Gemini Neon', 'gemini-4-neon', '$3.00', '$15.00', '$0.15   \nImplicit') + (
+GEMINI = '# Pricing\n' + section('Gemini Neon', 'gemini-4-neon', '$3.00', '$15.00', '$0.15   \nImplicit caching only (explicit caching is not supported).') + (
     section('Lyria', 'lyria-4', 'Free', '$1', '$1'))
 ALL = {'claude': CLAUDE, 'chatgpt': CHATGPT, 'gemini': GEMINI}
 
@@ -100,13 +103,17 @@ class Pages(Case):
             _prices.keep()
         self.assertEqual(_prices.load(), was)
 
-    def test_cut_off_anywhere(self):
-        """Half a price is no price: $1 of $15.00."""
+    def test_damaged_in_every_way_no_price_is_wrong(self):
+        """Cut off anywhere, or a line gone, twice, or in the place of the next."""
         for maker, text in ALL.items():
-            whole = _prices.parse(maker, text)
-            for i in range(len(text)):
-                for name, prices in _prices.parse(maker, text[:i]).items():
-                    self.assertEqual(dict(whole[name], long=0), dict(prices, long=0), (maker, i))
+            whole, rows = _prices.parse(maker, text), text.split('\n')
+            odd = [text[:i] for i in range(len(text))]
+            for i, row in enumerate(rows):
+                odd += ['\n'.join(rows[:i] + instead) for instead in (
+                    rows[i + 1:], [row] + rows[i:], rows[i + 1:i + 2] + [row] + rows[i + 2:])]
+            for page in odd:
+                for name, prices in _prices.parse(maker, page).items():
+                    self.assertEqual(prices, whole[name], (maker, page[-300:]))
 
     def test_what_looks_different_is_not_guessed_at(self):
         for maker, was, now in (
@@ -117,7 +124,14 @@ class Pages(Case):
                 ('chatgpt', 'per 1M tokens', 'per 1K tokens'), ('chatgpt', '| $40.00 |', '| $40.00 | $1 |'),
                 ('chatgpt', 'Short context output', 'Short context output, per 1K'),
                 ('gemini', 'per 1M tokens', 'per 1K tokens'), ('gemini', '$15.00', '$15.00000'),
-                ('gemini', 'Output price', 'Output price, new')):
+                ('gemini', 'Output price', 'Output price, new'),
+                ('gemini', '$3.00', '$3.00 through December 31, 2026. $6.00 starting January 1, 2027.'),
+                ('gemini', 'supported).', 'supported).\n$1.00 for each hour'),
+                ('gemini', '\nStandard\n', '\nStandard, at night\n'),
+                ('claude', 'for all Claude models', 'in a batch'),
+                ('claude', 'Output tokens |', 'Output tokens | Batch |'),
+                ('claude', '$20 / MTok', '$20 / MTok<sup>4</sup>'),
+                ('chatgpt', '\nStandard\n', '\nBatch\n')):
             first = next(iter(_prices.parse(maker, ALL[maker])))
             self.assertIn(was, ALL[maker])
             self.assertNotIn(first, _prices.parse(maker, ALL[maker].replace(was, now)), (was, now))
@@ -146,7 +160,7 @@ class Pages(Case):
         _prices.keep()
         self.at(START + 7 * 3600)
         self.page('claude', CLAUDE.replace('| $20 / MTok |', '| $30 / MTok |').replace(
-            'Claude Opus 5 (', 'Claude Next 6 ('))
+            'Claude Opus 5 |', 'Claude Next 6 |'))
         _prices.keep()
         self.assertEqual([self.models('claude')[n]['written'] for n in (
             'claude-opus-5-6', 'claude-opus-5', 'claude-next-6')], [30, 25, 25])

@@ -5,6 +5,7 @@ dashboard asks for the three pages and sends nothing about anybody. What it read
 """
 import functools
 import http.client
+import itertools
 import json
 import os
 import re
@@ -17,53 +18,52 @@ OLD = 6 * 3600
 PAGES = {'claude': 'https://platform.claude.com/docs/en/about-claude/pricing.md',
          'chatgpt': 'https://developers.openai.com/api/docs/pricing.md',
          'gemini': 'https://aistudio.google.com/docs/pricing.md'}
-# Where the usual prices begin, what must be said before them, what one looks like, and the columns
-# for: read, written, read anew, read again. What a chat reads anew it nearly always keeps for its
-# next step, and keeping it has a price of its own.
-ONE = r'\$(\d{1,3}(?:\.\d{1,4})?)'
-TABLES = {'claude': ('\n## Model pricing\n', '', ONE + r' / MTok(?:<sup>\d</sup>)?',
-                     'Base input tokens', 'Output tokens', '1h cache writes',
-                     'Cache hits and refreshes'),
-          'chatgpt': ('\n### Standard pricing data\n', 'Prices per 1M tokens.', ONE,
-                      'Short context input', 'Short context output', 'Short context 30m write',
-                      'Short context cached input')}
+# A price is taken only where the page still looks as it did when this was written: the words before
+# the table, every column, and each line from end to end. Anything new there may stand for another
+# unit, another tier or another date, and no look at a single cell can tell. Then the price from
+# before stays. What a chat reads anew it nearly always keeps for its next step: a price of its own.
 KINDS = ('read', 'written', 'new', 'again')
-ROWS = ('Input price', 'Output price (including thinking tokens)', 'Context caching price')
+ONE = r'\$(\d{1,3}(?:\.\d{1,4})?)'
+LONG = r'(?: \(for prompts (up to|over) 100,000 tokens\))?'
+TABLES = {      # what comes before the lines, what a price looks like, and where the KINDS are
+    'claude': ('\n## Model pricing\nThe following table shows pricing for all Claude models:\n'
+               '| Model | Base input tokens | 5m cache writes | 1h cache writes |'
+               ' Cache hits and refreshes | Output tokens |\n',
+               ONE + r' / MTok(?:<sup>[123]</sup>)?', (0, 4, 2, 3)),
+    'chatgpt': ('\nPrices per 1M tokens.\nStandard\n### Standard pricing data\n| Model |'
+                ' Short context input | Short context output | Short context cached input |'
+                ' Short context 30m write | Short context 12h write | Long context input |'
+                ' Long context output | Long context cached input | Long context 30m write |'
+                ' Long context 12h write |\n', ONE, (0, 1, 3, 2))}
+SECTION = r'\n'.join((
+    '', 'Standard', '<table>', 'Feature', 'Free Tier', 'Paid Tier, per 1M tokens in USD',
+    'Input price', r'[^$\n]*', ONE, r'Output price \(including thinking tokens\)', r'[^$\n]*', ONE,
+    'Context caching price', r'[^$\n]*', ONE,
+    r'Implicit caching only \(explicit caching is not supported\)\.',
+    '(?:Grounding with |</table>)'))
 
 
 def norm(name):
     return re.sub('[ .]+', '-', name.strip().lower())
 
 
-def sane(cells, one):
-    """The page may be cut off, or say something else tomorrow. Only what looks exactly as expected
-    is a price: a wrong one would take the place of the right one from before."""
-    found = [re.fullmatch(one, c) for c in cells]
-    if not all(found):
-        return None
-    read, written, new, again = prices = [float(m[1]) for m in found]
-    return dict(zip(KINDS, prices)) if 0 < again <= read <= min(new, written) else None
+def sane(*prices):
+    read, written, new, again = prices = [float(p) for p in prices]
+    return 0 < again <= read <= min(new, written) and dict(zip(KINDS, prices))
 
 
-def table(text, start, unit, one, *heads):
-    """{model: prices}. A second line for the same model is what it costs in a long chat."""
-    out, columns = {}, None
-    before, _, rest = text.partition(start)
-    for line in rest.split('\n') if unit in before else ():
-        cells = [c.strip() for c in line[1:-1].split('|')]
-        if not line.startswith('|'):
-            if columns:
-                break
-        elif columns is None:
-            if not set(heads) <= set(cells):
-                break
-            columns, width = [cells.index(h) for h in heads], len(cells)
-        elif line.endswith('|') and len(cells) == width:
-            name, prices = norm(cells[0].split('(')[0]), sane([cells[i] for i in columns], one)
-            if prices and name in out:
-                out[name]['long'] = prices['written']
-            elif prices:
-                out[name] = prices
+def table(text, start, one, where):
+    """{model: prices}. Two lines for the same model are a short chat and a long one."""
+    lines, out = {}, {}
+    whole = r'\| (\w[\w. -]*)' + LONG + (r' \| ' + one) * start.count(' | ') + r' \|'
+    for line in itertools.takewhile(lambda s: s[:1] == '|', text.partition(start)[2].split('\n')):
+        m = re.fullmatch(whole, line)
+        lines.setdefault(norm(re.split('[|(]', line[1:])[0]), []).append(
+            (m[2], sane(*(m[i + 3] for i in where))) if m else (None, None))
+    for name, found in lines.items():
+        lengths, prices = zip(*found)
+        if all(prices) and lengths in ((None,), ('up to', 'over')):
+            out[name] = dict(prices[0], **{'long': p['written'] for p in prices[1:]})
     return out
 
 
@@ -71,21 +71,16 @@ def sections(text):
     """The same from a page that has a part of its own for each model, with a table in HTML."""
     out = {}
     for part in text.split('\n## ')[1:]:
-        name = re.search(r'\{#([\w.-]+)\}', part.split('\n')[0])
-        usual, end, _ = part.partition('\nStandard\n')[2].partition('</table>')
-        if name and end and 'Paid Tier, per 1M tokens in USD\n' in usual:
-            rows = [re.findall(r'<t[dh]>\s*(.*?)\s*</t[dh]>', row, re.S)
-                    for row in usual.split('</tr>')]
-            last = {r[0]: r[-1] for r in rows if r}
-            read, written, again = (last.get(k, '') for k in ROWS)
-            prices = sane((read, written, read, again), '(?s)' + ONE + r'(?:[\s,].*)?')
-            if prices:
-                out[norm(name[1])] = prices
+        name, m = re.search(r'\{#([\w.-]+)\}$', part.split('\n')[0]), re.search(SECTION, part)
+        prices = name and m and sane(m[1], m[2], m[1], m[3])
+        if prices:
+            out[norm(name[1])] = prices
     return out
 
 
 def parse(maker, text):
-    text = text.replace('\r\n', '\n')
+    lines = (' '.join(line.split()) for line in text.split('\n'))
+    text = '\n'.join(s for s in lines if s and not re.fullmatch('</?(thead|tbody|tr|th|td)>', s))
     return table(text, *TABLES[maker]) if maker in TABLES else sections(text)
 
 

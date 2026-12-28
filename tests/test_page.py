@@ -403,13 +403,14 @@ class Script(unittest.TestCase):
                          (['claude', 'chatgpt', 'gemini'], [3] * len(m['rows'])))
         for i in range(3):
             column = [x for *_, cells in m['rows'] for x in cells[i]]
-            self.assertEqual([x['times'] for x in column if x['first']], [[1, 1]])
+            self.assertIn([1, 1], [x['times'] for x in column])      # the one to compare with
             self.assertEqual(column, sorted(column, key=lambda x: -x['times'][1]))      # dearest first
             for x in column:      # both prices say the same, so that one number is enough
                 self.assertAlmostEqual(float(x['price'][1]) / float(x['price'][0]), 5)
         self.js("""
             go("#models"); const table = id("texts").querySelector(".models"), of = name => table.querySelectorAll(".model").find(e => e.querySelector("b").textContent === name);
             same([id("prompts").hidden, id("fill").hidden, id("answer").textContent], [false, true, "该选哪个模型？"]);
+            same(table.querySelectorAll(".tag").length, 0);
             const firsts = table.querySelectorAll(".model").filter(e => e.querySelector(".tag")).map(e => e.querySelector(".rate").textContent);
             same(firsts, ["1×", "1×", "1×"]); same(of("Haiku 5.5").querySelector(".rate").textContent, "1/40 – 1/8×");
             refresh(data([p(), q], NOW + 60)); same(id("texts").querySelector(".models") === table, true);
