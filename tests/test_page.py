@@ -285,12 +285,23 @@ class Script(unittest.TestCase):
         self.js("""
             const w = (minutes, used, more) => ({ account: "claude", minutes, used, resets: NOW + 9000, at: NOW, ...more });
             const rows = quota => { refresh(data([proj("p", [agent(1, "a", { quota })])])); return id("accounts").querySelectorAll(".gauge").map(r => r.kids.length + r.kids[0].textContent + r.kids[2].textContent); };
-            same(rows([w(10080, 28), w(300, 65)]), ["45 小时65%", "4每周28%"]);      // the short one first, however they come
-            same(rows([w(300, 100), w(10080, 28)]), ["45 小时100%", "4每周28%"]);
-            same(rows([w(300, 65, { resets: NOW - 5 }), w(10080, 28, { resets: null })]), ["45 小时—", "4每周28%"]);
+            same(rows([w(10080, 28), w(300, 65)]), ["55 小时65%", "5每周28%"]);      // the short one first, however they come
+            same(rows([w(300, 100), w(10080, 28)]), ["55 小时100%", "5每周28%"]);
+            same(rows([w(300, 65, { resets: NOW - 5 }), w(10080, 28, { resets: null })]), ["55 小时—", "5每周28%"]);
             const says = (d, words) => { refresh(data([proj("p", [agent(1, "a", { quota: [w(300, 28, { resets: d / 1000 })] })])], d / 1000 - 60)); same([words, id("accounts").textContent.includes(words)], [words, true]); };
             says(new Date(2027, 1, 6, 9, 5).getTime(), "2月6日 周六 09:05 恢复");
             const d = new Date(); d.setHours(23, 9, 0, 0); says(d.getTime(), "今天 23:09 恢复"); d.setDate(d.getDate() + 1); says(d.getTime(), "明天 23:09 恢复");""")
+
+    def test_how_much_of_the_time_has_passed(self):
+        self.js("""
+            const says = (minutes, left, now = NOW) => { refresh(data([proj("p", [agent(1, "a", { quota: [{ account: "claude", minutes, used: 40, resets: left === null ? null : NOW + left, at: NOW }] })])], now));
+              const row = id("accounts").querySelector(".gauge"), line = row.querySelector("b"); return [row.kids[3].textContent, line && line.style.left, row.title.includes("竖线是时间")]; };
+            same(says(300, 3.75 * 3600), ["时间过了 25%", "25%", true]);
+            same(says(10080, 1.4 * 86400), ["时间过了 80%", "80%", true]);
+            same(says(300, 3.75 * 3600, NOW + 3600), ["时间过了 45%", "45%", true]);      // the same reading, an hour later
+            same(says(300, 5 * 3600), ["时间过了 0%", "0%", true]);
+            same(says(300, 5 * 3600 + 600), ["时间过了 0%", "0%", true]);      // its clock is a little ahead
+            same([says(300, -5), says(300, null)], [["", null, false], ["", null, false]]);      // nobody knows""")
 
     def test_words_to_copy_are_filled_in(self):
         self.js("""
@@ -452,8 +463,9 @@ class Script(unittest.TestCase):
             const w = used => ({ account: "小王", minutes: 10080, used, resets: NOW + 9000, at: NOW, warn: 95, full: 98 });
             const names = () => id("accounts").kids.map(k => k.kids[0].kids[0].textContent);
             refresh(data([proj("p", [agent(1, "小王", { quota: [w(99)] })]), proj("q", [agent(4, "小王", { quota: [w(98)] })])]));
-            same(names(), ["claude", "小王"]); same(id("accounts").textContent.includes("99%"), true);
-            go("#/q"); same(id("accounts").textContent.includes("99%"), false);
+            const used = () => id("accounts").querySelectorAll(".timed").map(r => r.kids[2].textContent);
+            same(names(), ["claude", "小王"]); same(used(), ["99%"]);
+            go("#/q"); same(used(), ["98%"]);
             id("accounts").querySelectorAll("button")[0].click(); settle(); same(posts.map(x => [x.do, x.to]), [["back", { account: "小王", project: "/q" }]]);""")
 
     def test_the_user_lets_them_go_on_past_the_line(self):
