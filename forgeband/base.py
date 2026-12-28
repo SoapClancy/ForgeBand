@@ -295,15 +295,17 @@ def shelf(root=None):
 
 
 def backups(folder, what):
-    """The copies this tool made, oldest first. By the time of the file: names follow the local
-    clock, which goes back an hour in autumn."""
+    """The copies this tool made, oldest first. By their number, not by any clock: that may be put
+    back, and the newest would go as the oldest. Those from before there were numbers are older."""
     out = []
     with contextlib.suppress(OSError):
         for name in os.listdir(folder):
-            if re.fullmatch(what + r'-\d{8}-\d{6}-\d{3}\.db', name):
-                with contextlib.suppress(OSError):
-                    out.append((os.lstat(os.path.join(folder, name)).st_mtime, name))
-    return [name for _, name in sorted(out)]
+            made = re.fullmatch(what + r'-(?:(\d{6,})-)?\d{8}-\d{6}-\d{3}\.db', name)
+            with contextlib.suppress(OSError):
+                if made:
+                    out.append((int(made[1] or 0), 0 if made[1] else os.lstat(
+                        os.path.join(folder, name)).st_mtime, name))
+    return [name for _, _, name in sorted(out)]
 
 
 def backup(db, root=None, keep=10):
@@ -311,7 +313,9 @@ def backup(db, root=None, keep=10):
     damaged database would push out the good copies. Only a complete one gets a real name.
     Returns what went wrong, if anything."""
     (folder, what), t = shelf(root), time.time()
-    name = time.strftime(what + '-%Y%m%d-%H%M%S-', time.localtime(t)) + '%03d.db' % (t % 1 * 1000)
+    last = re.match(what + r'-(\d{6,})-\d{8}-', ''.join(backups(folder, what)[-1:]))
+    name = '%s-%06d-%s-%03d.db' % (what, int(last[1]) + 1 if last else 1, time.strftime(
+        '%Y%m%d-%H%M%S', time.localtime(t)), t % 1 * 1000)      # the date is for people
     part = os.path.join(folder, 'part-%d-%s' % (os.getpid(), uuid.uuid4().hex))      # nobody has it
     if os.path.islink(folder):      # another project may use it too, and lose its copies here
         return '%s 是通到别处的链接，别的项目可能也在用。换成真的文件夹才备份' % folder
@@ -342,8 +346,15 @@ def backup_shared(every=4 * 3600):
     better than one. Who may not write it leaves it to the next. Returns what the user must hear."""
     folder, what = shelf()
     try:
-        last = [os.path.getmtime(os.path.join(folder, n)) for n in backups(folder, what)[-1:]]
-        if last and 0 <= time.time() - last[0] < every:      # one from the future does not count
+        os.makedirs(folder, exist_ok=True)
+        hold = os.open(local(), os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(hold, fcntl.LOCK_EX | fcntl.LOCK_NB)      # or another project is at it
+        ages = [time.time() - os.path.getmtime(os.path.join(folder, n))
+                for n in backups(folder, what)[-1:]]      # below 0: the clock was put back
+        if ages and 0 <= ages[0] < every or not os.access(folder, os.W_OK):
             return None
         with contextlib.closing(machine()) as db:
             return backup(db)
@@ -351,6 +362,8 @@ def backup_shared(every=4 * 3600):
         return None
     except sqlite3.DatabaseError as e:
         return '坏的是' + damaged(e)
+    finally:
+        os.close(hold)
 
 
 def damaged(why):

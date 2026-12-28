@@ -32,7 +32,7 @@ class Shared(Case):
     def saved(self):
         """Oldest first."""
         some = os.listdir(self.folder) if os.path.isdir(self.folder) else []
-        return sorted(n for n in some if re.fullmatch(r'machine-\d{8}-\d{6}-\d{3}\.db', n))
+        return sorted(n for n in some if re.fullmatch(r'machine-\d{6}-\d{8}-\d{6}-\d{3}\.db', n))
 
     def age(self, name, hours):
         t = time.time() - hours * HOUR
@@ -75,16 +75,17 @@ class Shared(Case):
     def test_only_ten_and_only_its_own(self):
         os.makedirs(self.folder)
         for n in range(12):
-            name = 'machine-20260101-0000%02d-000.db' % n
+            name = 'machine-%06d-20260101-000000-000.db' % (n + 1)
             open(os.path.join(self.folder, name), 'w').close()
-            self.age(name, 100 - n)
+            self.age(name, 100 + n)      # the clock went back all the time
         for name in ('我的.db', 'band-20260101-000000-000.db', 'part-1'):
             open(os.path.join(self.folder, name), 'w').close()
         self.age('part-1', 2)      # somebody was killed there
         self.close()
         saved = self.saved()
         self.assertEqual(len(saved), 10)
-        self.assertEqual(saved[0], 'machine-20260101-000003-000.db')
+        self.assertEqual(saved[0], 'machine-000004-20260101-000000-000.db')
+        self.assertTrue(saved[-1].startswith('machine-000013-'), saved)
         self.assertEqual(sorted(set(os.listdir(self.folder)) - set(saved)),
                          ['band-20260101-000000-000.db', '我的.db'])
 

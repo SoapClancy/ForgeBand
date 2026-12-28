@@ -87,6 +87,25 @@ class Backup(Case):
         for name in strange:
             self.assertTrue(os.path.exists(os.path.join(self.folder, name)), name)
 
+    def test_the_number_says_which_is_newer_and_no_clock(self):
+        os.makedirs(self.folder)
+        t = time.time()
+        for n in range(10):      # from before there were numbers, and from the future
+            path = os.path.join(self.folder, 'band-20991231-2359%02d-000.db' % n)
+            open(path, 'w').close()
+            os.utime(path, (t + 9e6 + n,) * 2)
+        db = self.db()
+        for n in range(1, 13):      # every time the clock was put back by a day
+            with mock.patch.object(self.base.time, 'time', return_value=t - n * 86400):
+                self.assertIsNone(self.base.backup(db, self.project))
+            new, = [x for x in self.saved() if x.startswith('band-%06d-' % n)]      # it stays
+            os.utime(os.path.join(self.folder, new), (t - n * 86400,) * 2)
+            self.assertEqual(len(self.saved()), 10)
+        db.close()
+        self.assertEqual([int(x[5:11]) for x in self.saved()], list(range(3, 13)))
+        out = str(self.base.broken(self.project, 'x'))
+        self.assertEqual(re.findall(r'band-0+(\d+)-', out), [str(n) for n in range(12, 2, -1)])
+
     def test_a_damaged_database_does_not_push_out_good_copies(self):
         self.close()
         good = self.saved()
