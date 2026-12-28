@@ -101,15 +101,16 @@ class App(Case):
     def test_it_is_made_once_and_again_when_it_changed(self):
         """Made for real, but never started: that would show something."""
         with mock.patch.dict(os.environ, BAND_LOCAL=self.folder('local')):
-            path = _notice.app()
+            path = _notice.app()      # to read the whole app would make the system remember it
+            inside = os.path.join(path, 'Contents', 'Resources', 'Scripts', 'main.scpt')
             subprocess.run(['codesign', '--verify', path], check=True)
-            script = subprocess.run(['osadecompile', path], check=True, stdout=subprocess.PIPE)
+            script = subprocess.run(['osadecompile', inside], check=True, stdout=subprocess.PIPE)
             self.assertIn('display notification', script.stdout.decode())
             with mock.patch.object(_notice, 'run', side_effect=AssertionError('made again')):
                 self.assertEqual(_notice.app(), path)
             with mock.patch.object(_notice, 'SCRIPT', 'on run\n\tbeep 0\nend run\n'):
                 _notice.app()
-            script = subprocess.run(['osadecompile', path], check=True, stdout=subprocess.PIPE)
+            script = subprocess.run(['osadecompile', inside], check=True, stdout=subprocess.PIPE)
             self.assertNotIn('display', script.stdout.decode())
 
 
