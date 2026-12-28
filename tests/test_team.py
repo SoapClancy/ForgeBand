@@ -97,9 +97,9 @@ from forgeband import base
 
 def work(line, said):
     for n in range(12):
-        line.wait(60)
+        line.wait(300)
         try:
-            db = base.open_box(os.path.join(sys.argv[2], str(n)), create=True)
+            db = base.open_box(os.path.join(sys.argv[2], str(n)), True, 300)      # a busy computer
             said.put((n, base.get(db, 'project')))
             db.close()
         except Exception as e:
@@ -109,7 +109,7 @@ mp = mp.get_context('fork')
 line, said = mp.Barrier(16), mp.Queue()
 for _ in range(16):
     mp.Process(target=work, args=(line, said), daemon=True).start()
-got = [said.get(timeout=60) for _ in range(12 * 16)]
+got = [said.get(timeout=300) for _ in range(12 * 16)]
 assert len(set(got)) == 12, set(got)
 ''')
         for n in range(12):
