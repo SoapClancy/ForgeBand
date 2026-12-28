@@ -36,14 +36,14 @@ The following table shows pricing for all models:
 COLUMNS = ('| Model | Short context input | Short context output | Short context cached input |'
            ' Short context 30m write | Short context 12h write | Long context input |\n'
            '| --- | --- | --- | --- | --- | --- | --- |\n')
-CHATGPT = ('# Pricing\n\n### Fast pricing data\n\n' + COLUMNS +
+CHATGPT = ('# Pricing\n\nPrices per 1M tokens.\n\n### Fast pricing data\n\n' + COLUMNS +
            '| gpt-6.3-astra | $16.00 | $80.00 | $0.80 | $20.00 | $40.00 | $32.00 |\n\n'
            '### Standard pricing data\n\n' + COLUMNS +
            '| gpt-6.3-astra | $8.00 | $40.00 | $0.40 | $10.00 | $20.00 | $16.00 |\n')
 
 
 def section(title, name, *prices):
-    return '\n## %s {#%s}\n\nWords.\n\nStandard\n\n<table>\n<tr>\n<th>\n\nPaid\n\n</th>\n</tr>\n' % (
+    return '\n## %s {#%s}\n\nWords.\n\nStandard\n\n<table>\n<tr>\n<th>\n\nPaid Tier, per 1M tokens in USD\n\n</th>\n</tr>\n' % (
         title, name) + ''.join('<tr>\n<td>\n\n%s\n\n</td>\n<td>\n\nNot available\n\n</td>\n<td>\n\n'
                                '%s\n\n</td>\n</tr>\n' % x for x in zip((
                                    'Input price', 'Output price (including thinking tokens)',
@@ -99,6 +99,28 @@ class Pages(Case):
         with mock.patch.object(_prices, 'fetch', side_effect=OSError('no network')):
             _prices.keep()
         self.assertEqual(_prices.load(), was)
+
+    def test_cut_off_anywhere(self):
+        """Half a price is no price: $1 of $15.00."""
+        for maker, text in ALL.items():
+            whole = _prices.parse(maker, text)
+            for i in range(len(text)):
+                for name, prices in _prices.parse(maker, text[:i]).items():
+                    self.assertEqual(dict(whole[name], long=0), dict(prices, long=0), (maker, i))
+
+    def test_what_looks_different_is_not_guessed_at(self):
+        for maker, was, now in (
+                ('claude', '$20 / MTok', '$0.02 / KTok'), ('claude', '$20 / MTok', '$20'),
+                ('claude', '$20 / MTok', '€20 / MTok'), ('claude', '$20 / MTok', '$20,5 / MTok'),
+                ('claude', '$20 / MTok', '$20 / MTok (from $15 on)'), ('claude', '$20 / MTok', '$2000 / MTok'),
+                ('claude', '$20 / MTok', '$2 / MTok'), ('claude', '$0.20 / MTok', '$20 / MTok'),
+                ('chatgpt', 'per 1M tokens', 'per 1K tokens'), ('chatgpt', '| $40.00 |', '| $40.00 | $1 |'),
+                ('chatgpt', 'Short context output', 'Short context output, per 1K'),
+                ('gemini', 'per 1M tokens', 'per 1K tokens'), ('gemini', '$15.00', '$15.00000'),
+                ('gemini', 'Output price', 'Output price, new')):
+            first = next(iter(_prices.parse(maker, ALL[maker])))
+            self.assertIn(was, ALL[maker])
+            self.assertNotIn(first, _prices.parse(maker, ALL[maker].replace(was, now)), (was, now))
 
     def when(self):
         return base.now()

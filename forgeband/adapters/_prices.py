@@ -17,43 +17,53 @@ OLD = 6 * 3600
 PAGES = {'claude': 'https://platform.claude.com/docs/en/about-claude/pricing.md',
          'chatgpt': 'https://developers.openai.com/api/docs/pricing.md',
          'gemini': 'https://aistudio.google.com/docs/pricing.md'}
-# Where the usual prices begin, and the columns for: read, written, read anew, read again. What a
-# chat reads anew it nearly always keeps for its next step, and keeping it has a price of its own.
-TABLES = {'claude': ('\n## Model pricing\n', 'Base input', 'Output', '1h cache', 'Cache hits'),
-          'chatgpt': ('\n### Standard pricing data\n', 'Short context input',
-                      'Short context output', 'Short context 30m', 'Short context cached')}
+# Where the usual prices begin, what must be said before them, what one looks like, and the columns
+# for: read, written, read anew, read again. What a chat reads anew it nearly always keeps for its
+# next step, and keeping it has a price of its own.
+ONE = r'\$(\d{1,3}(?:\.\d{1,4})?)'
+TABLES = {'claude': ('\n## Model pricing\n', '', ONE + r' / MTok(?:<sup>\d</sup>)?',
+                     'Base input tokens', 'Output tokens', '1h cache writes',
+                     'Cache hits and refreshes'),
+          'chatgpt': ('\n### Standard pricing data\n', 'Prices per 1M tokens.', ONE,
+                      'Short context input', 'Short context output', 'Short context 30m write',
+                      'Short context cached input')}
 KINDS = ('read', 'written', 'new', 'again')
+ROWS = ('Input price', 'Output price (including thinking tokens)', 'Context caching price')
 
 
 def norm(name):
     return re.sub('[ .]+', '-', name.strip().lower())
 
 
-def dollars(cell):
-    found = re.search(r'\$(\d+(?:\.\d+)?)', cell)
-    return float(found[1]) if found else None
+def sane(cells, one):
+    """The page may be cut off, or say something else tomorrow. Only what looks exactly as expected
+    is a price: a wrong one would take the place of the right one from before."""
+    found = [re.fullmatch(one, c) for c in cells]
+    if not all(found):
+        return None
+    read, written, new, again = prices = [float(m[1]) for m in found]
+    return dict(zip(KINDS, prices)) if 0 < again <= read <= min(new, written) else None
 
 
-def table(text, start, *heads):
+def table(text, start, unit, one, *heads):
     """{model: prices}. A second line for the same model is what it costs in a long chat."""
     out, columns = {}, None
-    for line in text.partition(start)[2].split('\n'):
-        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+    before, _, rest = text.partition(start)
+    for line in rest.split('\n') if unit in before else ():
+        cells = [c.strip() for c in line[1:-1].split('|')]
         if not line.startswith('|'):
             if columns:
                 break
         elif columns is None:
-            columns = [next((i for i, c in enumerate(cells) if c.startswith(h)), None)
-                       for h in heads]
-            if None in columns:
-                return {}
-        elif len(cells) > max(columns):
-            prices = [dollars(cells[i]) for i in columns]
-            name = norm(cells[0].split('(')[0])
-            if all(prices) and name in out:
-                out[name]['long'] = prices[1]
-            elif all(prices):
-                out[name] = dict(zip(KINDS, prices))
+            if not set(heads) <= set(cells):
+                break
+            columns, width = [cells.index(h) for h in heads], len(cells)
+        elif line.endswith('|') and len(cells) == width:
+            name, prices = norm(cells[0].split('(')[0]), sane([cells[i] for i in columns], one)
+            if prices and name in out:
+                out[name]['long'] = prices['written']
+            elif prices:
+                out[name] = prices
     return out
 
 
@@ -62,11 +72,15 @@ def sections(text):
     out = {}
     for part in text.split('\n## ')[1:]:
         name = re.search(r'\{#([\w.-]+)\}', part.split('\n')[0])
-        rows = part.partition('\nStandard\n')[2].partition('</table>')[0].split('</tr>')
-        prices = [next((dollars(r) for r in rows if head in r), None)
-                  for head in ('Input price', 'Output price', 'Context caching price')]
-        if name and all(prices):
-            out[norm(name[1])] = dict(zip(KINDS, (*prices[:2], prices[0], prices[2])))
+        usual, end, _ = part.partition('\nStandard\n')[2].partition('</table>')
+        if name and end and 'Paid Tier, per 1M tokens in USD\n' in usual:
+            rows = [re.findall(r'<t[dh]>\s*(.*?)\s*</t[dh]>', row, re.S)
+                    for row in usual.split('</tr>')]
+            last = {r[0]: r[-1] for r in rows if r}
+            read, written, again = (last.get(k, '') for k in ROWS)
+            prices = sane((read, written, read, again), '(?s)' + ONE + r'(?:[\s,].*)?')
+            if prices:
+                out[norm(name[1])] = prices
     return out
 
 
