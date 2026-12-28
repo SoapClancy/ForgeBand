@@ -354,6 +354,8 @@
 "接了任务 %d": "Claimed task %d",
 "接了这个任务": "claimed the task",
 "接替 %s": "Took over from %s",
+"撤不了：它已经看到了，或者已经撤回过": "Could not take it back: the agent has seen it, or it was taken back before",
+"撤回了": "taken back",
 "收信": "get your letters",
 "收信不通": "gets no mail",
 "收信通": "gets mail",

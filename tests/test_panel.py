@@ -369,6 +369,49 @@ class Naming(Panel):
         self.assertEqual(len(self.look(agent=1)['talk']), 2)
         self.assertIn('回同伴', self.b.run('inbox'))
 
+    def test_what_it_has_not_seen_can_be_taken_back(self):
+        talk = lambda n=1: [(m['body'], m['state'], m['unseen']) for m in self.look(agent=n)['talk']]
+        last = lambda: self.one('SELECT max(id) FROM messages')[0]
+        back = lambda n, *who: self.do('unsend', project=self.project, agents=[*who], letter=n)
+        self.do('send', '删掉旧图', project=self.project, agents=[1])
+        self.assertEqual(talk(), [('删掉旧图', '还没看', True)])
+        self.assertIn('撤不了', back(last(), 2)['bad'][0])      # it went to the other one
+        self.assertEqual(back(last(), 1), {'done': ['project'], 'bad': []})
+        self.assertEqual(talk(), [('删掉旧图', '撤回了', False)])
+        self.assertEqual(self.project_data()['sent'][0]['to'][0]['state'], '撤回了')
+        self.assertEqual(self.project_data()['agents'][0]['unread'], 0)
+        self.assertNotIn('删掉旧图', self.a.run('inbox'))
+        self.assertIn('撤不了', back(last(), 1)['bad'][0])
+
+        self.do('send', '画新图', project=self.project, agents=[1])
+        self.assertIn('画新图', self.a.run('inbox'))      # before the page was drawn again
+        self.assertIn('撤不了', back(last(), 1)['bad'][0])
+        self.assertEqual(talk()[-1], ('画新图', '看到了', False))
+
+        self.do('send', '都停一下', project=self.project)      # to all of them
+        self.assertFalse(talk()[-1][2] or talk(2)[-1][2])
+        self.assertIn('撤不了', back(last(), 1)['bad'][0])
+        self.assertIn('都停一下', self.a.run('inbox'))
+        for bad in ({'letter': 1}, {'agents': [1]}, {'agents': [1, 2], 'letter': 1},
+                    {'agents': [1], 'letter': '1'}):
+            self.assertIn('看不懂', self.do('unsend', project=self.project, **bad)['error'])
+
+    def test_what_was_taken_back_stays_so_for_a_successor(self):
+        for text in ('第一句', '第二句'):
+            self.do('send', text, project=self.project, agents=[1])
+        first = self.one("SELECT min(id) FROM messages WHERE kind = 'user'")[0]
+        self.do('unsend', project=self.project, agents=[1], letter=first)
+        self.a.run('leave', '换人')
+        c = self.chat('acme-3')
+        c.run('join', '--takeover', self.a.name)
+        now = [(m['id'], m['unseen']) for m in self.look(agent=3)['talk']]
+        self.assertEqual(now, [(first + 1, True)])
+        self.assertIn('撤不了', self.do('unsend', project=self.project, agents=[1], letter=first + 1).get(
+            'bad', ['撤不了'])[0])      # that one is gone
+        self.assertEqual(self.do('unsend', project=self.project, agents=[3], letter=first + 1)['bad'], [])
+        self.assertNotIn('第', self.one("SELECT group_concat(body) FROM mailbox WHERE fresh AND kind = "
+                                       "'user'")[0] or '')
+
     def test_the_tool_wants_no_answer(self):
         self.a.run('task', 'add', '画图')
         self.a.run('task', 'claim', 1)

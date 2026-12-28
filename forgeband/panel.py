@@ -218,23 +218,38 @@ def look(root, agent=None, task=None):
                                           " 'closed', id", task)])
 
 
+def unseen():
+    """SQL: a letter `m` the user wrote to one agent only, and that one has not read it. What the
+    tool tells for the user was decided, and what went to several is not taken back from one."""
+    return """m.kind = 'user' AND l.state IN ('stored', 'notified') AND NOT %s AND (SELECT count(*)
+        FROM letters WHERE message = m.id AND state != 'dropped') = 1""" % base.begins(
+            '你申请用「%s」，用户说%s', '留言板第 %d 条「%s」，%s 写的。\n用户%s%s\n回在那里他才看得到：band '
+            'board answer %d "…"，做完、换上了再加 --done')
+
+
+# how far a letter got; one that was taken back has a time, one that a successor took over has none
+FATE = "CASE WHEN l.state = 'dropped' AND l.handled THEN 'back' ELSE l.state END AS state"
+
+
 def fate(db, a, state):
     """How far a letter of the user got with one agent."""
     wait = quota.until(db, a)
-    return {'read': tr('看到了'), 'handled': tr('它说办完了'), 'dropped': tr('不用了')}.get(
+    return {'read': tr('看到了'), 'handled': tr('它说办完了'), 'dropped': tr('不用了'),
+            'back': tr('撤回了')}.get(
         state, tr('等额度，预计 %s') % base.clock(wait) if wait else tr('它停着，继续以后才看') if mail.paused(
             db, a) else tr('还没看')) + (
-            tr('，但它走了') if a['left_at'] and state not in ('handled', 'dropped') else '')
+            tr('，但它走了') if a['left_at'] and state not in ('handled', 'dropped', 'back') else '')
 
 
 def talk(db, a):
     """What the user and this agent wrote to each other here. An answer is nobody's letter."""
     return [{'id': m['id'], 'at': m['created'], 'body': m['body'] or tr('（内容已经清理了）'),
-             'mine': bool(m['sender']), 'state': '' if m['sender'] else fate(db, a, m['state'])}
-            for m in rows(db, """SELECT m.*, l.state FROM messages m
+             'mine': bool(m['sender']), 'state': '' if m['sender'] else fate(db, a, m['state']),
+             'unseen': bool(m['unseen']), 'back': m['state'] == 'back'}
+            for m in rows(db, """SELECT m.*, %s, %s AS unseen FROM messages m
                 LEFT JOIN letters l ON l.message = m.id AND l.recipient = ?1
                 WHERE m.kind = 'user' AND l.state IS NOT NULL OR m.id IN (SELECT id FROM
-                messages WHERE %s) ORDER BY m.id DESC LIMIT 40""" % ANSWER, a['id'])][::-1]
+                messages WHERE %s) ORDER BY m.id DESC LIMIT 40""" % (FATE, unseen(), ANSWER), a['id'])][::-1]
 
 
 def sent(db):
@@ -242,7 +257,7 @@ def sent(db):
     out = []
     for m in rows(db, "SELECT * FROM messages WHERE kind = 'user' ORDER BY id DESC LIMIT 3"):
         to = []
-        for r in rows(db, 'SELECT a.*, l.state FROM letters l JOIN agents a ON a.id = l.recipient'
+        for r in rows(db, 'SELECT a.*, ' + FATE + ' FROM letters l JOIN agents a ON a.id = l.recipient'
                           ' WHERE l.message = ? ORDER BY a.id', m['id']):
             to.append({'name': r['name'], 'state': fate(db, r, r['state'])})
         out.append({'at': m['created'], 'body': m['body'], 'to': to})
@@ -361,6 +376,12 @@ def act(do, to, body):
                             raise Stop(tr('额度还没到提醒线，或者已经真的用完：放行没有用'))
                     elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
+                    elif do == 'unsend':      # reading takes the same lock: one of them is first
+                        if not db.execute("""UPDATE letters SET state = 'dropped', handled = ? WHERE
+                                recipient = ? AND message IN (SELECT m.id FROM messages m JOIN
+                                letters l ON l.message = m.id WHERE m.id = ? AND %s)""" % unseen(), (
+                                    now(), ids[0], to['letter'])).rowcount:
+                            raise Stop(tr('撤不了：它已经看到了，或者已经撤回过'))
                     elif do == 'stop' and 'known' in to and (new := [
                             a['name'] for a in people.team(db) if not mail.paused(db, a)
                             and a['id'] in ids and a['id'] not in to['known']]):
@@ -378,7 +399,7 @@ def act(do, to, body):
                 bad.append(tr('%s（选的人里有 %d 个已经不在了）') % (name, len(to['agents']) - len(ids)))
         except (Stop, sqlite3.Error) as e:
             why = tr('正被别的程序占着，过一会儿再点一次') if 'locked' in str(e) else str(e).split('\n')[0]
-            bad.append(why if do == 'name' else tr('%s（%s）') % (name, why))
+            bad.append(why if do in ('name', 'unsend') else tr('%s（%s）') % (name, why))
     clicked.set()      # waking takes a while, and the user should not have to wait for it
     return out, bad
 
@@ -540,13 +561,15 @@ class Page(http.server.BaseHTTPRequestHandler):
                 told = device.decide(int(ask['to']['ask']), ask['to'].get('state'))
                 clicked.set()
                 return self.reply(200, {'done': [told], 'bad': []})
-            if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass'):
+            if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass', 'unsend'):
                 raise ValueError(ask['do'])
             to = ask.get('to') or {}
             to, = to if isinstance(to, list) else [to]      # one project: they are independent
-            if set(to) - {'project', 'agents', 'account', 'known'} or not to.get('project') and (
-                    ask['do'] != 'back' or 'agents' in to) or ask['do'] == 'name' and len(
-                        to.get('agents', 'x')) != 1:
+            one_of = {'name': len(to.get('agents', 'x')) == 1, 'unsend': len(
+                to.get('agents', '')) == 1 and isinstance(to.get('letter'), int)}
+            if set(to) - {'project', 'agents', 'account', 'known', 'letter'} or not to.get(
+                    'project') and (ask['do'] != 'back' or 'agents' in to) or not one_of.get(
+                        ask['do'], True):
                 raise ValueError(tr('没说清是哪个项目的谁'))
             if not body and (ask['do'] == 'send' or ask['do'] == 'name' and 'agents' in to):
                 return self.reply(400, {'error': tr('还没写内容')})

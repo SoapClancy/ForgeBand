@@ -249,7 +249,8 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .said + .stamp { margin-top: 3px; font-size: 12px; color: var(--faint); }
 .user { align-self: flex-end; max-width: 85%; }
 .user .said { background: var(--quiet); border-radius: 20px; padding: 9px 16px; }
-.user .stamp { text-align: right; padding-right: 8px; }
+.user .stamp { text-align: right; padding-right: 8px; } .stamp .link { font-size: inherit; color: var(--soft); }
+.back .said { color: var(--faint); text-decoration: line-through; }
 #side form.box { margin: 0 16px 16px; box-shadow: none; } #side .foot { flex-wrap: nowrap; }
 @media (min-width: 1200px) { body.beside main { margin-right: 480px; margin-left: auto; } }
 @media (min-width: 1200px) and (max-width: 1500px) { body.beside .map { column-gap: 48px; } }
@@ -641,7 +642,7 @@ const list = (title, rows) => h("section", "", h("h3", "", title), h("ul", "", r
 function kept(p, now) {
   const lists = Object.entries(p.kept).filter(([, titles]) => titles.length);
   if (p.disputes.length) lists.push([T("有分歧"), p.disputes.map(d => [d.title, d.says.map(s => h("span", "small", T`${s.who}：${s.body}`))])]);
-  if (p.sent.length) lists.push([T("你发过的"), p.sent.map(m => [m.body, h("span", "small", [ago(now - m.at), m.to.map(t => t.name + " " + t.state).join(T("、"))].join(T("，")))])]);
+  if (p.sent.length) lists.push([T("你最近发的"), p.sent.map(m => [m.body, h("span", "small", [ago(now - m.at), m.to.map(t => t.name + " " + t.state).join(T("、"))].join(T("，")))])]);
   return lists.length ? fold("kept" + p.path, "more", h("summary", "chevron", T`记着的：${lists.map(([k, r]) => k + " " + r.length).join(T("，"))} `), h("div", "lists", lists.map(([k, r]) => list(k, k === "Done" && r.length > 9 ? [...r.slice(0, 8), T`更早的还有 ${r.length - 8} 条`] : r))), false) : null;
 }
 const MOODS = { bad: T("有事没做完"), busy: T("在干活"), lost: T("说不准"), wait: T("在等"), idle: T("空闲"), off: T("停着") };
@@ -768,7 +769,8 @@ function side() {
     return;
   }
   if (!a || !full || !full.talk) { talk.replaceChildren(); return; }
-  talk.replaceChildren(...full.talk.length ? full.talk.map(m => h("div", m.mine ? "" : "user", h("div", "said", m.body), h("div", "stamp", [clock(m.at), m.state].filter(Boolean).join(T("，")))))
+  talk.replaceChildren(...full.talk.length ? full.talk.map(m => h("div", m.mine ? "" : m.back ? "user back" : "user", h("div", "said", m.body),
+    h("div", "stamp", [clock(m.at), m.state].filter(Boolean).join(T("，")), m.unseen && ["　", button(T("撤回"), () => act("unsend", { ...it(), letter: m.id }, "", $("told")), "link", "unsend" + m.id)])))
     : [h("div", "none", !a.reach ? T("它现在没在收信，写了会先存着。") : a.proven ? T("写给它会叫醒它，它回的话也出现在这里。") : T("写给它会去叫它，叫不叫得醒还没试过，它回的话也出现在这里。"))]);
   if (low) talk.scrollTop = talk.scrollHeight;
   const key = keyOf(p, a);
@@ -861,8 +863,8 @@ async function act(what, to, body, where) {
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
-    const good = { send: T("发出去了。"), stop: T("叫停了。正在干的那一步做完才会停。"), continue: T("可以继续了。"), back: T("记下了。"), pass: T("放行了，到线也接着干。"), board: T("记下了。"), ask: T("告诉它了。"), choose: T("换好了。"), name: T("改好了。") }[what];
-    words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board", "ask", "choose"].includes(what) ? "" : T("没成功的：")) + d.bad.join(T("、")) : "");
+    const good = { send: T("发出去了。"), stop: T("叫停了。正在干的那一步做完才会停。"), continue: T("可以继续了。"), back: T("记下了。"), pass: T("放行了，到线也接着干。"), board: T("记下了。"), ask: T("告诉它了。"), choose: T("换好了。"), name: T("改好了。"), unsend: T("撤回了，它看不到这句了。") }[what];
+    words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board", "ask", "choose", "unsend"].includes(what) ? "" : T("没成功的：")) + d.bad.join(T("、")) : "");
     return !d.error && d.done.length > 0;
   } catch (e) {
     return false;

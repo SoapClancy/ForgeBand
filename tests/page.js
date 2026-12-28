@@ -59,6 +59,7 @@ globalThis.copied = [];
 globalThis.navigator = { clipboard: { writeText: async t => { globalThis.copied.push(t); } } };
 globalThis.sims = null;        // what /sims answers
 globalThis.looks = 0;
+globalThis.talk = [];         // what /look answers
 globalThis.world = null;       // what /data answers
 globalThis.answer = () => ({ done: ["p"], bad: [] });      // what /do answers
 globalThis.run = "{{RUN}}";      // which dashboard answers; the page is of this one
@@ -74,7 +75,7 @@ const answers = async (url, o) => {
   if (url === "/sims") { globalThis.looks++; return { ok: !!globalThis.sims, json: async () => globalThis.sims }; }
   if (url === "/prompts") return { ok: true, json: async () => WORDS };
   if (url === "/do") { const b = JSON.parse(o.body); globalThis.posts.push(b); const r = globalThis.answer(b); return { ok: true, json: async () => r }; }
-  return { ok: true, json: async () => ({ talk: [], changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], body: "", story: [], issues: [], id: 1 }) };
+  return { ok: true, json: async () => ({ talk: globalThis.talk, changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], body: "", story: [], issues: [], id: 1 }) };
 };
 const NOW = 1800000000;
 const agent = (id, name, more) => Object.assign({ id, name, provider: "claude", roles: ["开发"], mood: "idle", words: "空闲，叫得醒", quiet: 5, paused: false, reach: true, proven: true, unread: 0, woken: 0, account: "claude", joined: NOW, said: 0, about: {}, quota: [], doing: [] }, more);

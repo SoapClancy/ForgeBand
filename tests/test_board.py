@@ -69,6 +69,23 @@ class Board(Panel):
         self.assertNotIn('有人回了', self.a.run('inbox').replace('留言板第', ''))
         self.assertEqual(self.x.run('board', 'list').count('下一版改'), 1)
 
+    def test_what_the_user_decided_is_not_taken_back_as_a_letter(self):
+        """The tool told it in the user's name; the decision would stand all the same."""
+        self.env['BAND_XCRUN'] = '/usr/bin/false'
+        self.show()
+        for n, tongue in enumerate(('zh', 'en'), 1):
+            with open(os.path.join(self.env['BAND_LOCAL'], 'settings.json'), 'w') as f:
+                json.dump({'language': tongue}, f)
+            self.x.run('board', 'say', (LIST, 'The numbers on the map are too small')[n - 1])
+            self.rule(n, '好', 'yes')
+            self.a.run('device', 'ask', 'iPhone SE iOS 26.%d' % n, '--for', 'small screen')
+            for do, to in (('ask', {'ask': n, 'state': 'no'}), ('send', {
+                    'project': self.project, 'agents': [1]})):
+                self.ask('/do', 'POST', json.dumps({'do': do, 'body': 'hello', 'to': to}).encode(),
+                         X_Band=self.key)
+            talk = self.look(agent=1)['talk'][-3:]
+            self.assertEqual([m['unseen'] for m in talk], [False, False, True], talk)
+
     def test_a_broken_board_keeps_nobody_from_its_letters(self):
         self.x.run('board', 'say', LIST)
         self.y.run('send', '--to', self.x.name, '看一下')

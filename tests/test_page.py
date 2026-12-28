@@ -176,6 +176,20 @@ class Script(unittest.TestCase):
             refresh(data([proj("p", [B, agent(3, "claude-d")]), q])); send(id("body"));
             same(posts.map(x => x.to), [[{ project: "/p", agents: [2] }]]);""")
 
+    def test_only_what_it_has_not_seen_can_be_taken_back(self):
+        self.js("""
+            const m = (id, more) => ({ id, at: NOW, body: "第" + id + "句", mine: false, state: "看到了", unseen: false, back: false, ...more });
+            globalThis.talk = [m(5), m(6, { mine: true, state: "" }), m(7, { state: "撤回了", back: true }), m(8, { state: "还没看", unseen: true })];
+            open("/p", 1);
+            const lines = () => id("talk").kids.map(k => [k.className, k.querySelectorAll("button").map(b => b.textContent)]);
+            same(lines(), [["user", []], ["", []], ["user back", []], ["user", ["撤回"]]]);
+            id("line").value = "别的话"; id("talk").querySelector("button").click(); settle();
+            same(posts, [{ do: "unsend", to: { project: "/p", agents: [1], letter: 8 }, body: "" }]);
+            same([id("line").value, id("told").textContent], ["别的话", "撤回了，它看不到这句了。"]);
+            globalThis.answer = () => ({ done: [], bad: ["撤不了：它已经看到了"] });
+            id("talk").querySelector("button").click(); settle();
+            same(id("told").textContent, "撤不了：它已经看到了");""")
+
     def test_half_a_reply_waits_for_its_own_chat(self):
         self.js("""
             open("/p", 1); id("line").value = "写了一半";
