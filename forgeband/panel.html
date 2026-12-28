@@ -99,7 +99,6 @@ h3 { font-size: 13px; font-weight: 500; margin: 0; color: var(--faint); }
 #roles .pill[aria-pressed=true] { background: var(--quiet); color: var(--ink); }
 .role, .tag { display: inline-block; font-size: 13px; padding: 0 9px; border-radius: 999px; background: var(--quiet); color: var(--soft); margin-right: 4px; white-space: nowrap; }
 .tag.news { background: var(--blue); color: var(--page); }
-.tag.lead { flex: none; margin: 0 0 0 8px; background: none; box-shadow: inset 0 0 0 1px var(--good); color: var(--good); }
 /* a project: who is there, who does what for whom, what happened last */
 .project { margin-top: 22px; }
 summary { list-style: none; cursor: pointer; }
@@ -576,7 +575,7 @@ function row(p, a) {
   const first = h("td", "", box), it = a.hands.find(x => x.at), many = things(p, a).length;
   first.addEventListener("click", e => { e.stopPropagation(); if (e.target === first) toggle([key]); });
   const tr = h("tr", (box.checked ? "picked " : "") + (a === front(p) ? "shown" : ""), first,
-    h("td", "", h("div", "named", face(a.name), button(a.name, e => { e.stopPropagation(); talkTo(p, a); }, "link name", "agent" + key), p.tasks.some(t => t.owner === a.name) ? h("span", "tag lead", T("负责人")) : null)),
+    h("td", "", h("div", "named", face(a.name), button(a.name, e => { e.stopPropagation(); talkTo(p, a); }, "link name", "agent" + key))),
     h("td", "c-role", rolesOf(a).map(r => h("span", "role", r))), h("td", "small", runs(a)),
     h("td", "", h("div", "now", mark(a.mood), h("span", "", a.words, a.unread && !a.reach ? h("span", "small", T`　${a.unread} 封信没读`) : null,
       full ? h("span", "tag", T`上下文 ${a.about.context}%`) : null, a.said > (read[key] || 0) ? h("span", "tag news", T("回你话了")) : null,
