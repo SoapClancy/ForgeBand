@@ -9,7 +9,7 @@ from unittest import mock
 from test_panel import Panel
 from util import START, Case, until
 
-from forgeband import base, spent
+from forgeband import base, panel, spent
 from forgeband.adapters import chatgpt, generic
 
 OPUS, SONNET = ('claude-opus-5-6', 'xhigh'), ('claude-sonnet-5-6', 'medium')
@@ -411,6 +411,20 @@ class Spent(Case):
                 spent.keep(root, True)
         self.assertEqual(sorted(seen[:3]), [1, 2, 3])
         self.assertEqual(seen[3:], seen[:3])      # the one that waited longest is next
+
+    def test_no_wake_up_waits_for_the_counting(self):
+        with mock.patch.object(panel.mail, 'aside', side_effect=[None, StopIteration]) as wake, \
+                mock.patch.object(panel, 'clicked'), mock.patch.object(spent, 'keep') as keep:
+            self.assertRaises(StopIteration, panel.carry)
+        self.assertEqual((wake.call_count, keep.call_count), (2, 0))
+
+    def test_only_a_page_that_somebody_sees_has_it_counted(self):
+        asked = mock.Mock()
+        with mock.patch.object(panel, 'watched') as watched, mock.patch.object(panel, 'data'):
+            for asked.path, n in (('/data?away', 0), ('/data', 1)):
+                panel.Page.do_GET(asked)
+                self.assertEqual(watched.set.call_count, n)
+        self.assertEqual([c[0][0] for c in asked.reply.call_args_list], [200, 200])
 
     def test_a_chat_that_nobody_can_read(self):
         self.begin()

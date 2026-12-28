@@ -198,24 +198,24 @@ class Script(unittest.TestCase):
             T.hide(); row("a").querySelector(".name").click(); settle(); same([now()[1], id("side").hidden], [["a"], false]);
             T.hide(); row("b").click(); refresh(data([proj("p", [both()[0]], work)])); same(now(), first);      // it left""")
 
-    def test_what_it_is_doing_and_who_has_a_task(self):
+    def test_what_it_is_doing(self):
         self.js("""
             const hand = (text, more) => Object.assign({ job: null, text, who: "a", task: null, do: "在办来信", at: NOW }, more);
-            const said = (more, tasks) => { refresh(data([proj("p", [agent(1, "a", more)], { tasks: tasks || [] })])); const r = document.querySelectorAll("tr").find(r => r.querySelector(".name")); return [r.querySelector(".now").textContent, !!r.querySelector(".lead")]; };
+            const said = (more, tasks) => { refresh(data([proj("p", [agent(1, "a", more)], { tasks: tasks || [] })])); const r = document.querySelectorAll("tr").find(r => r.querySelector(".name")); return r.querySelector(".now").textContent; };
             const busy = { mood: "busy", words: "在干活" }, off = { mood: "off", words: "歇着" };
-            same(said(busy), ["在干活没登记在做什么", false]);      // nobody noted it down: it says so
-            same(said({}), ["空闲，叫得醒", false]);
-            same(said({ ...busy, hands: [hand("看颜色")] }), ["在干活在办来信：看颜色", false]);
-            same(said({ ...off, hands: [hand("画图", { job: "own", do: "做到一半" })] }), ["歇着画图", false]);      // the words before say how far
-            same(said({ ...off, hands: [hand("看颜色", { do: "看了，没办完" })] }), ["歇着看了，没办完：看颜色", false]);
-            same(said({ ...busy, hands: [hand("没看过的", { at: null, do: "来信，还没看" })] }), ["在干活没登记在做什么", false]);
-            same(said({ ...busy, hands: [hand("看颜色"), hand("没看过的", { at: null })] }), ["在干活　手上 2 件在办来信：看颜色", false]);
+            same(said(busy), "在干活没登记在做什么");      // nobody noted it down: it says so
+            same(said({}), "空闲，叫得醒");
+            same(said({ ...busy, hands: [hand("看颜色")] }), "在干活在办来信：看颜色");
+            same(said({ ...off, hands: [hand("画图", { job: "own", do: "做到一半" })] }), "歇着画图");      // the words before say how far
+            same(said({ ...off, hands: [hand("看颜色", { do: "看了，没办完" })] }), "歇着看了，没办完：看颜色");
+            same(said({ ...busy, hands: [hand("没看过的", { at: null, do: "来信，还没看" })] }), "在干活没登记在做什么");
+            same(said({ ...busy, hands: [hand("看颜色"), hand("没看过的", { at: null })] }), "在干活　手上 2 件在办来信：看颜色");
             const t = { id: 1, title: "T", parent: null, mood: "fix", owner: "a", stand: "要修改", waits: [] };
-            same(said({}, [t]), ["空闲，叫得醒", true]); same(said({}, [{ ...t, owner: "别人" }]), ["空闲，叫得醒", false]);
+            said({}, [t]); same(document.querySelectorAll("tr").some(r => r.textContent.includes("负责人")), false);      // nobody leads the others
             // its task is not counted twice, and one that somebody else has is
             const fix = hand("T", { job: "fix", task: 1, do: "在改" }), jobs = () => document.querySelectorAll(".job").length;
-            same([said({ ...busy, hands: [fix] }, [t])[0], jobs()], ["在干活在改：T", 1]);
-            same([said({ ...busy, hands: [fix, hand("看颜色")] }, [{ ...t, owner: "别人" }])[0], jobs()], ["在干活　手上 2 件在改：T", 2]);
+            same([said({ ...busy, hands: [fix] }, [t]), jobs()], ["在干活在改：T", 1]);
+            same([said({ ...busy, hands: [fix, hand("看颜色")] }, [{ ...t, owner: "别人" }]), jobs()], ["在干活　手上 2 件在改：T", 2]);
             // a letter opens where it stands, one with work to do opens the task
             said({ ...busy, hands: [hand("很长的信", { letter: 7 }), hand("另一封", { letter: 8 })] });
             const whole = () => document.querySelectorAll(".job").map(j => !!j.querySelector(".whole")), tap = n => { document.querySelectorAll(".job")[n].click(); settle(); };
@@ -566,6 +566,7 @@ class Script(unittest.TestCase):
             const rows = () => document.querySelectorAll(".lists")[0].querySelectorAll("button"), see = n => { rows()[n].click(); settle(); refresh(); return rows().map(b => b.className.includes("shown")).indexOf(true); };
             same([see(0), see(1)], [0, 1]);      // a task and an item may have the same number
             T.hide(); same(document.activeElement === rows()[1], true);      // back on the line it was opened from
+            const box = document.querySelectorAll(".job")[0]; box.click(); settle(); T.hide(); same(document.activeElement.dataset.key.startsWith("task/p"), true);
             rows()[0].click(); settle(); T.hide(); same(document.activeElement === rows()[0], true); T.show({ project: "/p", task: 1 });
             const said = (versions, back, issues, ended = null) => { T.hide(); globalThis.job = { begun: NOW - 700, ended, versions, back, issues: issues.map((block, i) => ({ title: "x" + i, block: !!block, real: block !== null, over: false, kind: "一般" })), spent: [{ agent: 1, who: A.name, provider: "claude", own: true, model: null }] }; T.show({ project: "/p", task: 1 }); settle();
               return id("facts").querySelectorAll(".cost")[0].parent.kids[2].textContent; };
@@ -823,7 +824,9 @@ class Sims(unittest.TestCase):
             document.hidden = true; T.look(); settle();
             same(globalThis.looks, was);
             document.hidden = false; T.look(); settle();
-            same(globalThis.looks, was + 1);""")
+            same(globalThis.looks, was + 1);
+            const away = hidden => { document.hidden = hidden; T.load(true); settle(); return globalThis.away; };
+            same([away(true), away(false)], [true, false]);      // nothing is counted for a page behind others""")
 
 
 if __name__ == '__main__':

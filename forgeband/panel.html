@@ -684,7 +684,8 @@ function column(p, title, all, place) {      // the newest first; each opens in 
   const key = "rows" + p.path + "/" + title, many = opened[key] || 8, few = all.length < many + 3 ? all : all.slice(0, many), more = n => () => { opened[key] = n; draw(last, true); };
   return h("section", place || "", h("h3", "", title), h("ul", "", few.map(r => {
     const kind = ["item", "task"].find(k => r.show && r.show[k]), text = [h("div", "short", r.title), r.more.filter(Boolean).map(x => h("span", "small", x))];
-    return h("li", "", r.show ? button(text, () => show({ project: p.path, ...r.show, row: kind === "task" }), "row chevron" + (kind && isShown(p, kind, r.id) ? " shown" : ""), (kind === "task" ? "rowtask" : kind || "sent") + p.path + r.id) : h("div", "row", text));
+    const key = (kind === "task" ? "rowtask" : kind || "sent") + p.path + r.id;
+    return h("li", "", r.show ? button(text, () => { show({ project: p.path, ...r.show }); from = kind === "task" ? key : ""; }, "row chevron" + (kind && isShown(p, kind, r.id) ? " shown" : ""), key) : h("div", "row", text));
   })), few.length < all.length ? button(T`显示更多，还有 ${all.length - few.length} 条`, more(many + 20), "bare", key) : null, many > 8 ? button(T("收起"), more(0), "bare", key + "/less") : null);
 }
 function kept(p, now) {
@@ -752,7 +753,7 @@ function tabs(d, p) {
 addEventListener("hashchange", () => { if (last) draw(last, true); scrollTo(0, 0); });
 
 // ---- one agent or one task, in full. Only what is open is asked for.
-let shown = null, full = null, drawn = "", trail = [];
+let shown = null, full = null, drawn = "", trail = [], from = "";      // `from`: the line it was opened from, if that is a task in the lists
 const isShown = (p, kind, id) => !!shown && shown.project === p.path && shown[kind] === id;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const NEWER = new Error("newer");
@@ -768,6 +769,7 @@ async function get(url, wait) {      // what a newer dashboard says, this page m
 const drafts = new Map(), whom = () => shown && JSON.stringify([shown.project, shown.agent || shown.remark || "#" + shown.item]);      // half a reply to each
 const stash = () => { if (shown && !shown.task) drafts.set(whom(), $("line").value); };
 function show(what, back) {
+  if (!back) from = "";
   if (same(what, shown)) return;
   stash();
   if (!back) trail = shown ? [...trail, shown] : [];
@@ -779,11 +781,11 @@ function show(what, back) {
   peek();
 }
 function hide() {
-  const key = shown.agent ? "agent" + whom() : shown.remark ? "remark" + shown.remark : shown.item ? "item" + shown.project + shown.item : (shown.row ? "rowtask" : "task") + shown.project + shown.task;
+  const key = shown.agent ? "agent" + whom() : shown.remark ? "remark" + shown.remark : shown.item ? "item" + shown.project + shown.item : "task" + shown.project + shown.task;
   stash();
   shown = null; trail = []; $("side").hidden = true;
   draw(last, true);
-  refocus(key);
+  refocus(from || key);
 }
 async function peek() {
   const what = shown;
@@ -1192,7 +1194,7 @@ async function load(now) {      // a hidden page still counts in its title what 
   if (asking || !now && document.hidden && Date.now() - at < 60000) return;
   asking = true;
   try {
-    const r = await get("/data", 20000);
+    const r = await get(document.hidden ? "/data?away" : "/data", 20000);
     if (!r.ok) throw new Error(r.status);
     draw(await r.json(), now === true);
     peek();

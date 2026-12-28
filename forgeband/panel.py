@@ -631,14 +631,15 @@ class Page(http.server.BaseHTTPRequestHandler):
                     ('WORDS', html.escape(json.dumps(told()))), ('ZONE', html.escape(zone()))):
                 text = text.replace('{{%s}}' % name, words)
             return self.reply(200, text.encode(), 'text/html')
-        if self.path == '/data':
-            watched.set()
+        path, _, ask = self.path.partition('?')
+        if path == '/data':
+            if not ask:      # a page behind others says so, and nobody looks at that
+                watched.set()
             return self.reply(200, data())
         if self.path == '/prompts':
             return self.reply(200, prompts())
         if self.path == '/sims':
             return self.reply(200, phones())
-        path, _, ask = self.path.partition('?')
         if path == '/look':
             q = dict(urllib.parse.parse_qsl(ask))
             try:
@@ -702,20 +703,26 @@ class Server(http.server.ThreadingHTTPServer):
     request_queue_size = 64      # with the usual 5, a few tabs at the same moment are refused
 
 
-clicked, watched = threading.Event(), threading.Event()      # `watched`: the page is open
+clicked, watched = threading.Event(), threading.Event()      # `watched`: somebody looks
 
 
 def carry():
     """While the page is up it also delivers wake-ups, like any listener outside a sandbox."""
     while True:
         mail.aside(base.projects()[0])
+        clicked.wait(15)
+        clicked.clear()
+
+
+def count():
+    """Apart from `carry`: some chats have a record of gigabytes, and no wake-up waits for that."""
+    while True:
         seen = watched.is_set()
         watched.clear()
         for root in base.projects()[0]:
-            with contextlib.suppress(Exception):      # numbers never stop the wake-ups
+            with contextlib.suppress(Exception):
                 spent.keep(root, seen)
-        clicked.wait(15)
-        clicked.clear()
+        time.sleep(15)
 
 
 def say(text):
@@ -746,7 +753,8 @@ def serve():
     lock.write(url + '\n' + base.CODE)
     lock.flush()
     say(tr('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。') % (url, old))
-    threading.Thread(target=carry, daemon=True).start()
+    for each in (carry, count):
+        threading.Thread(target=each, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

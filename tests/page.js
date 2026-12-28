@@ -75,7 +75,8 @@ globalThis.addEventListener = (t, f) => { if (t === "hashchange") turned.push(f)
 globalThis.scrollTo = () => {};
 globalThis.fetch = async (url, o) => Object.assign(await answers(url, o), { headers: { get: () => globalThis.run } });
 const answers = async (url, o) => {
-  if (url === "/data") return { ok: true, json: async () => JSON.parse(JSON.stringify(globalThis.world)) };
+  if (url.split("?")[0] === "/data") globalThis.away = url.includes("away");
+  if (url.split("?")[0] === "/data") return { ok: true, json: async () => JSON.parse(JSON.stringify(globalThis.world)) };
   if (url === "/sims") { globalThis.looks++; return { ok: !!globalThis.sims, json: async () => globalThis.sims }; }
   if (url === "/prompts") return { ok: true, json: async () => WORDS };
   if (url === "/do") { const b = JSON.parse(o.body); globalThis.posts.push(b); const r = globalThis.answer(b); return { ok: true, json: async () => r }; }
