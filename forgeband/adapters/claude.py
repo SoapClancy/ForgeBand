@@ -1,9 +1,10 @@
 """Claude Code and the Claude desktop app."""
+import contextlib
 import glob
 import json
 import os
 
-from .generic import after, stamp
+from .generic import ODD, after, mark, stamp
 
 PROVIDER = 'claude'
 ACCOUNT = 'claude'
@@ -90,15 +91,18 @@ def marks(session, since, until):
     for part in [path] + [p for p in below if os.path.getmtime(p) >= since]:
         last, had = None, (0, 0, 0)
         for at, d in after(part, since, until, 'assistant', 'user'):
-            on, kind, tokens = goes_on(d), None, (0, 0, 0)
-            if d['type'] == 'assistant' and not d.get('isApiErrorMessage'):
-                message, use = d['message'], d['message'].get('usage') or {}
-                kind = message.get('model'), d.get('effort')
-                sums = [use.get(k) or 0 for k in SIZE + ('output_tokens',)]
-                all_ = sums[0] + sums[2], sums[3], sums[1]
-                tokens = [a - b for a, b in zip(all_, had)] if message.get('id') == last else all_
-                last, had = message.get('id'), all_      # one answer spans several lines
-            out.append({'thread': part, 'at': at, 'on': on, 'kind': kind, 'tokens': tokens})
+            with contextlib.suppress(*ODD):
+                kind, tokens = None, (0, 0, 0)
+                if d['type'] == 'assistant' and not d.get('isApiErrorMessage'):
+                    message, use = d['message'], d['message'].get('usage') or {}
+                    sums = [use.get(k) or 0 for k in SIZE + ('output_tokens',)]
+                    all_ = sums[0] + sums[2], sums[3], sums[1]
+                    if not last or message.get('id') != last:      # one spans several lines
+                        had = 0, 0, 0
+                    kind, tokens = (message.get('model'), d.get('effort')), [
+                        a - b for a, b in zip(all_, had)]
+                    last, had = message.get('id'), all_
+                out.append(mark(part, at, goes_on(d), kind, tokens))
     return out
 
 

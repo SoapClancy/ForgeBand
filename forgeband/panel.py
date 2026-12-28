@@ -673,7 +673,7 @@ def carry():
     while True:
         mail.aside(base.projects()[0])
         for root in base.projects()[0]:
-            with contextlib.suppress(Stop, sqlite3.Error, OSError):
+            with contextlib.suppress(Exception):      # numbers never stop the wake-ups
                 spent.keep(root)
         clicked.wait(15)
         clicked.clear()

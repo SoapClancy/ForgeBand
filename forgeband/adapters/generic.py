@@ -4,6 +4,7 @@ To support another AI, add one file next to this one and define only what is kno
 Everything left out falls back to the honest "don't know" below. The core never changes.
 """
 import calendar
+import contextlib
 import json
 import os
 import time
@@ -17,6 +18,7 @@ MOST = None        # bytes a command may print before the app leaves out the mid
 MANUAL_QUOTA = False       # True: only the chat itself can look its quota up, and has to tell
 ICON = None        # a picture in its installed app, shown beside the name. None: a letter
 
+ODD = LookupError, TypeError, ValueError, AttributeError      # a record of another shape
 NOTES = """在后台运行 `band watch`（用你的后台命令工具，不要占住当前这一轮）。
 它结束时如果你的应用会自动接着跑这个聊天，就能自动收信；不会的话，用户要点一下你。"""
 
@@ -30,14 +32,15 @@ def stamp(d):
 def after(path, since, until, sure, *only):
     """(time, record) from a little before that time to a little after it. Records of the type
     `sure` are in order: a long file, and some have gigabytes, is halved by them until the place
-    is near. Then come those and `only` these types, or all of them."""
+    is near. Then come those and `only` these types, or all of them; not what is no record."""
     def found(types):
         for line in f:
             if line.endswith(b'\n') and (not types or any(b'"%s"' % t.encode() in line
                                                           for t in types)):
-                d = json.loads(line)
-                if 'timestamp' in d and (not types or d.get('type') in types):
-                    yield stamp(d), d
+                with contextlib.suppress(*ODD):
+                    d = json.loads(line)
+                    if not types or d.get('type') in types:
+                        yield stamp(d), d
     with open(path, 'rb') as f:
         low, high = 0, os.path.getsize(path)
         while high - low > 2 ** 20:
@@ -53,6 +56,15 @@ def after(path, since, until, sure, *only):
             yield at, d
             if at > until and d.get('type') == sure:
                 return
+
+
+def mark(thread, at, on, kind=None, tokens=(0, 0, 0)):
+    """A step for `marks`. One with something else than names and numbers in it is refused: the
+    adapter leaves out that one, and not the whole chat."""
+    if kind and not (isinstance(kind[0], str) and isinstance(kind[1], (str, type(None)))) or any(
+            type(n) is not int for n in tokens):
+        raise ValueError(kind, tokens)
+    return {'thread': thread, 'at': at, 'on': on, 'kind': kind, 'tokens': tokens}
 
 
 def session(env):

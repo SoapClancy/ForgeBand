@@ -7,44 +7,47 @@ import contextlib
 import json
 
 from . import base, people, work
-from .base import now, one, rows, tx
+from .base import now, rows, tx
 
 GAP = 600      # no step takes longer: it waited for the user, or the computer slept
+CLAIM = '接了任务 %d'
+later = {}      # {(project, task): when to look again for a record that was not there}
 
-# 1 begins, 0 hands over and waits, -1 is through with it
-SEEN = """SELECT at, 1 way, task FROM authors WHERE agent = ?1
-UNION SELECT max(claimed, at), CASE owner WHEN ?1 THEN 1 ELSE -1 END, id FROM tasks
-  JOIN authors ON task = id AND agent = owner
-  WHERE claimed AND id IN (SELECT task FROM authors WHERE agent = ?1)
+# 1 begins, 0 hands over and waits, -1 is through with it; 2 went away, -2 is back
+SEEN = """WITH mine AS (SELECT task FROM authors WHERE agent = ?1), claims AS (SELECT * FROM authors
+  UNION SELECT CAST(ltrim(body, '%s') AS INTEGER), agent, at FROM events WHERE %s)
+SELECT at, CASE agent WHEN ?1 THEN 1 ELSE -1 END way, task FROM claims WHERE task IN mine
+UNION SELECT at, CASE WHEN %s THEN 2 ELSE -2 END, NULL FROM events WHERE agent = ?1 AND %s
 UNION SELECT read, 1, task FROM letters JOIN messages ON id = message
   WHERE recipient = ?1 AND read AND job IS NOT NULL AND task
 UNION SELECT created, 0, task FROM candidates WHERE author = ?1
 UNION SELECT r.created, -1, task FROM reviews r JOIN candidates c ON c.id = candidate
   WHERE reviewer = ?1
 UNION SELECT created, -1, task FROM says WHERE agent = ?1 AND item IS NULL AND %s
-UNION SELECT closed, -1, id FROM tasks WHERE closed ORDER BY 1, 2""" % base.begins(
-    '交出来时说：%s（工作目录 %s）')
+UNION SELECT closed, -1, id FROM tasks WHERE closed ORDER BY 1, 2""" % (
+    CLAIM + base.english().get(CLAIM, ''), base.begins(CLAIM), base.begins('交班：%s'),
+    base.begins('交班：%s', '加入'), base.begins('交出来时说：%s（工作目录 %s）'))
 
 
 def spells(db, a, i):
     """[(from, to)]: when this agent was at that task, and not at something it began later."""
-    begun, waits, out, since = [], [], [], None
+    begun, waits, out, since, away = [], [], [], None, False
     for at, way, t in db.execute(SEEN, (a['id'],)):
-        if way < 1 and t not in begun + waits:
-            continue
-        for some in (begun, waits):
-            if t in some:
-                some.remove(t)
-        if way >= 0:
-            (begun if way else waits).append(t)
-        on = (begun or waits or [None])[-1] == i
+        if t is None:
+            away = way > 0
+        elif way > 0 or t in begun + waits:
+            away = away and way < 0
+            for some in (begun, waits):
+                if t in some:
+                    some.remove(t)
+            if way >= 0:
+                (begun if way else waits).append(t)
+        on = not away and (begun or waits or [None])[-1] == i
         if on and since is None:
             since = at
         elif since is not None and not on:
             out, since = out + [(since, at)], None
-    out += [(since, now())] if since is not None else []
-    left = a['left_at'] or now()
-    return [(x, min(y, left)) for x, y in out if x < min(y, left)]
+    return out + ([(since, now())] if since is not None else [])
 
 
 def count(marks, parts):
@@ -106,11 +109,14 @@ def of(db, i):
 
 def keep(root):
     """The apps delete old chats: what a task took is put away soon after its end. One each time,
-    since some chats have a record of gigabytes."""
+    since some chats have a record of gigabytes. Until a day has passed what is unknown may come."""
     with contextlib.closing(base.open_box(root, wait=3)) as db:
-        t = one(db, "SELECT id FROM tasks WHERE claimed AND closed < ? AND 'spent-' || id NOT IN"
-                    ' (SELECT key FROM meta) ORDER BY closed DESC', now() - 60)
-        if t:
-            found = json.dumps(reckon(db, t['id']))
-            with tx(db):
-                base.put(db, 'spent-%d' % t['id'], found)
+        for t in rows(db, "SELECT id, closed FROM tasks WHERE claimed AND closed < ? AND 'spent-'"
+                          ' || id NOT IN (SELECT key FROM meta) ORDER BY closed DESC', now() - 60):
+            if later.get((root, t['id']), 0) <= now():
+                later[root, t['id']] = now() + 3600
+                found = reckon(db, t['id'])
+                if all(r['model'] for r in found) or t['closed'] < now() - 86400:
+                    with tx(db):
+                        base.put(db, 'spent-%d' % t['id'], json.dumps(found))
+                return

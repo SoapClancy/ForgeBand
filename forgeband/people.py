@@ -194,6 +194,8 @@ def join(db, env=os.environ, new=None, as_name=None, cwd=None):
             raise Stop(tr('你（%s）已经由 %s 接替。要重新开始，请用户新开一个聊天。')
                        % (row['name'], name_of(db, row['successor'])))
         if row:
+            if row['left_at']:
+                note(db, row['id'], tr('加入'))      # again
             db.execute('UPDATE agents SET seen = ?, left_at = NULL, cwd = ?, address = ?'
                        ' WHERE id = ?', (now(), cwd, kind.ask('address', env), row['id']))
             return row['id'], None, False

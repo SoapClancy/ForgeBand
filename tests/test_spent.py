@@ -205,6 +205,48 @@ class Spent(Case):
         self.assertEqual({r[:2]: r[2] for r in self.took()}, {
             ('opus-5-6', 'xhigh'): 50, ('sonnet-5-6', 'medium'): 100, ('opus-5-6', 'low'): 95 - 10})
 
+    def test_one_after_the_other_takes_it_without_a_word(self):
+        self.begin()
+        chats = [self.chat('claude-%d' % n).join() for n in (2, 3)]
+        for n in (1, 2, 3):
+            self.write('claude-%d' % n, said(0), *[answer(t, 1, 1) for t in range(100, 15000, 100)])
+        for k, b in enumerate(chats, 1):
+            self.at(START + 5000 * k)
+            b.run('task', 'claim', 1)
+        self.at(START + 12000)
+        with base.open_box(self.project) as db:
+            self.assertEqual([[(round(x - START), round(y - START)) for x, y in spent.spells(db, a, 1)]
+                              for a in db.execute('SELECT * FROM agents').fetchall()], [
+                                  [(0, 5000)], [(5000, 10000)], [(10000, 12000)]])
+
+    def test_who_reviews_goes_on_when_the_task_changes_hands(self):
+        self.a.run('task', 'add', '活')
+        self.a.run('task', 'claim', 1)
+        b, c = self.chat('claude-2').join('--role', '审查'), self.chat('claude-3').join()
+        self.a.run('deliver', 1, '--commit', self.first, '--to', b.name, '--note', '好了')
+        b.run('inbox')
+        self.at(START + 5000)
+        c.run('task', 'claim', 1)
+        self.at(START + 5010)
+        with base.open_box(self.project) as db:
+            who = db.execute('SELECT * FROM agents WHERE id = 2').fetchone()
+            self.assertEqual([round(y - x) for x, y in spent.spells(db, who, 1)], [5010])
+
+    def test_who_comes_back(self):
+        self.begin()
+        self.write('claude-1', said(0), *[answer(t, 1, 1) for t in range(10, 500, 10)])
+        for do, at in (('leave', 50), ('join', 100), ('leave', 150)):
+            self.at(START + at)
+            self.a.run(do, *['额度没了'] * (do == 'leave'))
+        self.at(START + 200)
+        self.assertEqual(self.took()[0][2], 100)
+        self.at(START + 300)
+        self.a.run('join')
+        self.at(START + 320)
+        self.a.run('join')      # was there all the time
+        self.at(START + 330)
+        self.assertEqual(self.took()[0][2], 130)
+
     def test_it_is_put_away_when_the_task_is_over(self):
         self.begin()
         path = self.write('claude-1', said(0), answer(30, 5, 1))
@@ -218,6 +260,7 @@ class Spent(Case):
         os.remove(path)
         self.assertEqual(self.took(), [('opus-5-6', 'xhigh', 30, 5, 1, 0)])
         self.begin('二', at=200)
+        self.write('claude-1', said(200), *[answer(t, 1, 1) for t in range(201, 230)])
         self.begin('三', at=201)
         self.begin('四', at=202)
         self.end(3, 210)
@@ -230,6 +273,64 @@ class Spent(Case):
             self.assertEqual([r[0] for r in self.db().execute(
                 "SELECT key FROM meta WHERE key LIKE 'spent-%' ORDER BY key")], [
                     'spent-%d' % n for n in found])
+
+    def test_what_is_not_there_yet_may_come(self):
+        kept = lambda: [r[0] for r in self.db().execute(
+            "SELECT key FROM meta WHERE key LIKE 'spent-%' ORDER BY key")]
+        for title, at in (('一', 0), ('二', 20), ('三', 40)):
+            self.end(self.begin(title, at=at), at + 10)
+        root = os.path.realpath(self.project)
+        self.write('claude-1', said(0), answer(5, 1, 1))
+        self.at(START + 200)
+        for _ in range(4):      # the unknown ones do not hold up the others
+            spent.keep(root)
+        self.assertEqual(kept(), ['spent-1'])
+        self.write('claude-1', said(20), answer(25, 1, 1))
+        spent.keep(root)
+        self.assertEqual(kept(), ['spent-1'])      # not every quarter of a minute
+        self.assertEqual(self.took(2), [('opus-5-6', 'xhigh', 5, 1, 1, 0)])
+        self.at(START + 200 + 3600)
+        for _ in range(3):
+            spent.keep(root)
+        self.assertEqual(kept(), ['spent-1', 'spent-2'])
+        self.at(START + 50 + 86400 - 1)
+        spent.keep(root)
+        self.assertEqual(kept(), ['spent-1', 'spent-2'])
+        self.at(START + 50 + 86400 + 3600)
+        spent.keep(root)
+        self.assertEqual((kept(), self.took(3)), (['spent-1', 'spent-2', 'spent-3'], [1]))
+
+    def test_one_odd_line_is_left_out_and_not_the_rest(self):
+        self.begin()
+        good, odd = answer(10, 5, 1), answer(20, 7, 1)
+        for change in (dict(timestamp=None), dict(timestamp='x'), dict(message=None), dict(message='x'),
+                       dict(message=dict(odd['message'], usage={'input_tokens': '7'})), dict(effort={}),
+                       dict(message=dict(odd['message'], usage=[1])), dict(message=dict(
+                           odd['message'], model=5)), dict(type=5)):
+            self.write('claude-1', said(0), [], 'assistant', None, dict(odd, **change), good)
+            self.at(START + 60)
+            self.assertEqual(self.took()[0][3:], (5, 1, 0), change)
+
+    def test_answers_without_a_number_of_their_own(self):
+        self.begin()
+        two = [answer(10, 100, 1), answer(20, 20, 1)]
+        for x in two:
+            del x['message']['id']
+        self.write('claude-1', said(0), *two)
+        self.at(START + 60)
+        self.assertEqual(self.took()[0][3:], (120, 2, 0))
+
+    def test_one_that_cannot_be_counted_does_not_hold_up_the_others(self):
+        self.write('claude-1', said(0), *[answer(t, 1, 1) for t in range(1, 50)])
+        self.end(self.begin(), 10)
+        self.end(self.begin('二', at=20), 30)
+        self.at(START + 100)
+        root, right = os.path.realpath(self.project), spent.reckon
+        with mock.patch.object(spent, 'reckon', lambda db, i: 1 / 0 if i == 2 else right(db, i)):
+            self.assertRaises(ZeroDivisionError, spent.keep, root)
+            spent.keep(root)
+        self.assertEqual(self.one("SELECT count(*), max(key) FROM meta WHERE key LIKE 'spent-%'")[:], (
+            1, 'spent-1'))
 
     def test_a_chat_that_nobody_can_read(self):
         self.begin()
@@ -280,7 +381,7 @@ class ChatGPT(Spent):
         self.rollout('chatgpt-1', event(1, 'task_started'), turn(1, 'low'), used(10, 99, 9, 9), again,
                      (70, again[1], again[2]), event(80, 'task_complete'), event(200, 'task_started'),
                      turn(201, 'high'), used(230, 7, 2, 0), event(240, 'turn_aborted'),
-                     (300, 'event_msg', {'type': 'token_count', 'info': None}))
+                     (300, 'event_msg', {'type': 'token_count', 'info': None}), (301, 'x', None))
         self.rollout('kid', turn(30, 'high'), used(50, 1000, 1, 0), of='chatgpt-1')
         self.rollout('other', turn(30, 'high'), used(50, 5000, 1, 0), of='chatgpt-2')
         self.at(START + 400)
@@ -303,8 +404,14 @@ class Antigravity(Spent):
                    folder=logs % 'kid' + '/logs')
         with open(os.path.join(self.folder(logs % 'gemini-1' + '/subagents'), 'kid.json'), 'w') as f:
             f.write('{}')
+        with open(os.path.join(self.folder(logs % 'kid' + '/subagents'), 'grandkid.json'), 'w') as f:
+            f.write('{}')
+        self.write('transcript', step(13, kind='USER_INPUT'), step(23, (7, 1, 0), model='y-low'), {},
+                   dict(step(24, kind='GENERIC'), status='ERROR'), dict(step(90), type='NEW'),
+                   folder=logs % 'grandkid' + '/logs')
         self.at(START + 100)
-        self.assertEqual(self.took(), [('gemini-4', 'high', 39, 10, 2, 200), ('x', 'low', 13, 50, 1, 0)])
+        self.assertEqual(self.took(), [('gemini-4', 'high', 39, 10, 2, 200), ('x', 'low', 13, 50, 1, 0),
+                                       ('y', 'low', 10, 7, 1, 0)])
 
 
 class Shown(Panel, Spent):

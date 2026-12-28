@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 
-from .generic import after, stamp
+from .generic import ODD, after, mark, stamp
 
 PROVIDER = ACCOUNT = 'chatgpt'
 PUSH = True
@@ -115,19 +115,20 @@ def marks(session, since, until):
             continue
         kind, on, had = None, False, None
         for at, d in after(path, since, until, 'turn_context'):
-            what, tokens = d['payload'].get('type'), (0, 0, 0)
-            if d['type'] == 'turn_context':
-                kind, on = (d['payload'].get('model'), d['payload'].get('effort')), True
-            elif what in ('task_started', 'task_complete', 'turn_aborted'):
-                on = what == 'task_started'
-            elif what == 'token_count' and d['payload'].get('info'):
-                info = d['payload']['info']
-                use, sums = info['last_token_usage'], info['total_token_usage']['total_tokens']
-                if sums != had:      # it says the same twice when only the limits changed
-                    again = use.get('cached_input_tokens') or 0
-                    tokens = use['input_tokens'] - again, use['output_tokens'], again
-                had = sums
-            out.append({'thread': path, 'at': at, 'on': on, 'kind': kind, 'tokens': tokens})
+            with contextlib.suppress(*ODD):
+                what, tokens = d['payload'].get('type'), (0, 0, 0)
+                if d['type'] == 'turn_context':
+                    kind, on = (d['payload'].get('model'), d['payload'].get('effort')), True
+                elif what in ('task_started', 'task_complete', 'turn_aborted'):
+                    on = what == 'task_started'
+                elif what == 'token_count' and d['payload'].get('info'):
+                    info = d['payload']['info']
+                    use, sums = info['last_token_usage'], info['total_token_usage']['total_tokens']
+                    if not sums or sums != had:      # said twice when only the limits changed
+                        again = use.get('cached_input_tokens') or 0
+                        tokens = use['input_tokens'] - again, use['output_tokens'], again
+                    had = sums
+                out.append(mark(path, at, on, kind, tokens))
     return out
 
 

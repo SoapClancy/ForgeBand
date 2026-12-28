@@ -9,7 +9,7 @@ import sys
 import time
 
 from .. import base
-from .generic import stamp
+from .generic import ODD, mark, stamp
 
 PROVIDER = ACCOUNT = 'gemini'
 OTHERS = ('gemini · claude',)      # no chat can have a name with spaces
@@ -68,13 +68,14 @@ def steps(session, size=400000):
 def turn(session):
     """An answer that calls no tool ends it. What a command in the background says begins one."""
     for d in steps(session):
-        if d['status'] not in ('DONE', 'RUNNING') or d['type'] not in STEPS:      # no guess
-            return None
-        return goes_on(d), stamp({'timestamp': d['created_at']})
+        on = goes_on(d)
+        return None if on is None else (on, stamp({'timestamp': d['created_at']}))
     return None
 
 
 def goes_on(d):
+    if d['status'] not in ('DONE', 'RUNNING') or d['type'] not in STEPS:      # no guess
+        return None
     return d['type'] != 'PLANNER_RESPONSE' or bool(d.get('tool_calls')) or d['status'] == 'RUNNING'
 
 
@@ -85,14 +86,19 @@ def kind(name):
 
 
 def marks(session, since, until):
-    """What a sub-task did is in a record of its own; the chat's folder lists them."""
-    out, below = [], os.path.join(os.path.dirname(os.path.dirname(record(session))), 'subagents')
-    for one in [session] + [n[:-5] for n in sorted(os.listdir(below) if os.path.isdir(below)
-                                                   else []) if n.endswith('.json')]:
-        for d in reversed(list(steps(one, 10 ** 9))) if record(one) else ():
-            out.append({'thread': one, 'at': stamp({'timestamp': d['created_at']}), 'tokens': [
-                d.get(k) or 0 for k in ('input_tokens', 'output_tokens', 'cache_read_tokens')],
-                'on': goes_on(d), 'kind': kind(d['model']) if d.get('model') else None})
+    """What a sub-task did is in a record of its own; the folder of who began it lists it."""
+    out, chats = [], [session]
+    for one in chats:      # grows on the way
+        path = record(one)
+        if path:
+            below = os.path.join(os.path.dirname(os.path.dirname(path)), 'subagents', '*.json')
+            chats += [n for n in (os.path.basename(x)[:-5] for x in sorted(glob.glob(below)))
+                      if n not in chats]
+            for d in reversed(list(steps(one, 10 ** 9))):
+                with contextlib.suppress(*ODD):
+                    out.append(mark(one, stamp({'timestamp': d['created_at']}), goes_on(d), kind(
+                        d['model']) if d.get('model') else None, [d.get(k) or 0 for k in (
+                            'input_tokens', 'output_tokens', 'cache_read_tokens')]))
     return out
 
 
