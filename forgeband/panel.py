@@ -674,7 +674,8 @@ class Page(http.server.BaseHTTPRequestHandler):
                     'agents', []):
                 if type(n) is not int or n < 1:      # True would be number 1
                     raise ValueError(n)
-            if ask['do'] == 'quit':
+            if ask['do'] == 'quit':      # one that starts now must not take this address
+                os.truncate(os.path.join(base.local(), 'panel.lock'), 0)
                 self.reply(200, {'done': ['ok'], 'bad': []})
                 return threading.Thread(target=self.server.shutdown).start()      # not from here
             if ask['do'] == 'board':
@@ -814,7 +815,8 @@ def start():
                     [sys.executable, os.path.join(base.door(), 'band'), 'panel'], cwd=base.local(),
                     stdin=subprocess.DEVNULL, stdout=f, stderr=f, start_new_session=True)
         time.sleep(.2)
-    raise SystemExit(tr('面板没开起来：%s') % (base.read(log) or log))
+    raise SystemExit(tr('面板没开起来：%s') % (
+        child and base.read(log) or tr('原来那个没反应，也不肯退出')))
 
 
 def serve():

@@ -1,4 +1,5 @@
 """The dashboard without a chat or a window behind it: started by the app, closed from the page."""
+import concurrent.futures
 import json
 import os
 import plistlib
@@ -101,8 +102,26 @@ class Alone(test_panel.Panel):
         self.assertEqual(self.ask()[0], 200)
         key = re.search(r'"X-Band": "([^"]+)"', self.ask('/')[2]).group(1)
         self.assertEqual(self.ask('/do', 'POST', body, X_Band=key)[0], 200)
-        until(lambda: self.gone(pid))
-        self.assertNotEqual(self.start()[1], pid)
+        self.assertNotEqual(self.start()[1], pid)      # at once, while the first is still going away
+        self.assertTrue(self.gone(pid))
+
+    def test_many_at_once_are_one(self):
+        with concurrent.futures.ThreadPoolExecutor(6) as pool:
+            said = set(pool.map(lambda _: self.a.run('panel', '--start'), range(6)))
+        self.assertEqual(len(said), 1)
+        self.assertEqual(said, {self.start()[0] + '\n'})
+
+    def test_one_that_hangs_is_named(self):
+        _, pid = self.start()
+        self.other(self.said()[2])
+        os.kill(pid, signal.SIGSTOP)
+        slow = iter([0, 0, 10, 40])
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(panel.time, 'monotonic', lambda: next(slow, 40)), \
+                mock.patch.object(panel.http.client.HTTPConnection, 'getresponse',
+                                  side_effect=TimeoutError), self.assertRaises(SystemExit) as e:
+            panel.start()
+        self.assertIn('不肯退出', str(e.exception))
 
     def test_why_it_does_not_start(self):
         with mock.patch.dict(os.environ, self.env, clear=True), \

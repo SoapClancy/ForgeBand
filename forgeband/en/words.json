@@ -259,6 +259,7 @@
 "加入，或重新看规则": "join, or read the rules again",
 "占着 %s，%s｜": "You hold %s, %s | ",
 "原来的负责人刚刚又动了，先不接": "The owner has just moved again, so leave the task alone for now",
+"原来那个没反应，也不肯退出": "the one before does not answer and does not quit",
 "又有一个挡路的问题：#%d %s": "One more blocking issue: #%d %s",
 "双方写过以后，负责人定": "the task owner decides, after both sides have written",
 "发信": "send a letter",
