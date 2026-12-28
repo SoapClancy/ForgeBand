@@ -493,7 +493,7 @@ class Core(unittest.TestCase):
         for name, most in shared.items():
             self.assertLessEqual(lines[name], most, name)
         self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 4203)
-        self.assertLessEqual(sum(lines[n] for n in web) + page, 2007)
+        self.assertLessEqual(sum(lines[n] for n in web) + page, 2031)
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 185, name)
         for name, text in core + list(self.sources('adapters')):

@@ -19,7 +19,7 @@ import unicodedata
 import urllib.parse
 
 from . import base, board, device, mail, people, quota, spent, view, waiting, work
-from .adapters import _prices
+from .adapters import _notice, _prices
 from .base import Stop, ago, now, one, rows, tr, tx
 
 PORT = 4717
@@ -731,6 +731,31 @@ def count():
                 spent.keep(root, seen)
 
 
+def waiting(url):
+    """What only the user can do, for `_notice.tell`. How long it takes already is nothing new."""
+    out = {}
+    for root, name in names(base.projects()[0]).items():
+        with contextlib.suppress(Exception), contextlib.closing(      # one must not hide the others
+                base.open_box(root, wait=3)) as db:
+            team = [view.agent_view(db, a) for a in people.team(db)]
+            out[root] = title(db, name), url + '#' + urllib.parse.quote(root), [
+                *zip(view.needs_user(db, team, lambda s: ''), view.needs_user(db, team)),
+                *(('item %d' % i['id'], tr('等你确认：') + view.short(i['title'])) for i in rows(
+                    db, "SELECT * FROM items WHERE state = 'fixed' AND by_user ORDER BY id DESC"))]
+    for u in device.asked():      # also from who shares only the simulators, without a project
+        out.setdefault(u['root'], (os.path.basename(u['root'] or '') or tr('模拟器'), url, []))[
+            2].insert(0, ('ask %d' % u['id'], tr('%s 申请用「%s」') % (u['agent'], u['what'])))
+    return out
+
+
+def warn(url):
+    """A word on the screen for each new one, as nobody looks at the page all day."""
+    while _notice.works():
+        time.sleep(20)
+        with contextlib.suppress(OSError, sqlite3.Error):
+            _notice.tell(waiting(url))
+
+
 def ask_prices():
     while True:
         with contextlib.suppress(OSError):      # the disk is full
@@ -766,7 +791,7 @@ def serve():
     lock.write(url + '\n' + base.CODE)
     lock.flush()
     say(tr('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。') % (url, old))
-    for each in (carry, count, ask_prices):
+    for each in (carry, count, ask_prices, functools.partial(warn, url)):
         threading.Thread(target=each, daemon=True).start()
     try:
         server.serve_forever()

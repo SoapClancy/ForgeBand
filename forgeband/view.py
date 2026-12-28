@@ -36,7 +36,7 @@ def agent_view(db, a):
             'stuck': bool((doing or owes) and quiet >= people.IDLE and not people.expected(a))}
 
 
-def needs_user(db, team):
+def needs_user(db, team, ago=ago):
     """Only what the user alone can do or decide."""
     out = []
     since = min([now() - people.moved(v['agent']) for v in team] or [0])
