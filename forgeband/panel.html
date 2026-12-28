@@ -847,7 +847,7 @@ function question(words, ...kids) {
 function warn(way, news) {
   warned = way;
   question("停下" + way.title + "？", h("p", news ? "need" : "", (news || "") + "会停下 " + count(way) + "："),
-    ...way.who.map(a => h("p", "", a.name, a.mood === "busy" ? h("span", "small", "在干活") : null)),
+    ...way.who.map(a => h("p", "", face(a.name), a.name, a.mood === "busy" ? h("span", "small", "在干活") : null)),
     h("p", "small", "只停这个项目里的。正在干的那一步做完才会停。之后你点「继续」，它们才会接着做。"));
   $("never").focus();      // a second Enter must not do it
 }
