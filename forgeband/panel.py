@@ -134,9 +134,27 @@ def steps(db, more='', *args):
 
 # a new wish is to do until it is done, whatever kind it was noted as
 KEPT = {'Requirements': "state != 'closed' AND kind = 'decision' ORDER BY id",
-        'TODO': "state != 'closed' AND kind != 'decision' ORDER BY id",
+        'TODO': "state = 'open' AND kind != 'decision' ORDER BY id",
+        '等确认': "state = 'fixed' ORDER BY id",
         'Done': "state = 'closed' AND replaced_by IS NULL AND kind NOT IN ('issue', 'decision')"
                 ' ORDER BY closed'}
+
+
+def confirms(db, i):
+    """Who has yet to say that it is done."""
+    return '' if i['state'] != 'fixed' else tr('等你确认') if i['by_user'] else tr(
+        '等 %s 确认') % people.name_of(db, people.heir(db, i['raiser']))
+
+
+def noted(db, i):
+    t = i and one(db, 'SELECT * FROM tasks WHERE id = ?', i['task'])
+    return i and dict({k: i[k] for k in ('title', 'body', 'closed')}, at=i['created'], stand=(
+        tr('换了个写法') if i['replaced_by'] else tr('做完了') if i['state'] == 'closed' else confirms(
+            db, i) or (tr('定下来的，一直有效') if i['kind'] == 'decision' else tr('还没做'))),
+        mood={'closed': 'ok', 'fixed': 'wait'}.get(i['state'], 'note'), user=bool(i['by_user']),
+        kind=work.label(work.KIND, i['kind']), who=people.name_of(db, i['raiser']),
+        task=t and job(db, t), says=[{'who': people.name_of(db, s['agent']), 'at': s['created'],
+            'body': s['body']} for s in rows(db, 'SELECT * FROM says WHERE item = ?', i['id'])])
 
 
 # while it works, when it stopped before the end, and before it looked
@@ -186,12 +204,12 @@ def snapshot(db, root):
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']], 'hands': hands(db, v, colour == 'busy')})
     moods = {a['id']: a['mood'] for a in agents}
-    disputes = [{'title': i['title'], 'says': [
+    disputes = [{'id': i['id'], 'title': i['title'], 'says': [
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
             db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
         for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
-    kept = {name: [i['title'] for i in rows(db, 'SELECT title FROM items WHERE %s DESC LIMIT 60'
-                                            % which)] for name, which in KEPT.items()}
+    kept = {tr(name): [{'id': i['id'], 'title': i['title'], 'wait': confirms(db, i)} for i in rows(
+        db, 'SELECT * FROM items WHERE %s DESC' % which)] for name, which in KEPT.items()}
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
             'together': bool(base.get(db, 'paused')),
             'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept,
@@ -210,8 +228,8 @@ ANSWER = """sender = ?1 AND kind = 'info' AND reply_to
 
 
 @base.zoned()
-def look(root, agent=None, task=None):
-    """One agent or one task in full, only when the user opens it."""
+def look(root, agent=None, task=None, item=None):
+    """One agent, task or item in full, only when the user opens it."""
     if root not in base.projects()[0]:
         raise Stop(tr('没有这个项目'))
     with contextlib.closing(base.open_box(root, wait=3)) as db:
@@ -220,6 +238,8 @@ def look(root, agent=None, task=None):
             return a and {'talk': talk(db, a), 'changes': [dict(e) for e in rows(
                 db, 'SELECT at, body FROM events WHERE agent = ? AND %s ORDER BY id DESC LIMIT 12'
                 % base.begins('担任', '放下', '换成 %s（原来 %s）'), agent)]}
+        if item:
+            return noted(db, one(db, 'SELECT * FROM items WHERE id = ?', item))
         t = one(db, 'SELECT * FROM tasks WHERE id = ?', task)
         if not t:
             return None
@@ -284,7 +304,7 @@ def sent(db):
         to = []
         for r in rows(db, 'SELECT a.*, %s FROM letters l JOIN agents a ON a.id = l.recipient'
                           ' WHERE l.message = ? ORDER BY a.id' % FATE, m['id']):
-            to.append({'name': r['name'], 'state': fate(db, r, r['state'])})
+            to.append({'id': r['id'], 'name': r['name'], 'state': fate(db, r, r['state'])})
         out.append({'at': m['created'], 'body': m['body'], 'to': to})
     return out
 
@@ -558,7 +578,8 @@ class Page(http.server.BaseHTTPRequestHandler):
         if path == '/look':
             q = dict(urllib.parse.parse_qsl(ask))
             try:
-                found = look(q.get('project'), int(q.get('agent') or 0), int(q.get('task') or 0))
+                found = look(q.get('project'), *(int(q.get(x) or 0) for x in (
+                    'agent', 'task', 'item')))
             except (Stop, ValueError, sqlite3.Error) as e:
                 return self.reply(400, {'error': str(e)})
             return self.reply(200, found) if found else self.reply(404, {'error': tr('找不到了')})

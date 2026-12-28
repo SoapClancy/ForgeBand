@@ -60,6 +60,7 @@ globalThis.navigator = { clipboard: { writeText: async t => { globalThis.copied.
 globalThis.sims = null;        // what /sims answers
 globalThis.looks = 0;
 globalThis.talk = [];         // what /look answers
+globalThis.item = null;       // and for one that was noted down
 globalThis.world = null;       // what /data answers
 globalThis.answer = () => ({ done: ["p"], bad: [] });      // what /do answers
 globalThis.run = "{{RUN}}";      // which dashboard answers; the page is of this one
@@ -75,6 +76,7 @@ const answers = async (url, o) => {
   if (url === "/sims") { globalThis.looks++; return { ok: !!globalThis.sims, json: async () => globalThis.sims }; }
   if (url === "/prompts") return { ok: true, json: async () => WORDS };
   if (url === "/do") { const b = JSON.parse(o.body); globalThis.posts.push(b); const r = globalThis.answer(b); return { ok: true, json: async () => r }; }
+  if (url.includes("item=")) { globalThis.asked = url; return { ok: true, json: async () => globalThis.item }; }
   return { ok: true, json: async () => ({ talk: globalThis.talk, changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], body: "", story: [], issues: [], id: 1 }) };
 };
 const NOW = 1800000000;

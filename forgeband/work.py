@@ -531,6 +531,27 @@ def close(db, me, i, summary, drop=False):
             tell_owner(db, me, whole['id'], tr('子任务都关了，接着把任务 %d 收尾。') % whole['id'])
         elif whole:
             settle(db, me, whole['id'])
+        return own_fixes(db, me)
+
+
+def own_fixes(db, me):
+    """What it raised and fixed itself needs nobody to confirm it once all is reviewed and closed
+    that it had in hand when it said so. What the user wants done only ends by the user."""
+    out = []
+    for i in rows(db, 'SELECT i.id, i.raiser, s.created FROM items i JOIN says s ON s.id ='
+                      ' (SELECT max(id) FROM says WHERE item = i.id) AND s.agent = i.raiser'
+                      " WHERE i.state = 'fixed' AND NOT i.by_user AND NOT i.disputed AND NOT"
+                      ' EXISTS (SELECT 1 FROM tasks WHERE id = i.task AND state NOT IN'
+                      " ('closed', 'dropped'))"):
+        had = rows(db, 'SELECT state FROM tasks WHERE (owner = ?1 AND claimed <= ?2 OR owner IS NOT'
+                       ' ?1 AND id IN (SELECT task FROM authors WHERE agent = ?1)) AND'
+                       ' (closed IS NULL OR closed >= ?2)', me['id'], i['created'])
+        if people.heir(db, i['raiser']) == me['id'] and {t[0] for t in had} == {'closed'}:
+            db.execute("UPDATE items SET state = 'closed', closed = ? WHERE id = ?",
+                       (now(), i['id']))
+            tell(db, me, i['id'], tr('自己提、自己修的，当时手上的任务都审完关了，跟着关'), 'item')
+            out.append(i['id'])
+    return out
 
 
 # ---- items: issues, to-dos, features, roadmap, decisions

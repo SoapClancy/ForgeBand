@@ -485,20 +485,37 @@ class Script(unittest.TestCase):
             refresh(data([p({ needs: ["点一下 claude-a"] }), q], NOW + 3610));
             same(id("answer").textContent, "有 1 件事要你管");""")
 
-    def test_only_what_is_done_is_shortened(self):
+    def test_a_long_list_shows_its_newest_first(self):
         self.js("""
-            const n = (word, many) => Array.from({ length: many }, (_, i) => word + i);
-            refresh(data([p({ kept: { Requirements: ["用蓝色"], TODO: n("待", 12), Done: n("完", 12) } })]));
-            const box = document.querySelectorAll(".lists")[0], lists = box.kids.map(x => x.kids[1].kids.map(li => li.textContent));
-            same(box.kids.map(x => x.kids[0].textContent), ["Requirements", "TODO", "Done"]);
-            same(lists.map(x => x.length), [1, 12, 9]);
-            same(lists[2].slice(-2), ["完7", "更早的还有 4 条"]);
-            same(box.parent.kids[0].textContent, "记着的：Requirements 1，TODO 12，Done 12 ");
-            refresh(data([p({ kept: { Requirements: [], TODO: ["待"], Done: [] } })]));      // no empty column
-            same(document.querySelectorAll(".lists")[0].kids.length, 1);
-            // on a phone they stand in one column, and what is short and new stands first
-            refresh(data([p({ kept: { Requirements: ["用蓝色"], TODO: [], Done: [] }, disputes: [{ title: "谁对", says: [] }], sent: [{ at: NOW - 60, body: "快一点", to: [] }] })]));
-            same(document.querySelectorAll(".lists")[0].kids.map(x => [x.kids[0].textContent, x.className]), [["Requirements", ""], ["有分歧", "first"], ["你最近发的", "first"]]);""")
+            const n = (word, many) => Array.from({ length: many }, (_, i) => ({ id: i + 1, title: word + i, wait: "" }));
+            const box = () => document.querySelectorAll(".lists")[0], rows = i => box().kids[i].kids[1].kids.map(li => li.textContent), below = i => box().kids[i].kids.slice(2);
+            refresh(data([p({ kept: { Requirements: n("用", 1), TODO: n("待", 40), Done: n("完", 10) } })]));
+            same(box().kids.map(x => x.kids[0].textContent), ["Requirements", "TODO", "Done"]);
+            same([0, 1, 2].map(i => rows(i).length), [1, 8, 10]);      // two more are no reason for a button
+            same(box().parent.kids[0].textContent, "记着的：Requirements 1，TODO 40，Done 10 ");      // all of them
+            same(below(1).map(b => b.textContent), ["显示更多，还有 32 条"]); below(1)[0].click();
+            same([rows(1).length, rows(1)[0], below(1).map(b => b.textContent)], [28, "待0", ["显示更多，还有 12 条", "收起"]]);
+            below(1)[0].click(); same([rows(1).length, below(1).map(b => b.textContent)], [40, ["收起"]]);
+            refresh(); same(rows(1).length, 40);      // it stays as it was put
+            below(1)[0].click(); same([rows(1).length, rows(2).length], [8, 10]);
+            refresh(data([p({ kept: { Requirements: [], TODO: n("待", 1), Done: [] } })]));      // no empty column
+            same(box().kids.length, 1);""")
+
+    def test_each_opens_in_full(self):
+        self.js("""
+            const box = () => document.querySelectorAll(".lists")[0], row = i => box().kids[i].kids[1].kids[0].kids[0];
+            const all = { kept: { Requirements: [{ id: 4, title: "用蓝色", wait: "" }], "等确认": [{ id: 5, title: "换门", wait: "等你确认" }] }, disputes: [{ id: 6, title: "谁对", says: [{ who: "甲", body: "我" }, { who: "乙", body: "我" }] }],
+              sent: [{ at: NOW - 60, body: "快一点", to: [{ id: 99, name: "走了", state: "看到了" }, { id: A.id, name: A.name, state: "看到了" }] }] };
+            refresh(data([p(all)]));
+            same(box().kids.map(x => [x.kids[0].textContent, x.className]), [["Requirements", ""], ["等确认", ""], ["有分歧", "first"], ["你最近发的", "first"]]);      // on a phone those come first
+            same([1, 2].map(i => row(i).kids.map(y => [y.className, y.textContent])), [[["short", "换门"], ["small", "等你确认"]], [["short", "谁对"], ["small", "甲：我"], ["small", "乙：我"]]]);
+            globalThis.item = { title: "用蓝色", body: "和海一样", stand: "定下来的，一直有效", mood: "note", kind: "决定", who: "claude-a", user: true, at: NOW, closed: null, task: null, says: [{ who: "claude-b", at: NOW, body: "照做" }] };
+            row(0).click(); settle(); const said = id("facts").textContent;
+            same(["和海一样", "一直有效", "claude-a，你亲口定的", "照做"].filter(x => !said.includes(x)), []);
+            same([id("whose").textContent, id("talk").hidden, id("reply").hidden, said.includes("做完"), row(0).className], ["用蓝色", true, true, false, "row chevron shown"]);
+            for (const [i, item] of [[1, "5"], [2, "6"]]) { row(i).click(); settle(); same(globalThis.asked.split("item=")[1], item); }
+            T.hide(); row(3).click(); settle(); same([id("whose").textContent.includes(A.name), id("talk").hidden], [true, false]);      // its talk has it in full
+            T.hide(); all.sent[0].to.pop(); refresh(data([p(all)])); same(row(3).className, "row");      // nobody there who has it""")
 
     def test_an_answer_shows_on_the_tab(self):
         self.js("""

@@ -415,8 +415,10 @@ def c_task(db, c):
         print(tr('任务 %d 交出去了') % a.id)
     else:
         here = os.getcwd()      # if that folder is gone, stop before anything is done
-        work.close(db, c.me, a.id, text_of(a.summary), drop=do == 'drop')
+        own = work.close(db, c.me, a.id, text_of(a.summary), drop=do == 'drop')
         print(tr('任务 %d %s') % (a.id, tr('不做了') if do == 'drop' else tr('关闭了')))
+        if own:
+            print(tr('你自己提、自己修好的也跟着关了：%s') % tr('、').join('#%d' % n for n in own))
         trouble = base.backup(db, c.root)
         if trouble:
             print(tr('但是团队数据库没备份成：%s。请告诉用户。') % trouble)

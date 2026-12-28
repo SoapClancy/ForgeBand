@@ -100,11 +100,44 @@ class Looking(Panel):
         self.a.run('item', 'close', '2', '装好了')
         self.a.run('item', 'close', '1', '修好了')
         self.a.run('item', 'replace', '6', '新写法')
+        self.a.run('item', 'add', '待办', '擦窗')
+        self.a.run('item', 'add', '待办', '换门', '--user')
+        for n in ('8', '9'):
+            self.a.run('item', 'fixed', n, '做了')
         self.open()
         kept = self.project_data()['kept']
+        self.assertEqual([(i['id'], i['title'], i['wait']) for i in kept.pop('等确认')], [
+            (9, '换门', '等你确认'), (8, '擦窗', '等 %s 确认' % self.a.name)])      # neither to do nor done
+        kept = {k: [i['title'] for i in v] for k, v in kept.items()}
         self.assertEqual(list(kept), ['Requirements', 'TODO', 'Done'])      # in this order
         self.assertEqual(kept, {'Requirements': ['用蓝色'], 'TODO': ['新写法', '明年搬家', '加窗'],
                                 'Done': ['修门铃', '加灯']})      # rewritten is not done
+        db = self.db()
+        db.executemany("INSERT INTO items (kind, title, state, created) VALUES (?, ?, 'open', 1)", [
+            ('todo', '第 %d 件' % n) for n in range(80)])
+        db.close()
+        self.assertEqual(len(self.project_data()['kept']['TODO']), 83)      # the page counts them
+
+    def test_one_that_was_noted_down_in_full(self):
+        self.a.run('task', 'add', '画图')
+        self.a.run('item', 'add', '决定', '用蓝色', '--body', '和海一样', '--task', 1, '--user')
+        self.a.run('item', 'add', '待办', '擦窗')
+        self.open()
+        i = self.look(item=1)
+        self.assertEqual([i[k] for k in ('title', 'body', 'kind', 'stand', 'who', 'user', 'closed', 'says')], [
+            '用蓝色', '和海一样', '决定', '定下来的，一直有效', self.a.name, True, None, []])
+        self.assertEqual(i['task']['title'], '画图')
+        i = self.look(item=2)
+        self.assertEqual([i['stand'], i['task'], i['user'], i['mood']], ['还没做', None, False, 'note'])
+        self.a.run('item', 'fixed', 2, '擦好了')
+        i = self.look(item=2)
+        self.assertEqual([i['stand'], i['mood']], ['等 %s 确认' % self.a.name, 'wait'])
+        self.assertIn('擦好了', i['says'][0]['body'])
+        self.a.run('item', 'close', 2, '真的好了')
+        i = self.look(item=2)
+        self.assertEqual([i['stand'], i['mood'], bool(i['closed'])], ['做完了', 'ok', True])
+        self.assertEqual(self.ask('/look?' + urllib.parse.urlencode({
+            'project': self.project, 'item': 77}))[0], 404)
 
     def test_steps_name_the_task_not_its_number(self):
         b = self.chat('chatgpt-1').join('--role', '审查')
