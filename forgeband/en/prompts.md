@@ -1,5 +1,5 @@
 # Open a new chat
-Open a new chat in Claude or ChatGPT, choose this project as its working folder, and paste the text into it.
+Open a new chat in Claude, ChatGPT or Antigravity, choose this project as its working folder, and paste the text into it. Antigravity asks to run band outside its sandbox: agree. If you do not want to be asked each time, see "Antigravity asks every time" at the bottom.
 
 ## The first builder
 When: this project starts to use ForgeBand, or somebody has to split up the work.
@@ -112,7 +112,7 @@ When: they still use an old path. After this once the path stays the same; they 
 There is a new version of ForgeBand. From now on use `{band}`, and no longer the old path you remember (also from an old skill). This path stays the same, also for newer versions. Names, roles, tasks and simulators you hold do not change.
 First stop your own old listener in the background, then run join with the new version, follow the rules it prints, start listening again as it tells you, and go on with your work. Tests that are running may go on.
 Then check two things:
-1. Does the forgeband skill installed on your side say `{tool}`? (Claude: ~/.claude/skills/forgeband/SKILL.md, ChatGPT: ~/.codex/skills/forgeband/SKILL.md.) Only look; if it does not, tell me.
+1. Does the forgeband skill installed on your side say `{tool}`? (Claude: ~/.claude/skills/forgeband/SKILL.md, ChatGPT: ~/.codex/skills/forgeband/SKILL.md, Antigravity: ~/.gemini/config/skills/forgeband/SKILL.md.) Only look; if it does not, tell me.
 2. If your own memory still has old rules, bring it in line with the new version. If the project's instructions differ, tell the builder, who is the only one to change them.
 When all is done, tell me in one sentence: the version you use now, and what you changed.
 
@@ -188,7 +188,11 @@ I am back, go on. Run `{band} resume`, read your letters, make sure that the lis
 
 ## Install the skill again | terminal
 When: chats you open from now on should use this version when they hear "use ForgeBand". The first installation is the same command.
-python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text = (tool / "skill/en/SKILL.md").read_text("utf-8").replace("{" + "band}", shlex.quote(str(tool / "band"))); [((d / "skills/forgeband").mkdir(parents=True, exist_ok=True), (d / "skills/forgeband/SKILL.md").write_text(text, "utf-8")) for d in (pathlib.Path.home() / ".claude", pathlib.Path.home() / ".codex")]; print("Installed")' {folder}
+python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text = (tool / "skill/en/SKILL.md").read_text("utf-8").replace("{" + "band}", shlex.quote(str(tool / "band"))); homes = [d for d in map(pathlib.Path.home().joinpath, (".claude", ".codex", ".gemini/config")) if d.is_dir()]; [((d / "skills/forgeband").mkdir(parents=True, exist_ok=True), (d / "skills/forgeband/SKILL.md").write_text(text, "utf-8")) for d in homes]; print("Installed:" if homes else "Found no AI app to install it for", *homes)' {folder}
+
+## Antigravity asks every time
+When: its sandbox cannot see ForgeBand, so it asks you each time it runs band. There, under Settings > Permissions > Tool permissions > Terminal commands, press Add, choose Allow and paste this line. After that it no longer asks about band.
+{tool}
 
 ## Open this page again | terminal
 When: the page does not open any more. Keep that terminal window open afterwards.

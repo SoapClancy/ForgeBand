@@ -79,7 +79,7 @@ class Case(unittest.TestCase):
         self.clock = os.path.join(self.tmp, 'clock')
         self.at(START)
         self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith(('CLAUDE', 'CODEX', 'ACME', 'BAND', 'GIT_'))}
+                    if not k.startswith(('CLAUDE', 'CODEX', 'ANTIGRAVITY', 'ACME', 'BAND', 'GIT_'))}
         self.env.update(HOME=self.home, BAND_LOCAL=os.path.join(self.tmp, 'local'),
                         BAND_CLOCK=self.clock, BAND_CODEX=os.path.join(self.tmp, 'no-codex'),
                         ACME_FILES=self.files, GIT_CONFIG_GLOBAL='/dev/null',
@@ -124,7 +124,7 @@ class Case(unittest.TestCase):
     def chat(self, name, **env):
         """A chat of a vendor whose adapter knows it: 'claude-1', 'chatgpt-1' or 'acme-1'."""
         key = {'claude': 'CLAUDE_CODE_SESSION_ID', 'chatgpt': 'CODEX_THREAD_ID',
-               'acme': 'ACME_CHAT'}[name.split('-')[0]]
+               'gemini': 'ANTIGRAVITY_CONVERSATION_ID', 'acme': 'ACME_CHAT'}[name.split('-')[0]]
         return Chat(self, dict({key: name}, **env))
 
     def db(self):

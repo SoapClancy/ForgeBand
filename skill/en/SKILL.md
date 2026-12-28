@@ -15,6 +15,7 @@ The tool prints the rules and where things stand; they are not repeated here.
 
 - The user only wants the simulators: in step 1 run `{band} join --role sims`, do only what it prints and take no other role.
 - You cannot see all the rules, for example because the chat was compacted: `{band} rules`.
+- The command is not found: your sandbox cannot see it, so ask to run the same command outside the sandbox.
 - It says that it cannot write: ask the user to open a new chat in the project folder it names. Do not set it up anywhere else.
 - You are a subagent of another chat: only look at `{band} state` and run nothing else.
 - The project has an old ForgeDuet mailbox (`.forgeduet/` or `docs/forgeduet/`): finish what is open there. When the user says to move, `{band} item add` every open issue, to-do and decision of the user, one by one, with the file it came from. Only read the old files.

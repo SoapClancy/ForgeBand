@@ -1,5 +1,5 @@
 # 新开一个聊天
-先在 Claude 或 ChatGPT 里新开一个聊天，工作文件夹选这个项目，再把话贴进去。
+先在 Claude、ChatGPT 或 Antigravity 里新开一个聊天，工作文件夹选这个项目，再把话贴进去。Antigravity 会申请在沙盒外运行 band，点同意；不想每次都点，看最下面「Antigravity 每次都问」。
 
 ## 第一个开发
 用在：这个项目刚开始用 ForgeBand，或者要有人把事情拆开。
@@ -112,7 +112,7 @@ ForgeBand 用着哪里别扭，哪里省事？先看 `band board list`：有人�
 ForgeBand 换新版了，以后都用 `{band}`，你记住的旧路径（包括旧 skill 里的）别再用。这个路径以后不变，换新版也不用改。名字、角色、任务和占着的模拟器都不变。
 先停掉你自己开的旧的后台收信，再用新版运行 join，照它打印的规则做，按提示重开收信，然后接着做手上的事。正在跑的测试不用停。
 再核对两件事：
-1. 你这边装的 forgeband skill 里写的是不是 `{tool}`（Claude 看 ~/.claude/skills/forgeband/SKILL.md，ChatGPT 看 ~/.codex/skills/forgeband/SKILL.md）。只看，不是就告诉我。
+1. 你这边装的 forgeband skill 里写的是不是 `{tool}`（Claude 看 ~/.claude/skills/forgeband/SKILL.md，ChatGPT 看 ~/.codex/skills/forgeband/SKILL.md，Antigravity 看 ~/.gemini/config/skills/forgeband/SKILL.md）。只看，不是就告诉我。
 2. 你自己的记忆里还有旧规矩的，改成和新版一致。项目说明里有不一致的，告诉开发，由开发一个人改。
 都好了回我一句：现在的版本，改了哪些。
 
@@ -188,7 +188,11 @@ ForgeBand 换新版了，以后都用 `{band}`，你记住的旧路径（包括�
 
 ## 重装 skill | terminal
 用在：想让以后新开的聊天，听到「用 ForgeBand」就用这个版本。第一次安装也是这一条。
-python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text = (tool / "skill/SKILL.md").read_text("utf-8").replace("{" + "band}", shlex.quote(str(tool / "band"))); [((d / "skills/forgeband").mkdir(parents=True, exist_ok=True), (d / "skills/forgeband/SKILL.md").write_text(text, "utf-8")) for d in (pathlib.Path.home() / ".claude", pathlib.Path.home() / ".codex")]; print("装好了")' {folder}
+python3 -c 'import pathlib, shlex, sys; tool = pathlib.Path(sys.argv[1]); text = (tool / "skill/SKILL.md").read_text("utf-8").replace("{" + "band}", shlex.quote(str(tool / "band"))); homes = [d for d in map(pathlib.Path.home().joinpath, (".claude", ".codex", ".gemini/config")) if d.is_dir()]; [((d / "skills/forgeband").mkdir(parents=True, exist_ok=True), (d / "skills/forgeband/SKILL.md").write_text(text, "utf-8")) for d in homes]; print("装好了：" if homes else "没找到装在这台电脑上的 AI", *homes)' {folder}
+
+## Antigravity 每次都问
+用在：它的沙盒看不到 ForgeBand，每次运行 band 都要你点同意。在它的 Settings > Permissions > Tool permissions > Terminal commands 里点 Add，选 Allow，贴这一行，以后 band 就不问了。
+{tool}
 
 ## 重开这个网页 | terminal
 用在：网页打不开了。运行以后那个终端窗口要一直开着。

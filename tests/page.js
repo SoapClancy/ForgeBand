@@ -21,7 +21,8 @@ class Node0 {
     for (let n = this; n && !stopped; n = n.parent) for (const f of n.on[type] || []) f(e); if (!stopped) for (const f of document.on[type] || []) f(e); }
   dispatchEvent(e) { this.fire(e.type); }
   click() { if (!this.disabled) this.fire("click"); }
-  focus() { document.activeElement = this; } select() {}
+  focus() { document.activeElement = this; } select() {} scrollIntoView() {}
+  contains(n) { return [...this.all()].includes(n); }
   showModal() { this.open = true; } close() { this.open = false; }
   requestSubmit() { this.fire("submit"); }
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }

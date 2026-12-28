@@ -110,15 +110,25 @@ class Script(unittest.TestCase):
                 refresh(data([proj("p", [agent(1, "claude-a", { said: 0, quota: [{ minutes: 300, used: 5, resets: at, at: at - 9000, warn: 80, full: 95, account: "claude" }, { minutes: 10080, used: 5, resets: at + 2 * 86400, at: at - 9000, warn: 95, full: 98, account: "claude" }] })])], at - 5400));
                 const [is, soon, far] = %s, all = id("accounts").textContent + id("when").textContent;
                 if (is && !(id("when").textContent.startsWith(is + " ") && all.includes(soon) && all.replace(/日 周/, "日周").includes(far))) throw new Error(all);
-                same([id("zone").querySelector("select").value, id("when").textContent.endsWith(%s)], [%s, true]);""" % (
-                    json.dumps([is_, soon, far]), json.dumps(zone), json.dumps(zone)),
+                same(id("when").textContent.endsWith(%s), true);""" % (
+                    json.dumps([is_, soon, far]), json.dumps(zone)),
                     {'dataset': {'zone': zone}})
 
     def test_another_zone_or_language_is_chosen_for_the_whole_computer(self):
         self.js("""
-            const box = id("zone").querySelector("select"); same([box.value, id("language").textContent], ["", "EN"]);
-            box.value = "Asia/Tokyo"; box.fire("change"); settle();
-            same(posts.pop(), { do: "choose", to: { name: "zone", value: "Asia/Tokyo" }, body: "" });
+            same([id("zones").hidden, id("language").textContent], [true, "EN"]);
+            click("zone"); same([id("zones").hidden, document.activeElement === id("seek")], [false, true]);
+            const rows = () => id("places").querySelectorAll(".place"), ids = () => rows().map(r => r.dataset.zone);
+            same(ids(), ["", "Asia/Shanghai", "Asia/Tokyo", "Europe/London", "America/New_York", "America/Los_Angeles", "UTC"]);
+            const seek = x => { id("seek").value = x; id("seek").fire("input"); }, key = (k, more) => id("seek").fire("keydown", { key: k, ...more });
+            for (const [x, z] of [["东京", "Asia/Tokyo"], ["日本", "Asia/Tokyo"], ["los ang", "America/Los_Angeles"], ["New_York", "America/New_York"], ["巴黎", "Europe/Paris"], ["法国", "Europe/Paris"], ["kathm", "Asia/Kathmandu"]]) { seek(x); same([x, ids()], [x, [z]]); }
+            seek("美"); if (rows().length < 2 || rows().length > 50) throw new Error(rows().length);
+            seek("没有这个地方"); same([ids(), id("places").textContent.includes("没找到")], [[], true]); key("Enter"); same(posts, []);
+            seek(""); key("ArrowDown"); key("ArrowDown"); key("Enter", { isComposing: true }); same(posts, []); key("Enter"); settle();
+            same([posts.pop(), id("zones").hidden], [{ do: "choose", to: { name: "zone", value: "Asia/Tokyo" }, body: "" }, true]);
+            click("zone"); key("Escape"); same([id("zones").hidden, document.activeElement === id("zone")], [true, true]);
+            click("zone"); id("seek").fire("pointerdown"); same(id("zones").hidden, false); id("answer").fire("pointerdown"); same(id("zones").hidden, true);
+            click("zone"); rows()[0].click(); settle(); same(posts.pop().to, { name: "zone", value: "" });
             click("language"); same(posts.pop(), { do: "choose", to: { name: "language", value: "en" }, body: "" });""")
 
     def test_which_ai_it_is_shows_beside_its_name(self):
@@ -142,7 +152,8 @@ class Script(unittest.TestCase):
                                                 'Contents/Resources/GenericApplicationIcon.icns', ['claude'])):
             panel.icons.cache_clear()
             with mock.patch.object(people.adapters()['claude'], 'ICON', path, create=True), \
-                    mock.patch.object(people.adapters()['chatgpt'], 'ICON', None, create=True):
+                    mock.patch.object(people.adapters()['chatgpt'], 'ICON', None, create=True), \
+                    mock.patch.object(people.adapters()['antigravity'], 'ICON', None, create=True):
                 out = json.loads(html.unescape(panel.icons()))
             self.assertEqual(list(out), found)
             for x in out.values():
@@ -429,8 +440,14 @@ class Words(Case):
         line = skill(tool)
         for shell in ('/bin/bash', '/bin/zsh'):
             home = self.folder('home' + shell[-4:])
-            subprocess.run([shell, '-c', line], env=dict(self.env, HOME=home), check=True)
-            for d in ('.claude', '.codex'):
+            put = lambda: subprocess.run([shell, '-c', line], env=dict(self.env, HOME=home),
+                                         check=True, stdout=subprocess.PIPE).stdout.decode()
+            self.assertIn('没找到', put())
+            for d in ('.claude', '.gemini/config'):      # only for the apps that are there
+                os.makedirs(os.path.join(home, d))
+            self.assertIn('装好了', put())
+            self.assertFalse(os.path.exists(os.path.join(home, '.codex')))
+            for d in ('.claude', '.gemini/config'):
                 with open(os.path.join(home, d, 'skills', 'forgeband', 'SKILL.md'), encoding='utf-8') as f:
                     text = f.read()
                 self.assertIn("运行 `'%s/band' join`" % tool, text)
@@ -608,16 +625,20 @@ class Sims(unittest.TestCase):
         """It would draw what a newer one sends as [object Object]. It loads itself again instead."""
         self.js(SIMS + """
             looked(seen([sim_("手机")]));
-            globalThis.run = "another";
+            const answering = globalThis.fetch; globalThis.run = "another";
             looked(seen([], { taken: [{ other: "shape" }] }));
             same([reloads, id("taken").hidden, id("sims").textContent.includes("手机")], [1, true, true]);
+            refresh(); same([reloads, id("lost").hidden], [2, true]);      // on its way: nothing is wrong
+            globalThis.fetch = async () => { throw new Error("cut off by the reload"); };
+            refresh(); same([reloads, id("lost").hidden], [2, true]);
+            globalThis.fetch = answering;
             id("body").value = "写了一半";
             refresh();
-            same([reloads, id("lost").hidden], [1, false]);
+            same([reloads, id("lost").hidden], [2, false]);
             says("lost", "换了新版", "复制下来");
             id("body").value = "";
             refresh();
-            same(reloads, 2);""")
+            same(reloads, 3);""")
 
     def test_nobody_answers(self):
         self.js(SIMS + """

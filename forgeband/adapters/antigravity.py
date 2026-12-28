@@ -1,0 +1,71 @@
+"""Google's Antigravity, the app and its command line, whatever model runs in it."""
+import glob
+import json
+import os
+
+from .generic import stamp
+
+PROVIDER = ACCOUNT = 'gemini'
+SKILLS = '~/.gemini/config/skills'
+ICON = '/Applications/Gemini.app/Contents/Resources/AppIcon.icns'
+POWERS = ('none', 'low', 'medium', 'high', 'xhigh', 'max')
+
+NOTES = """你的沙盒看不到这个工具，也挡住 .git、上网和别的文件夹。运行 `band`、写 Git、上网时，给 run_command 加上
+BypassSandbox，用户点同意就行；别的命令照常在沙盒里跑。
+收信：这样在后台运行 `band watch`，NotificationTimeoutSeconds 写 86400，不要等它，也不要去查它，直接结束这一轮。有信它就结束，应用会接着跑这个聊天。
+查网页用你自带的工具。自己写的代码自己管 Git：开自己的 worktree 和分支、添加、提交，只动自己的。
+子任务不用运行 `band`，由你代表它们。额度这里读不到，用户告诉你了再登记。"""
+
+
+def session(env):
+    return env.get('ANTIGRAVITY_CONVERSATION_ID')
+
+
+def child(env):
+    """A sub-task has a number of its own, and names the chat it belongs to."""
+    root = env.get('ANTIGRAVITY_ROOT_CONVERSATION_ID')
+    return bool(root) and root != session(env)
+
+
+def record(session):
+    """The app and the command line each have a folder."""
+    found = glob.glob(os.path.expanduser('~/.gemini/antigravity*/brain/%s/.system_generated/logs/'
+                                         'transcript.jsonl' % glob.escape(session)))
+    return max(found, key=os.path.getmtime) if found else None
+
+
+def life(session):
+    path = record(session)
+    return os.path.getmtime(path) if path else None
+
+
+def steps(session, size=400000):
+    """Newest first."""
+    with open(record(session), 'rb') as f:
+        f.seek(0, 2)
+        start = max(0, f.tell() - size)
+        f.seek(start)
+        lines = f.read().split(b'\n')
+    for line in reversed(lines[1:] if start else lines):
+        try:
+            yield json.loads(line)
+        except ValueError:
+            continue
+
+
+def turn(session):
+    """An answer that calls no tool ends it. What a command in the background says begins one."""
+    for d in steps(session):
+        ended = d['type'] == 'PLANNER_RESPONSE' and not d.get('tool_calls')
+        return not ended, stamp({'timestamp': d['created_at']})
+    return None
+
+
+def about(session, brief=False):
+    for d in steps(session):
+        if d.get('model'):
+            name, _, power = d['model'].rpartition('-')
+            return {'model': name if power in POWERS else d['model'],
+                    'effort': power if power in POWERS else None,
+                    'context_tokens': d.get('input_tokens', 0) + d.get('cache_read_tokens', 0)}
+    return {}

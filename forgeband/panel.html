@@ -50,7 +50,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .mark { flex: none; width: 13px; height: 13px; }
 .lost { background: var(--bad); color: #fff; padding: 9px 16px; border-radius: 12px; margin-bottom: 14px; }
 /* on top, always in the same place: the projects, the simulators, light or dark */
-header { display: flex; align-items: flex-start; gap: 6px; border-bottom: 1px solid var(--line); }
+header { position: relative; display: flex; align-items: flex-start; gap: 6px; border-bottom: 1px solid var(--line); }
 #tabs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 30px; }
 .tab { position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-bottom: -1px; padding: 7px 0 11px; border-bottom: 2px solid transparent; color: var(--soft); font-weight: 500; text-decoration: none; }
 .tab:hover { color: var(--ink); }
@@ -61,7 +61,12 @@ header { display: flex; align-items: flex-start; gap: 6px; border-bottom: 1px so
 #verbs, #many { margin-left: 20px; } #few { margin: 0 14px 0 20px; }
 #theme, #language, #zone { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border-color: transparent; border-radius: 10px; color: var(--soft); }
 #theme .mark, #zone .mark { width: 18px; height: 18px; }
-#zone > * { grid-area: 1 / 1; } #zone select { width: 100%; height: 100%; opacity: 0; cursor: pointer; } #zone:hover { background: var(--hover); } #zone:focus-within { outline: 2px solid var(--soft); } #zone .mark { pointer-events: none; }
+#zone[aria-expanded="true"] { background: var(--quiet); color: var(--ink); }
+#zones { position: absolute; z-index: 5; right: 0; width: min(410px, 100%); padding: 10px; border: 1px solid var(--line); border-radius: 18px; background: var(--page); box-shadow: var(--lift); }
+#seek { width: 100%; padding: 7px 14px; border: 1px solid var(--line); border-radius: 12px; background: none; }
+#places { max-height: min(340px, 50vh); margin-top: 8px; overflow: auto; overscroll-behavior: contain; } #places p { margin: 8px 12px; }
+.place { display: grid; grid-template-columns: 14px 1fr auto 5.4em; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 10px; cursor: pointer; }
+.place .cut .small { margin-left: 8px; } .place > :last-child { text-align: right; white-space: nowrap; } .place:hover { background: var(--hover); } .place[aria-selected="true"] { background: var(--quiet); }
 /* how much is used: every column keeps its width, whatever the numbers are */
 #accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 14px 40px; margin-top: 18px; }
 .gauges h3 { display: flex; align-items: center; gap: 8px; min-height: 24px; }
@@ -199,8 +204,10 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 #ways { max-height: 50vh; overflow: auto; margin-bottom: 14px; }
 #ways button { display: block; width: 100%; text-align: left; border-radius: 16px; padding: 10px 16px; margin-bottom: 8px; } #ways button::first-letter { text-transform: uppercase; }
 #ways p { margin: 0 4px 10px; } #ways .small { display: block; }
-#fill { display: grid; gap: 12px; } #fill label { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-#fill select, #folder, #aim { flex: 1; min-width: 200px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: var(--ink); padding: 8px 12px; font: inherit; }
+#fill { display: flex; flex-wrap: wrap; gap: 12px 28px; } #fill label { display: flex; align-items: center; gap: 12px; max-width: 100%; white-space: nowrap; } #wish { flex: 1 1 100%; }
+#fill:has(#wish[hidden]):has(#folder[hidden]) { width: fit-content; }      /* no wider than what is in it */
+#fill select { min-width: 0; max-width: 260px; text-overflow: ellipsis; } #folder { flex: 1 1 320px; } #aim { flex: 1; }
+#fill select, #folder, #aim { min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: var(--ink); padding: 8px 12px; font: inherit; }
 .words { border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: flex-start; } .words details { flex: 1; min-width: 0; } .words .foot { flex: none; margin: 0; }
 .words summary { cursor: pointer; } .words summary .small { display: block; } .words summary .small::first-letter { text-transform: uppercase; } #texts section { margin-top: 32px; }
 .verb { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 0 16px; border-top: 1px solid var(--line); padding: 8px 0; } .verb code { overflow-wrap: anywhere; }
@@ -274,7 +281,8 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><label id="zone"><select></select></label><button id="language"></button><button id="theme"></button></header>
+  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
+    <div id="zones" role="dialog" aria-label="时区" hidden><input id="seek" role="combobox" aria-expanded="true" aria-controls="places" aria-label="找时区" placeholder="找别的城市或国家" autocomplete="off" spellcheck="false"><div id="places" role="listbox" aria-label="时区"></div></div></header>
   <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><p class="small">点「可以」：开着的那台它就能用，没有的机型它会新建一台。<span id="granted" role="status"></span></p></div><div class="box" id="taken" role="alert" hidden></div></div>
   <div id="accounts" role="group" aria-label="额度"></div>
   <div class="top"><h1 id="answer">正在读取…</h1><span id="when"></span><button type="button" class="bare" id="retitle" hidden>项目改名</button></div>
@@ -484,13 +492,48 @@ const choose = (name, value) => act("choose", { name, value }, "", $("said"));  
 $("language").textContent = LANG === "en" ? "中" : "EN"; $("language").lang = LANG === "en" ? "zh-CN" : "en";
 $("language").title = LANG === "en" ? "换成中文" : "Switch to English"; $("language").setAttribute("aria-label", $("language").title);
 $("language").addEventListener("click", () => choose("language", LANG === "en" ? "zh" : "en"));
-{
-  const near = [["Asia/Shanghai", T("北京")], ["Asia/Tokyo", T("东京")], ["Europe/London", T("伦敦")], ["America/New_York", T("纽约")], ["America/Los_Angeles", T("洛杉矶")], ["UTC", "UTC"]];
-  const box = $("zone").querySelector("select"), every = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [], option = ([value, name]) => { const o = h("option", "", name); o.value = value; return o; };
-  box.append(option(["", T("和这台电脑一样")]), ...near.map(option), ...every.filter(z => !near.some(([n]) => n === z)).map(z => option([z, z])));
-  box.value = ZONE || ""; $("zone").append(mark("clock")); $("zone").title = T`时间按哪个时区显示：${ZONE || T("和这台电脑一样")}`; box.setAttribute("aria-label", $("zone").title);
-  box.addEventListener("change", () => choose("zone", box.value));
+// ---- the time zone: a few to pick from, all others by searching
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone, NEAR = { "Asia/Shanghai": T("北京"), "Asia/Tokyo": T("东京"), "Europe/London": T("伦敦"), "America/New_York": T("纽约"), "America/Los_Angeles": T("洛杉矶"), UTC: "UTC" };
+const ALSO = { "Asia/Shanghai": "上海 深圳 广州", "Asia/Seoul": "首尔", "Asia/Taipei": "台北", "Asia/Bangkok": "曼谷", "Asia/Dubai": "迪拜", "Asia/Kolkata": "新德里 孟买", "Europe/Paris": "巴黎", "Europe/Berlin": "柏林", "Europe/Rome": "罗马", "Europe/Madrid": "马德里", "Europe/Amsterdam": "阿姆斯特丹", "Europe/Zurich": "苏黎世", "Europe/Lisbon": "里斯本", "Europe/Dublin": "都柏林", "Europe/Istanbul": "伊斯坦布尔", "America/Los_Angeles": "旧金山 西雅图", "Pacific/Auckland": "奥克兰" };
+const zoned = (z, kind, language) => { try { return new Intl.DateTimeFormat(language || LANG, { timeZone: z, timeZoneName: kind }).formatToParts().find(p => p.type === "timeZoneName").value; } catch { return ""; } };
+const city = z => z.split("/").pop().replace(/_/g, " ");
+const zoneName = z => NEAR[z] || LANG !== "en" && zoned(z, "shortGeneric").replace(/时间$/, "").replace(/^GMT.*/, "") || city(z);
+const minutesOff = z => { const [, sign, hours, minutes] = /([+-])(\d+):(\d+)/.exec(zoned(z, "longOffset", "en")) || [0, "+", 0, 0]; return (sign + 1) * (hours * 60 + +minutes); };
+let everyZone = null, zoneAt = 0;
+function zones(from) {
+  const wish = $("seek").value.trim().toLowerCase().split(/[\s_]+/).filter(Boolean), usual = ["", ...Object.keys(NEAR)], home = minutesOff(HERE);
+  if (wish.length && !everyZone) everyZone = [...new Set([...Object.keys(NEAR), ...Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []])].map(z => [z, [z.replace(/_/g, " "), NEAR[z], ALSO[z], zoned(z, "shortGeneric"), zoned(z, "longGeneric")].join(" ").toLowerCase()]);
+  const all = wish.length ? everyZone.filter(([, words]) => wish.every(w => words.includes(w))).map(([z]) => z) : ZONE && !NEAR[ZONE] ? ["", ZONE, ...usual.slice(1)] : usual, some = all.slice(0, 50);
+  zoneAt = Math.max(0, Math.min(some.length - 1, from === undefined ? wish.length ? 0 : some.indexOf(ZONE || "") : from));
+  $("places").replaceChildren(...some.map((z, i) => {
+    const off = (minutesOff(z || HERE) - home) / 60, there = new Intl.DateTimeFormat("en-GB", { timeZone: z || HERE, hour: "2-digit", minute: "2-digit" }).format();
+    const e = h("div", "place", h("span", "tick", z === (ZONE || "") ? mark("ok") : null), h("span", "cut", z ? zoneName(z) : T("这台电脑"), h("span", "small", !z ? zoneName(HERE) : zoneName(z) === city(z) ? "" : city(z))),
+      h("span", "", there), h("span", "small", !z || !off ? z ? T("和本机一样") : "" : off > 0 ? T`快 ${off} 小时` : T`慢 ${-off} 小时`));
+    e.id = "place" + i; e.dataset.zone = z; e.setAttribute("role", "option"); e.setAttribute("aria-selected", i === zoneAt); e.addEventListener("click", () => { pickZone(false); choose("zone", z); });
+    return e;
+  }), ...(all.length ? [] : [h("p", "small", T("没找到。换个城市或国家的名字试试"))]), ...(all.length > some.length ? [h("p", "small", T`还有 ${all.length - some.length} 个，多写几个字`)] : []));
+  $("seek").setAttribute("aria-activedescendant", some.length ? "place" + zoneAt : "");
+  if (some.length) $("places").querySelectorAll(".place")[zoneAt].scrollIntoView({ block: "nearest" });
 }
+function pickZone(on) {
+  $("zones").hidden = !on; $("zone").setAttribute("aria-expanded", on);
+  if (!on) return $("zone").focus();
+  $("zones").style.top = $("zone").offsetTop + $("zone").offsetHeight + 6 + "px";      // in a narrow window the buttons are further down
+  $("seek").value = ""; zones(); $("seek").focus();
+}
+$("zone").append(mark("clock")); $("zone").title = T`时间按哪个时区显示：${ZONE ? zoneName(ZONE) : T("和这台电脑一样")}`; $("zone").setAttribute("aria-label", $("zone").title);
+$("zone").addEventListener("click", () => pickZone($("zones").hidden));
+$("seek").addEventListener("input", () => zones());
+$("zones").addEventListener("keydown", e => {
+  if (e.isComposing) return;
+  if (e.key === "Escape") { e.stopPropagation(); return pickZone(false); }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); zones(zoneAt + (e.key === "ArrowDown" ? 1 : -1)); }
+  if (e.key === "Enter" && $("places").querySelector(".place")) { e.preventDefault(); $("places").querySelectorAll(".place")[zoneAt].click(); }
+});
+document.addEventListener("pointerdown", e => {      // elsewhere: closed, and what was clicked keeps the focus
+  if ($("zones").contains(e.target) || $("zone").contains(e.target)) return;
+  $("zones").hidden = true; $("zone").setAttribute("aria-expanded", false);
+});
 const read = stored("read", {}), opened = {};      // the last answer the user saw; what was folded
 function fold(key, cls, top, inside, open) {
   const box = h("details", cls, top, inside);
@@ -651,11 +694,13 @@ let shown = null, full = null, drawn = "", trail = [];
 const isShown = (p, kind, id) => !!shown && shown.project === p.path && shown[kind] === id;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const NEWER = new Error("newer");
+let leaving = false;      // it loads itself again: nothing is wrong, so it says nothing
 async function get(url, wait) {      // what a newer dashboard says, this page may not understand: it loads itself again
   const r = await fetch(url, { signal: AbortSignal.timeout(wait) });
   if (r.headers.get("X-Run") === "{{RUN}}") return r;
   stash(); drafts.set(here, $("body").value);
-  if (![...drafts.values()].some(x => x.trim()) && !$("naming").open && !$("asking").open) location.reload();
+  leaving = ![...drafts.values()].some(x => x.trim()) && !$("naming").open && !$("asking").open;
+  if (leaving) location.reload();
   throw NEWER;
 }
 const drafts = new Map(), whom = () => shown && JSON.stringify([shown.project, shown.agent || shown.remark]);      // half a reply to each
@@ -1041,7 +1086,7 @@ async function load(now) {      // a hidden page still counts in its title what 
     peek();
     $("lost").hidden = true;
   } catch (e) {
-    $("lost").hidden = false;
+    $("lost").hidden = leaving;
     $("lost").textContent = e === NEWER ? T("面板换了新版、语言或时区。先把没发出去的话复制下来，再刷新这一页。") : last ? T`面板断开了，下面停在 ${clock(last.now)} 的情况。重新运行 band panel 就会接上。` : T("面板断开了。重新运行 band panel 就会接上。");
   }
   asking = false;

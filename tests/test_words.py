@@ -130,7 +130,7 @@ class Words(unittest.TestCase):
                 + sorted(glob.glob(os.path.join(PACKAGE, *x, 'roles', '*.md')))
                 + [os.path.join(REPO, 'skill', *x, 'SKILL.md')] for x in ([], ['en'])]
         self.assertEqual([hashlib.sha256(''.join(map(base.read, x)).encode()).hexdigest()[:12]
-                          for x in some], ['a8dcee1e2955', '957b00070de1'])
+                          for x in some], ['99a9eb0419f7', '1d203201ef66'])
 
 
 class English(Case):
