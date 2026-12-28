@@ -1,5 +1,6 @@
 """The dashboard: one page on this computer for all projects. The databases decide, not this."""
 import base64
+import collections
 import contextlib
 import fcntl
 import functools
@@ -163,33 +164,34 @@ def under_way(db, t):
         '等审查') if t['state'] == 'delivered' else tr('%s 在做') % people.name_of(db, t['owner'])
 
 
-def took(db, root, n):
-    """What the task took so far that does this item, maybe several at once."""
-    t = work.doer(db, n)
-    return dict(spent.brief(db, root, t['id']), items=len(work.does(db, t['id']))) if t and t[
-        'state'] in ('doing', 'delivered', 'closed') else None
+def took(db, root):
+    """For each noted item what the task that does it took so far, maybe for several at once. All
+    in one go: the page asks every few seconds, however much was noted down."""
+    does, sums = work.links(db), spent.brief(db, root)
+    many = collections.Counter(does.values())
+    return {n: dict(sums[t], items=many[t], by=t) for n, t in does.items() if t in sums}, sums
 
 
-def kept(db, root):
-    """What was noted down, by how far it is. A task that does none of it stands for itself."""
-    _, _, doing, _, done = KEPT
+def kept(db, each, sums):
+    """What was noted down, by how far it is. A task that none of it stands for has its own line."""
+    _, _, doing, sure, done = KEPT
     out = {name: [{'id': i['id'], 'title': i['title'], 'wait': waits(db, i), 'at': i['closed'],
-                   'took': took(db, root, i['id'])} for i in rows(
+                   'took': each.get(i['id'])} for i in rows(
                        db, 'SELECT * FROM items WHERE %s DESC' % which)]
            for name, which in KEPT.items()}
-    does = {s[0] for s in rows(db, 'SELECT task FROM says WHERE item AND task UNION SELECT'
-                                   " substr(key, 8) + 0 FROM meta WHERE key LIKE 'undone-%'")}
-    for t in rows(db, "SELECT * FROM tasks WHERE state IN ('doing', 'delivered', 'closed')"
-                      ' ORDER BY id DESC'):
-        if t['id'] not in does:
+    there = {name: {r['took']['by'] for r in all_ if r['took']} for name, all_ in out.items()}
+    over = there[sure] | there[done] | {r[0] for r in rows(
+        db, "SELECT substr(key, 8) + 0 FROM meta WHERE key LIKE 'undone-%'")}
+    for t in rows(db, 'SELECT * FROM tasks ORDER BY id DESC'):
+        if t['id'] in sums and t['id'] not in (over if t['closed'] else there[doing]):
             out[done if t['closed'] else doing].append({
                 'id': t['id'], 'title': t['title'], 'wait': under_way(db, t), 'at': t['closed'],
-                'took': spent.brief(db, root, t['id']), 'task': True})
+                'took': sums[t['id']], 'task': True})
     out[done].sort(key=lambda r: -r['at'])
     return {tr(name): all_ for name, all_ in out.items()}
 
 
-def noted(db, root, i):
+def noted(db, i):
     if not i:
         return None
     t, by = one(db, 'SELECT * FROM tasks WHERE id = ?', i['task']), work.doer(db, i['id'])
@@ -200,7 +202,7 @@ def noted(db, root, i):
         'closed': 'ok', 'fixed': 'wait'}.get(i['state'], 'busy' if wait else 'note'),
         user=bool(i['by_user']), kind=work.label(work.KIND, i['kind']),
         who=people.name_of(db, i['raiser']), task=t and job(db, t), by=by and job(db, by),
-        took=took(db, root, i['id']), says=[
+        says=[
             {'who': people.name_of(db, s['agent']), 'at': s['created'], 'body': s['body']}
             for s in rows(db, 'SELECT * FROM says WHERE item = ?', i['id'])])
 
@@ -256,13 +258,14 @@ def snapshot(db, root):
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
             db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
         for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
+    each, sums = took(db, root)
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
             'together': bool(base.get(db, 'paused')),
-            'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept(db, root),
+            'needs': view.needs_user(db, team), 'agents': agents, 'kept': kept(db, each, sums),
             'gone': [r['name'] for r in rows(      # somebody may take over from them
                 db, 'SELECT name FROM agents WHERE successor IS NULL AND left_at > ?'
                     ' ORDER BY left_at DESC LIMIT 5', now() - 7 * 86400)],
-            'tasks': [dict(job(db, t, moods), took=spent.brief(db, root, t['id']))
+            'tasks': [dict(job(db, t, moods), took=sums.get(t['id']))
                       for t in rows(db, view.TASKS)], 'sent': sent(db),
             'disputes': disputes, 'steps': [      # of each task only the last thing that happened
                 dict({k: s[k] for k in ('at', 'who', 'id', 'title', 'sign', 'what')},
@@ -286,7 +289,8 @@ def look(root, agent=None, task=None, item=None):
                 db, 'SELECT at, body FROM events WHERE agent = ? AND %s ORDER BY id DESC LIMIT 12'
                 % base.begins('担任', '放下', '换成 %s（原来 %s）'), agent)]}
         if item:
-            return noted(db, root, one(db, 'SELECT * FROM items WHERE id = ?', item))
+            i = noted(db, one(db, 'SELECT * FROM items WHERE id = ?', item))
+            return i and dict(i, took=took(db, root)[0].get(item))
         t = one(db, 'SELECT * FROM tasks WHERE id = ?', task)
         if not t:
             return None
@@ -304,13 +308,14 @@ def look(root, agent=None, task=None, item=None):
                     spent=taken(root, task, (t['state'], now() // 60)) if t['claimed'] else [],
                     back=work.returned(db, task), versions=one(
                         db, 'SELECT count(*) FROM candidates WHERE task = ?', task)[0],
-                    does=[{'id': i['id'], 'title': i['title'], 'stand': noted(db, root, i)['stand']}
+                    does=[{'id': i['id'], 'title': i['title'], 'stand': noted(db, i)['stand']}
                           for i in work.does(db, task)],
                     story=sorted((dict(s, what=tr(SIGNS[s['sign']])) for s in story),
                                  key=lambda s: s['at']), main=merged(db, root, t['id']),
                     issues=[
                         {'title': i['title'], 'body': i['body'], 'who': people.name_of(
                             db, i['raiser']), 'kind': work.label(work.KIND, i['kind']),
+                         'real': i['kind'] == 'issue' and not i['replaced_by'],
                          'block': i['severity'] == 'block',
                          'over': i['state'] == 'closed', 'state': {
                              'open': '', 'fixed': tr('说是修好了'), 'closed': tr('解决了')}[i['state']]}

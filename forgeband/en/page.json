@@ -18,7 +18,7 @@
 "{0} 开工，{1} 关掉，前后 {2}": "Begun {0}, closed {1}, {2} from end to end",
 "{0} 开工，到现在 {1}": "Begun {0}, {1} so far",
 "{0} 恢复": "back {0}",
-"{0} 条一起做的": "{0} done together",
+"{0} 条一起做的": "for {0} items together",
 "{0} 条还没定": "undecided: {0}",
 "{0} 的情况": "As of {0}",
 "{0} 走了": "{0} has left",
@@ -190,6 +190,7 @@
 "模拟器": "Simulators",
 "模拟器都关着": "All simulators are off",
 "模版": "Templates",
+"正在做的这一步还没算进表里。": "The step it is at is not in the table yet. ",
 "正在看模拟器…": "Checking the simulators…",
 "正在读取…": "Loading…",
 "每周": "weekly",
@@ -300,6 +301,5 @@
 "（在这里写）": "(write it here)",
 "，": ", ",
 "，你亲口定的": ", settled by you in person",
-"，正在做的这一步还没算进去": "; the step it is at does not count yet",
 "，还没试过": ", not tried yet"
 }

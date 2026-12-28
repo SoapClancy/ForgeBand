@@ -1,12 +1,14 @@
 """What was noted down follows the task that does it: to do, in progress, done."""
+import contextlib
 import json
+import os
 import re
 import unittest
 
 from test_panel import Panel
 from util import START
 
-from forgeband import panel
+from forgeband import base, panel
 
 
 class Follows(Panel):
@@ -235,7 +237,14 @@ class Tasks(Follows):
     """In the lists a task that does nothing noted stands for itself."""
     def rows(self, name):
         return [(r['title'], r.get('task', False), r['took'] and (r['took']['back'], r['took'].get('items')))
-                for r in panel.kept(self.db(), self.project)[name]]
+                for r in self.kept()[name]]
+
+    def kept(self):
+        with contextlib.closing(self.db()) as db:
+            return panel.kept(db, *panel.took(db, os.path.realpath(self.project)))
+
+    def titles(self, *names):
+        return [[r[0] for r in self.rows(n)] for n in names]
 
     def test_each_is_there_once(self):
         self.link(self.begin('做灯'), self.note('加灯'), self.note('加门铃'))
@@ -244,7 +253,7 @@ class Tasks(Follows):
         self.assertEqual(self.rows('TODO'), [])
         self.assertEqual(self.rows('进行中'), [
             ('加门铃', False, (0, 2)), ('加灯', False, (0, 2)), ('刷墙', True, (0, None))])
-        self.assertEqual([r['wait'] for r in panel.kept(self.db(), self.project)['进行中']],
+        self.assertEqual([r['wait'] for r in self.kept()['进行中']],
                          ['%s 在做' % self.a.name] * 3)
         self.at(START + 100)
         self.end(2)
@@ -276,6 +285,92 @@ class Tasks(Follows):
         t = self.look(task=n)
         self.assertEqual((t['versions'], t['back'], [i['block'] for i in t['issues']]), (2, 2, [True, True]))
         self.assertIsNone(self.look(item=item)['took'])
+
+    def test_none_is_missing_and_none_is_there_twice(self):
+        for title in ('甲', '乙', '丙', '丁'):
+            self.begin(title)
+        one, two, three = self.note('一'), self.note('二'), self.note('三', '待办', None, '--user')
+        self.link(1, one)
+        self.link(2, one)      # handed on: the last one does it
+        self.link(3, two)
+        self.a.run('item', 'replace', two, '二，换个说法')      # that one no task does yet
+        self.link(4, three)
+        self.a.run('item', 'fixed', three, '好了')      # while its task goes on
+        self.assertEqual(self.titles('进行中', '等确认', 'TODO'), [
+            ['一', '丁', '丙', '甲'], ['三'], ['二，换个说法']])
+        self.link(3, two + 2)
+        self.assertEqual(self.rows('进行中')[0], ('二，换个说法', False, (0, 1)))      # not two at once
+        for n in (1, 2, 3, 4):
+            self.at(START + n)
+            self.end(n)
+        self.assertEqual(self.titles('进行中', '等确认', 'Done'), [
+            [], ['三'], ['二，换个说法', '一', '甲']])
+
+    def test_what_was_turned_down_is_not_done(self):
+        self.open()
+        key = re.search('"X-Band": "([^"]+)"', self.ask('/')[2]).group(1)
+        i = self.note('换门', '待办', None, '--user')
+
+        def no():
+            self.ask('/do', 'POST', json.dumps({'do': 'undone', 'body': '门是歪的', 'to': {
+                'project': self.project, 'item': i}}).encode(), X_Band=key)
+            self.assertEqual(self.states(i), ['open'])
+        self.link(self.begin('头一次'), i)
+        self.a.run('item', 'fixed', i, '好了')
+        no()      # before its task is over: that one goes on
+        self.assertEqual(self.titles('进行中', 'TODO', 'Done'), [['头一次'], ['换门'], []])
+        self.link(1, i)
+        self.end(1)
+        self.a.run('item', 'bounce', i, '还是歪的')      # who wrote it down sees that itself
+        self.assertEqual(self.titles('进行中', 'TODO', 'Done'), [[], ['换门'], []])
+        self.link(self.begin('再来'), i)
+        self.end(2)
+        no()
+        self.assertEqual(self.titles('进行中', 'TODO', 'Done'), [[], ['换门'], []])
+
+    def test_a_month_later_it_is_still_there_once(self):
+        i = self.note('加灯')
+        self.link(self.begin('做灯'), i)
+        self.end(1)
+        self.later(40 * 86400)
+        for x in (self.a, self.b):
+            x.run('inbox')
+        self.end(self.begin('刷墙'))
+        self.assertEqual(self.rows('Done'), [('刷墙', True, (0, None)), ('加灯', False, (0, 1))])
+        self.assertEqual(self.one('SELECT body FROM items WHERE id = ?', i)[0], None)      # it was cleaned
+
+    def test_only_issues_count_as_issues(self):
+        n = self.begin('做灯')
+        self.note('以后擦灯', '待办', None, '--task', n)
+        self.note('灯要白的', '决定', None, '--task', n)
+        v = self.deliver(n, ok=False).split('已交付：')[1].split()[0]
+        self.b.run('review', n, '--commit', v, '--change', '--issue', '挡住：不亮')
+        self.b.run('item', 'replace', self.one('SELECT max(id) FROM items')[0], '挡住：左边的不亮')
+        self.open()
+        self.assertEqual([i['title'] for i in self.look(task=n)['issues'] if i['real']], ['左边的不亮'])
+
+    def test_a_long_history_does_not_slow_the_page_down(self):
+        """Counted in steps of the database, which are the same on a busy computer."""
+        def steps(tasks):
+            with contextlib.closing(base.raw(os.path.join(self.folder('n%d' % tasks), 'band.db'))) as db:
+                with contextlib.closing(self.db()) as empty:
+                    empty.backup(db)
+                a = db.execute('SELECT min(id) FROM agents').fetchone()[0]
+                for t in range(1, tasks + 1):
+                    db.execute("INSERT INTO tasks (id, title, state, risk, creator, created, claimed,"
+                               " closed) VALUES (?, 'x', 'closed', 'low', ?, 1, 1, ?)", (t, a, t))
+                    for n in range(5 * t, 5 * t + 5):
+                        db.execute("INSERT INTO items (id, kind, title, state, raiser, created, closed)"
+                                   " VALUES (?, 'todo', 'x', 'closed', ?, 1, ?)", (n, a, n))
+                        db.execute("INSERT INTO says (item, task, agent, body, created)"
+                                   " VALUES (?, ?, ?, 'x', 1)", (n, t, a))
+                seen = []
+                db.set_progress_handler(lambda: seen.append(1), 1000)
+                out = panel.kept(db, *panel.took(db, 'x'))
+                self.assertEqual([len(out['Done']), out['Done'][0]['took']['items']], [5 * tasks, 5])
+                return len(seen)
+        few, many = steps(20), steps(80)
+        self.assertLess(many, 20 * few)      # four times as much: at most 16 times, never 64
 
 
 class Answers(Follows):

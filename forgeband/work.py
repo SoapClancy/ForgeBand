@@ -435,9 +435,14 @@ def missing(db, t):
     return out
 
 
+def sent_back(db):
+    """How many versions of each task."""
+    return dict(rows(db, 'SELECT task, count(DISTINCT candidate) FROM reviews JOIN candidates c ON'
+                         " c.id = candidate WHERE verdict = 'change' GROUP BY task"))
+
+
 def returned(db, i):
-    return one(db, "SELECT count(DISTINCT candidate) FROM reviews JOIN candidates c ON c.id ="
-                   " candidate WHERE task = ? AND verdict = 'change'", i)[0]
+    return sent_back(db).get(i, 0)
 
 
 def again(db, i):
@@ -572,6 +577,19 @@ def does(db, i):
     return rows(db, 'SELECT * FROM items WHERE %s = ? ORDER BY id' % DOES, i)
 
 
+def links(db):
+    """The same for all items at once, without those that were put in other words."""
+    return dict(rows(db, 'SELECT s.item, s.task FROM says s JOIN items i ON i.id = s.item WHERE'
+                         ' s.task AND i.replaced_by IS NULL ORDER BY s.id'))
+
+
+def not_it(db, n):
+    """What a closed task had made of this item was turned down: the page does not call it done."""
+    t = doer(db, n)
+    if t and t['state'] == 'closed':
+        base.put(db, 'undone-%d' % t['id'], str(n))
+
+
 def doer(db, n):
     return one(db, 'SELECT * FROM tasks WHERE id = (SELECT %s FROM items WHERE id = ?)' % DOES, n)
 
@@ -633,10 +651,8 @@ def answered(db, n, good, text):
         if other:
             settle(db, user, other)
         return
-    who, t = people.heir(db, one(
-        db, 'SELECT agent FROM says WHERE item = ? ORDER BY id DESC', n)[0]), doer(db, n)
-    if t:
-        base.put(db, 'undone-%d' % t['id'], str(n))      # so the page does not call it done
+    who = people.heir(db, one(db, 'SELECT agent FROM says WHERE item = ? ORDER BY id DESC', n)[0])
+    not_it(db, n)
     db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
     db.execute('UPDATE says SET task = NULL WHERE item = ?', (n,))
     there = who in [a['id'] for a in people.team(db)]
@@ -716,6 +732,7 @@ def bounce(db, me, n, text):
     with tx(db):
         row = item(db, n)
         confirm(db, me, row)
+        not_it(db, n)
         db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
         tell(db, me, n, tr('没修好：%s') % text, 'item')
         if row['task']:

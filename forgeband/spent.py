@@ -108,25 +108,31 @@ def of(db, i):
     return json.loads(kept) if kept else reckon(db, i)
 
 
-def brief(db, root, i):
-    """The sums, for a line in a list, as counted last: nothing is read for it."""
-    kept = base.get(db, 'spent-%d' % i)
-    found = json.loads(kept) if kept else live.get((root, i), (0, []))[1]
-    known = [r for r in found if r['model']]
-    return {'time': sum(r['time'] for r in known), 'written': sum(r['written'] for r in known),
-            'part': len(known) < len(found), 'back': work.returned(db, i)}
+def brief(db, root):
+    """What each task took, in short, as counted last: nothing is read for it."""
+    found = {i: known for (at, i), (_, known) in list(live.items()) if at == root}
+    found.update((i, json.loads(text)) for i, text in rows(
+        db, "SELECT substr(key, 7) + 0, value FROM meta WHERE key LIKE 'spent-%'"))
+    back, out = work.sent_back(db), {}
+    for i, in rows(db, "SELECT id FROM tasks WHERE state IN ('doing', 'delivered', 'closed')"):
+        known = [r for r in found.get(i, ()) if r['model']]
+        out[i] = {'time': sum(r['time'] for r in known), 'back': back.get(i, 0),
+                  'written': sum(r['written'] for r in known),
+                  'part': len(known) < len(found.get(i, ()))}
+    return out
 
 
 def keep(root, seen=False):
     """The apps delete old chats: what a task took is put away soon after its end. One each time,
     since some chats have a record of gigabytes. Until a day has passed what is unknown may come.
-    While somebody looks, what is under way is counted too, once a minute."""
+    While somebody looks, what is under way is counted too, one each time and once a minute."""
     with contextlib.closing(base.open_box(root, wait=3)) as db:
-        for t in rows(db, 'SELECT id FROM tasks WHERE claimed AND closed IS NULL') if seen else ():
-            at, found = live.get((root, t['id']), (0, []))
-            if not 0 <= now() - at < 60:      # the clock may have been put back
-                live[root, t['id']] = now(), found      # one that fails does not hold up the others
-                live[root, t['id']] = now(), reckon(db, t['id'])
+        old = {t['id']: abs(now() - live.get((root, t['id']), (0,))[0]) for t in rows(
+            db, 'SELECT id FROM tasks WHERE claimed AND closed IS NULL') if seen}
+        i = max(old, key=old.get, default=None)      # `abs`: the clock may have been put back
+        if i and old[i] >= 60:
+            live[root, i] = now(), live.get((root, i), (0, []))[1]      # if it fails, others go on
+            live[root, i] = now(), reckon(db, i)
         for t in rows(db, "SELECT id, closed FROM tasks WHERE claimed AND closed < ? AND 'spent-'"
                           ' || id NOT IN (SELECT key FROM meta) ORDER BY closed DESC', now() - 60):
             if later.get((root, t['id']), 0) <= now():

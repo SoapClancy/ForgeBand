@@ -334,7 +334,8 @@ class Spent(Case):
 
     def brief(self, n=1):
         with base.open_box(self.project) as db:
-            return tuple(spent.brief(db, os.path.realpath(self.project), n).values())
+            r = spent.brief(db, os.path.realpath(self.project))[n]
+            return r['time'], r['written'], r['part'], r['back']
 
     def test_what_is_under_way_is_counted_while_somebody_looks(self):
         root = os.path.realpath(self.project)
@@ -378,7 +379,10 @@ class Spent(Case):
         spent.keep(root, True)
         self.assertEqual(self.brief(), (30, 3, True, 1))
         self.at(START + 70)
-        self.a.run('task', 'drop', 1, '算了')
+        db = self.db()
+        db.execute("UPDATE tasks SET state = 'closed', closed = ?", (START + 70,))
+        db.commit()
+        db.close()
         self.at(START + 200)
         spent.live.clear()      # the page was started again
         spent.keep(root)      # not put away yet: the rest may still come
@@ -395,6 +399,18 @@ class Spent(Case):
             self.assertRaises(ZeroDivisionError, spent.keep, root, True)
             spent.keep(root, True)
         self.assertEqual([self.brief(n)[1] for n in (1, 2)], [0, 29])
+
+    def test_of_those_under_way_one_is_counted_each_time(self):
+        """The same loop wakes the chats, so it is never kept for long."""
+        root, seen = os.path.realpath(self.project), []
+        for title in ('一', '二', '三'):
+            self.begin(title)
+        with mock.patch.object(spent, 'reckon', lambda db, i: seen.append(i) or []):
+            for at in (100, 101, 102, 103, 165, 230, 231):
+                self.at(START + at)
+                spent.keep(root, True)
+        self.assertEqual(sorted(seen[:3]), [1, 2, 3])
+        self.assertEqual(seen[3:], seen[:3])      # the one that waited longest is next
 
     def test_a_chat_that_nobody_can_read(self):
         self.begin()
