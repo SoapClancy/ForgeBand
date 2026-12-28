@@ -215,7 +215,7 @@
 "关闭": "close it",
 "关闭了": "closed",
 "关闭会删它的临时文件夹：审查的测试、没关的问题要用的，先收走": "Closing deletes its temporary folder. First save the review tests in it, and whatever open issues still need",
-"再开一个聊天来审：%s（在的人都不能审它了）": "Open another chat to review this: %s (of those who are here, nobody may review it)",
+"再开一个聊天来审：%s（能审它的人不够）": "Open another chat to review this: %s (not enough of those here may review it)",
 "写 - 从标准输入读": "write - to read it from standard input",
 "写一段小结（不超过 10 行）：做成了什么，留下了什么。": "Write a short summary (at most 10 lines): what was achieved, and what is left.",
 "写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）": "Cannot write to %s.\nThis chat has no permission to write in that folder. Ask the user to open a new chat in %s.\n(%s)",

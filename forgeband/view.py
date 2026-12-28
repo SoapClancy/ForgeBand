@@ -68,7 +68,7 @@ def needs_user(db, team):
         out.append(tr('定一下：%s（双方谈不拢）') % short(i['title']))
     for t in rows(db, "SELECT * FROM tasks WHERE state = 'delivered'"):
         if work.lacking(db, t) > len(work.reviewers(db, t)) and not all(v['paused'] for v in team):
-            out.append(tr('再开一个聊天来审：%s（在的人都不能审它了）') % short(t['title']))
+            out.append(tr('再开一个聊天来审：%s（能审它的人不够）') % short(t['title']))
     for m in rows(db, "SELECT m.body, a.name FROM mailbox m JOIN agents a ON a.id = m.recipient"
                       " WHERE m.kind = 'user' AND m.open AND a.successor IS NULL AND a.left_at > ?"
                       ' AND NOT EXISTS (SELECT 1 FROM letters l JOIN agents o ON o.id = recipient'
