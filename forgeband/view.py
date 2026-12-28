@@ -50,9 +50,10 @@ def needs_user(db, team):
         out.append('点一下 %s：有信没读，但%s收不到' % (
             '、'.join(v['agent']['name'] for v in deaf), '它' if len(deaf) == 1 else '它们'))
     tried = [v for v in busy if v['unread'] and v['agent']['wake_count'] >= mail.TRIES]
-    for a in (v['agent'] for v in tried):
-        out.append('点一下 %s：叫了 %d 次没反应%s' % (
-            a['name'], a['wake_count'], '（%s）' % short(a['wake_error']) if a['wake_error'] else ''))
+    if tried:
+        out.append('点一下 ' + '；'.join('%s：叫了 %d 次没反应%s' % (
+            a['name'], a['wake_count'], '（%s）' % short(a['wake_error']) if a['wake_error'] else '')
+            for a in (v['agent'] for v in tried)))
     for over, words in ((True, '停下 %s了，手上的事没做完'), (False, '%s没动静，可能在等你点允许')):
         idle = [v for v in busy if v['stuck'] and v not in deaf + tried and
                 (v['busy'] is False) == over]

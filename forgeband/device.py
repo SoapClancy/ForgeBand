@@ -138,20 +138,19 @@ def pick(models, there, pairs, near, free):
 
 
 def runs(use, running, phones=None):
-    """Whether a program has it in its command line. A phone has to be named as a device there: many
-    a one is just called iPhone. By its number it may be any: not while others are claimed."""
     kind, _, name = key(use['thing']).partition(':')      # a build has no name to look for
-    names = ['/%s.APP/' % name if kind == '应用' else name or kind] + (
-        [key(use['name'])] if SIM.match(kind) else [])
-    if kind == '真机':
+    if kind == '真机':      # a number alone is ambiguous when others are claimed
         mine = '\n'.join(p for p in re.split(r'\n|\s(?=--?[A-Za-z])', running)
                          if 'Simulator' not in p)      # one command may test on both
-        if re.search(r'(name|device)[ =]\W?%s(?!\w)' % re.escape(name), mine, re.I) or (
-                not phones and re.search('devicectl .*-(-device|d)[ =][0-9A-Fa-f]{8}-', running)):
-            return True
-        running, names = mine, [x + name for x in ('NAME', 'DEVICE') if name[1:]] + [
-            x + '00008' for x in ('ID', 'DEVICE', '-D', '-U', '-I') if not phones]
-    return any(n in key(running) for n in names)
+        for value in re.findall(r'(?:^|[,\s])(?:name=|--device[ =])([^,\n]+)', mine, re.M):
+            if name in (key(value), key(re.split(r'\s+(?:test|build|\S+\.\S+)$', value)[0])):
+                return True
+        return not phones and bool(re.search(
+            r'(?im)(?:^|[,\s])(?:id=|(?:--device|-[dui])[ =])["\x27]?(?:00008|[a-f0-9]{40}\b)',
+            mine) or re.search(r'(?i)\bdevicectl\b.*\s(?:--device|-d)[ =]["\x27]?[a-f0-9]{8}-'
+                               r'(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\b', running))
+    target = '/%s.APP/' % name if kind == '应用' else name or kind
+    return target in key(running) or bool(SIM.match(kind) and key(use['name']) in key(running))
 
 
 def end(use):

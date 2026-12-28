@@ -173,26 +173,23 @@ def cut_off(db, agent):
 # ---- waking others
 
 def paused(db, agent):
-    """Of an agent: when it was stopped alone, 0 if it goes on though everyone was stopped, or
-    None if it does what everyone does."""
+    """None follows the project, 0 overrides its stop, a timestamp marks an individual stop."""
     return bool(base.get(db, 'paused') if agent['paused'] is None else agent['paused'])
 
 
 def pause(db, ids=None):
-    """The user stops everyone, or only some. Nothing starts again by itself."""
     if ids is None:
         base.put(db, 'paused', base.get(db, 'paused') or str(now()))
         db.execute('UPDATE agents SET paused = NULL WHERE paused = 0')
     for i in ids or ():
-        db.execute('UPDATE agents SET paused = ? WHERE id = ?', (now(), i))
+        db.execute('UPDATE agents SET paused = ? WHERE id = ? AND (paused = 0 OR ? IS NULL)',
+                   (now(), i, base.get(db, 'paused')))
     base.note(db, None, '叫停' + ('全部' if ids is None else '、'.join(
         people.name_of(db, i) for i in ids)))
 
 
 def resume(db, ids=None, by=None, alone=True):
-    """Go on. Whoever was stopped in the middle of something is told, nobody else is woken. If
-    everyone was stopped and only some go on, the others stay stopped. Whoever was stopped alone
-    goes on only if alone."""
+    """With alone=False keep individual stops unless the stopped chat itself asks to resume."""
     going = [a for a in rows(db, 'SELECT * FROM agents') if paused(db, a) and (      # also who
         ids is None or a['id'] in ids) and (      # left: it may come back
             alone or not a['paused'] or a['id'] == by)]
