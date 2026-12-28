@@ -461,7 +461,11 @@ def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
         base.note(db, me['id'], '审了任务 %s：%s' % (i, '通过' if ok else '要改'))
         left = missing(db, t)
         if not ok:
-            mail.post(db, me['id'], [t['owner']], 'ask', body, task=i, candidate=c['id'], job='fix')
+            n = one(db, "SELECT count(DISTINCT candidate) FROM reviews JOIN candidates c ON c.id ="
+                        " candidate WHERE task = ? AND verdict = 'change'", i)[0]
+            more = '已经有 %d 版被退回了。和以前是同一类毛病的话，先停下想换做法，别接着补。' % n
+            mail.post(db, me['id'], [t['owner']], 'ask', '\n'.join(filter(None, (
+                body, n > 1 and more))), task=i, candidate=c['id'], job='fix')
         settle(db, me, i)
     return left
 
@@ -522,9 +526,7 @@ def _item(db, me, kind, title, body, i, severity=None, by_user=False):
 
 def add_item(db, me, kind, title, body=None, i=None, by_user=False):
     kind = key(KIND, kind, '类别')
-    severity = None
-    if kind == 'issue':
-        severity, title = parse_issue(title)
+    severity, title = parse_issue(title) if kind == 'issue' else (None, title)
     with tx(db):
         n = _item(db, me, kind, title, body, i, severity, by_user)
         if i and severity == 'block':
@@ -616,9 +618,7 @@ def decide(db, me, n, why):
 
 def close_item(db, me, n, why, by_user=False):
     with tx(db):
-        _close(db, me, n, why, by_user)
-        i = one(db, 'SELECT task FROM items WHERE id = ?', n)[0]
-        if i:
+        if i := _close(db, me, n, why, by_user):
             settle(db, me, i)
 
 
@@ -633,15 +633,15 @@ def _close(db, me, n, why, by_user=False):
                (now(), by_user, n))
     if why:
         tell(db, me, n, why, 'item')
+    return row['task']
 
 
 def replace_item(db, me, n, title):
     """Items are never edited: a new one takes the place of the old."""
     with tx(db):
         row = item(db, n)
-        severity = row['severity']
-        if row['kind'] == 'issue':
-            severity, title = parse_issue(title)
+        severity, title = parse_issue(title) if row['kind'] == 'issue' else (None, title)
+        if severity:
             confirm(db, me, row)
         if row['by_user']:
             raise Stop('#%s 是用户的决定，不能替用户改写' % n)
