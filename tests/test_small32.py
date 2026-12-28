@@ -29,15 +29,16 @@ class Phones(unittest.TestCase):
 
 class Stops(Case):
     def test_follow_the_project(self):
-        self.chat('claude-1').join()
-        self.chat('claude-2').join()
+        for n in (1, 2, 3):
+            last = self.chat('claude-%d' % n).join()
         with closing(self.db()) as db:
-            a, b = [x['id'] for x in people.team(db)]
+            a, named, b = [x['id'] for x in people.team(db)]
             mail.pause(db, [a])
             mail.pause(db)
-            mail.pause(db, [b])
+            mail.pause(db, [named])      # the user names it, though all are stopped: it stays so
+            last.run('pause')      # as its rules say when the user stopped everybody
             mail.resume(db, alone=False)
-            self.assertEqual({x['id'] for x in people.team(db) if mail.paused(db, x)}, {a})
+            self.assertEqual({x['id'] for x in people.team(db) if mail.paused(db, x)}, {a, named})
 
     def test_one_line(self):
         self.chat('claude-1').join()

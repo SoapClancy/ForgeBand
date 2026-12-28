@@ -294,7 +294,8 @@ def c_board(db, c):
 
 def c_pause(db, c):
     with tx(db):
-        mail.pause(db, None if c.a.all else [c.me['id']])
+        if c.a.all or not mail.paused(db, c.me):      # stopped with everybody, it goes on with them
+            mail.pause(db, None if c.a.all else [c.me['id']])
     print('已叫停。用户说继续时：band resume' + (' --all' if c.a.all else ''))
 
 

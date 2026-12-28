@@ -143,12 +143,13 @@ def runs(use, running, phones=None):
         mine = '\n'.join(p for p in re.split(r'\n|\s(?=--?[A-Za-z])', running)
                          if 'Simulator' not in p)      # one command may test on both
         for value in re.findall(r'(?:^|[,\s])(?:name=|--device[ =])([^,\n]+)', mine, re.M):
-            if name in (key(value), key(re.split(r'\s+(?:test|build|\S+\.\S+)$', value)[0])):
+            tail = r'\s+(?:(?:clean|test|build|archive|analyze|install)\b|\S*[./=])'
+            if name in (key(value), key(re.split(tail, value, 1)[0])):
                 return True
-        return not phones and bool(re.search(
-            r'(?im)(?:^|[,\s])(?:id=|(?:--device|-[dui])[ =])["\x27]?(?:00008|[a-f0-9]{40}\b)',
-            mine) or re.search(r'(?i)\bdevicectl\b.*\s(?:--device|-d)[ =]["\x27]?[a-f0-9]{8}-'
-                               r'(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\b', running))
+        option = r'(?im)(?:^|[,\s])(?:id=|(?:--(?:device(?:-id)?|udid|id)|-[dui])[ =])'
+        return not phones and bool(re.search(option + r'["\x27]?(?:00008|[a-f0-9]{40}\b)', mine) or
+            re.search(r'(?i)\bdevicectl\b.*\s(?:--device|-d)[ =]["\x27]?[a-f0-9]{8}-'
+                      r'(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\b', running))
     target = '/%s.APP/' % name if kind == '应用' else name or kind
     return target in key(running) or bool(SIM.match(kind) and key(use['name']) in key(running))
 
