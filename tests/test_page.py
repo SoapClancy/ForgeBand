@@ -1,5 +1,6 @@
 """What the page itself does, run in the JavaScript engine that comes with macOS. The browser around
 it is a small stand-in (page.js): it knows nothing of layout, nor of how a real one treats keys."""
+import html
 import html.parser
 import json
 import os
@@ -9,11 +10,12 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from test_panel import Panel
 from util import REPO, Case, until      # first: it says where the package is
 
-from forgeband import cli, panel
+from forgeband import cli, panel, people
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 PACKAGE = os.path.dirname(os.path.realpath(panel.__file__))
@@ -95,6 +97,33 @@ class Script(unittest.TestCase):
             go("#/q"); same(id("answer").textContent, "都忙完了，随时叫我们");
             refresh(data([proj("q", [{...C, mood:"busy"}])]));
             same(id("answer").textContent, "大家在忙，你先歇会儿");""")
+
+    def test_which_ai_it_is_shows_beside_its_name(self):
+        """Also when the user gave it another name, and when it has left. The name stays as it is."""
+        self.js("""
+            const faces = where => where.querySelectorAll(".face").map(f => [f.title, f.dataset.letter]);
+            refresh(data([proj("p", [agent(1, "小明", { provider: "chatgpt" }), agent(2, "claude-b"), agent(3, "gemini-c", { provider: "gemini" })])]));
+            go("#/p"); const rows = id("project").querySelectorAll("tr").slice(1);
+            same(rows.map(r => faces(r)), [[["chatgpt", "C"]], [["claude", "C"]], [["gemini", "G"]]]);
+            same(rows[0].querySelectorAll(".link")[0].textContent, "小明");
+            const said = { id: 1, at: NOW, body: "留言", by: "chatgpt-x-y（q）", state: "open", stand: "还没定", up: ["小明（p）"], down: [], replies: [{ at: NOW, by: "小明（p）", body: "好", stand: "" }, { at: NOW, by: "", body: "做", stand: "做" }] };
+            refresh({ ...data([proj("p", [agent(1, "小明", { provider: "chatgpt" })])]), board: [said] }); go("#board");
+            id("board").querySelectorAll(".remark")[0].click(); settle();
+            same(faces(id("facts")), [["chatgpt", "C"], ["chatgpt", "C"]]);
+            same(id("talk").querySelectorAll(".stamp").map(faces), [[["chatgpt", "C"]], []]);""")
+
+    def test_the_pictures_come_from_the_apps_on_this_computer(self):
+        """A missing app is no trouble: then it is a letter."""
+        self.addCleanup(panel.icons.cache_clear)
+        for path, found in (('/none.icns', []), ('/System/Library/CoreServices/CoreTypes.bundle/'
+                                                'Contents/Resources/GenericApplicationIcon.icns', ['claude'])):
+            panel.icons.cache_clear()
+            with mock.patch.object(people.adapters()['claude'], 'ICON', path, create=True), \
+                    mock.patch.object(people.adapters()['chatgpt'], 'ICON', None, create=True):
+                out = json.loads(html.unescape(panel.icons()))
+            self.assertEqual(list(out), found)
+            for x in out.values():
+                self.assertTrue(x.startswith('data:image/png;base64,iVBOR'), x[:40])
 
     def test_nobody_is_chosen_at_first(self):
         """Or a letter meant for one project would reach them all."""
@@ -487,7 +516,7 @@ class Clicks(Panel):
 
 
 SIMS = """
-const sim_ = (name, more) => ({ name, mood: "busy", state: "在用", words: ["甲（一）登记着：量内存"], on: true, cpu: 6.6, bytes: 3.5 * 2 ** 30, crash: [], facts: [["编号", [name]], ["系统", ["iOS 27.3"]], ["开着的应用", []]], ...more });
+const sim_ = (name, more) => ({ name, mood: "busy", state: "在用", words: ["甲（一）登记着：量内存"], by: ["甲"], on: true, cpu: 6.6, bytes: 3.5 * 2 ** 30, crash: [], facts: [["编号", [name]], ["系统", ["iOS 27.3"]], ["开着的应用", []]], ...more });
 const seen = (devices, more) => ({ ok: true, good: NOW, at: NOW, devices, needs: [], off: [], taken: [], waits: [], all: { cpu: 91, memory: 44, bytes: 64 * 2 ** 30, busy: true, sims: [22.6, 14 * 2 ** 30] }, ...more });
 const looked = s => { globalThis.sims = s; T.look(); settle(); };
 start(data([q])); go("#sims");

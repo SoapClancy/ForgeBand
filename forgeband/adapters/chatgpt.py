@@ -9,9 +9,9 @@ import tempfile
 
 from .generic import stamp
 
-PROVIDER = 'chatgpt'
-ACCOUNT = 'chatgpt'
+PROVIDER = ACCOUNT = 'chatgpt'
 PUSH = True
+ICON = '/Applications/ChatGPT.app/Contents/Resources/electron.icns'
 HOME = os.path.expanduser('~/.codex')
 BINARY = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'
 

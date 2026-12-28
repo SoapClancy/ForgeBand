@@ -1,13 +1,17 @@
 """The dashboard: one page on this computer for all projects. The databases decide, not this."""
+import base64
 import contextlib
 import fcntl
 import functools
+import html
 import http.server
 import json
 import os
 import re
 import secrets
 import sqlite3
+import subprocess
+import tempfile
 import threading
 import time
 import unicodedata
@@ -367,6 +371,22 @@ def act(do, to, body):
     return out, bad
 
 
+@functools.lru_cache()
+def icons():
+    """The small pictures of the AI apps that are installed here, for an attribute of the page."""
+    out = {}
+    with contextlib.suppress(OSError, subprocess.SubprocessError), \
+            tempfile.TemporaryDirectory() as folder:
+        for a in people.adapters().values():
+            small = os.path.join(folder, a.name)
+            if a.ICON and not subprocess.run(
+                    ['sips', '-s', 'format', 'png', '-Z', '64', a.ICON, '--out', small], timeout=5,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+                with open(small, 'rb') as f:
+                    out[a.PROVIDER] = 'data:image/png;base64,' + base64.b64encode(f.read()).decode()
+    return html.escape(json.dumps(out))
+
+
 def prompts():
     """What the user can copy into a chat, from prompts.md. The page fills in the {words}."""
     here = os.path.dirname(os.path.realpath(__file__))
@@ -427,7 +447,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.path == '/':
             path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'panel.html')
             return self.reply(200, base.read(path).replace('{{KEY}}', KEY).replace(
-                '{{RUN}}', RUN).encode(), 'text/html')
+                '{{RUN}}', RUN).replace('{{ICONS}}', icons()).encode(), 'text/html')
         if self.path == '/data':
             return self.reply(200, data())
         if self.path == '/prompts':

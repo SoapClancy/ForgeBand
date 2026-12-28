@@ -8,6 +8,7 @@ from .generic import stamp
 PROVIDER = 'claude'
 ACCOUNT = 'claude'
 SKILLS = '~/.claude/skills'
+ICON = '/Applications/Claude.app/Contents/Resources/electron.icns'
 MANUAL_QUOTA = True
 SIZE = ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
 

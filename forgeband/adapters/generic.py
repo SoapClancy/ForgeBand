@@ -11,6 +11,7 @@ ACCOUNT = None     # chats that share one quota share this name. None: every cha
 PUSH = False       # True: an idle chat can be woken from outside with wake()
 SKILLS = '~/.agents/skills'
 MANUAL_QUOTA = False       # True: only the chat itself can look its quota up, and has to tell
+ICON = None        # a picture in its installed app, shown beside the name. None: a letter
 
 NOTES = """在后台运行 `band watch`（用你的后台命令工具，不要占住当前这一轮）。
 它结束时如果你的应用会自动接着跑这个聊天，就能自动收信；不会的话，用户要点一下你。"""

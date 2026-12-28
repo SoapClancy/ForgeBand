@@ -252,7 +252,7 @@ def one(seen, group, claims):
     each = [seen['load'][0].get(u, (0, 0)) for u in live]
     apps = sorted({a for u in group if u in there for a in there[u][2].values() if a})
     return {'name': ' ＋ '.join(names), 'mood': mood, 'state': state, 'on': len(live),
-            'words': words + ['没登记'] * bool(live and not mine),
+            'words': words + ['没登记'] * bool(live and not mine), 'by': [c['agent'] for c in mine],
             'cpu': sum(x[0] for x in each), 'bytes': sum(x[1] for x in each),
             'crash': sorted(map(seen.get('called', os.path.basename), roots)) * (len(roots) > 1),
             'facts': [['编号', group], ['机型', kinds], ['系统', systems], ['开着的应用', apps],

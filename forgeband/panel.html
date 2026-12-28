@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-icons="{{ICONS}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -110,6 +110,10 @@ tbody tr.picked { background: var(--pick); }
 tbody tr.shown { box-shadow: inset 3px 0 var(--blue); }
 input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
 .name { font-weight: 500; }
+/* which AI it is: the picture of its app, a little cropped, as those have a margin. Or a letter */
+.face { flex: none; display: inline-block; overflow: hidden; width: 20px; height: 20px; margin-right: 7px; border-radius: 6px; vertical-align: -5px; background: var(--track) center / 122%; box-shadow: 0 0 0 1px var(--line); color: var(--soft); font: 600 11px/20px system-ui; text-align: center; }
+.named { display: flex; align-items: center; } .face::before { content: attr(data-letter); }
+.pill .face, .node .face { margin-right: 0; } .small .face, .stamp .face, h3 .face { width: 16px; height: 16px; margin-right: 5px; border-radius: 5px; vertical-align: -3px; font-size: 10px; line-height: 16px; } #whose .face { width: 26px; height: 26px; border-radius: 7px; vertical-align: -6px; margin-right: 9px; font-size: 14px; line-height: 26px; }
 .now { display: flex; gap: 9px; }
 .now .mark { margin-top: 5px; }
 .now .tag { margin-left: 8px; }
@@ -323,6 +327,16 @@ function h(tag, cls, ...kids) {          // text always goes in as text, never a
   for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== "" && k !== false) e.append(k);
   return e;
 }
+const ICONS = JSON.parse(document.documentElement.dataset.icons || "{}");
+function face(name) {      // "name（project）" too. Who is no longer there is known by the name it was given
+  name = (name || "").split("（")[0];
+  const a = last && last.projects.flatMap(p => p.agents).find(a => a.name === name), of = a ? a.provider : name.split("-")[0], e = h("i", "face");
+  if (!a && !ICONS[of] && !/^[a-z]+-/.test(name)) return "";      // not an AI, or nobody can tell
+  e.dataset.letter = ICONS[of] ? "" : of.slice(0, 1).toUpperCase(); e.title = of; e.setAttribute("aria-hidden", "true");
+  if (ICONS[of]) e.style.backgroundImage = `url(${ICONS[of]})`;
+  return e;
+}
+const signed = name => name ? [face(name), name] : "";
 const span = s => {
   const m = Math.floor(s / 60);
   if (m < 1) return "刚刚";
@@ -403,7 +417,7 @@ function accounts(p, now) {      // what the chats of this project use up
     for (const w of a.quota) { const all = windowsOf(w.account), old = all.get(w.minutes); if (!old || w.at > old.at) all.set(w.minutes, w); }
   }
   return [...found].map(([name, all]) => {      // under the name of a chat: the limit of its model alone, in this project
-    const windows = [...all.values()].sort((a, b) => a.minutes - b.minutes), title = h("span", "cut", name);
+    const windows = [...all.values()].sort((a, b) => a.minutes - b.minutes), title = h("span", "cut", face(name), name);
     const to = p.agents.some(a => a.name === name) ? { account: name, project: p.path } : { account: name };
     title.title = name;
     const own = p.agents.filter(a => a.account === name || a.name === name), held = own.filter(a => near(a.quota.filter(w => w.account === name), now)), let_on = own.some(a => a.pass);
@@ -444,7 +458,7 @@ function choices(d, p) {
   const roles = [...new Set(team.flatMap(a => a.roles))].map(r => [r, team.filter(a => a.roles.includes(r)).map(a => keyOf(p, a))]);
   $("whom").replaceChildren(h("div", "pills", open && team.length > 1 ? [pill("所有 AI", on(keys), () => toggle(keys), "all"),
     roles.map(([r, ks]) => pill(r, on(ks), () => toggle(ks), "role" + r)), h("span", "bar")] : null,
-    (open ? team : some).map(a => pill([mark(a.mood), a.name], picked.has(keyOf(p, a)), () => toggle([keyOf(p, a)]), "to" + a.id))));
+    (open ? team : some).map(a => pill([mark(a.mood), face(a.name), a.name], picked.has(keyOf(p, a)), () => toggle([keyOf(p, a)]), "to" + a.id))));
   for (const what of ["stop", "continue"]) $(what).hidden = !ways(what).length;
   $("send").disabled = !n;
   $("body").placeholder = n ? "写给选中的 " + n + " 个 AI…　⌘ + 回车发送" : "先点选发给谁，可以选几个";
@@ -478,7 +492,7 @@ function row(p, a) {
   const first = h("td", "", box), open = () => show({ project: p.path, agent: a.id });
   first.addEventListener("click", e => { e.stopPropagation(); if (e.target === first) toggle([key]); });
   const tr = h("tr", (box.checked ? "picked " : "") + (isShown(p, "agent", a.id) ? "shown" : ""), first,
-    h("td", "", button(a.name, e => { e.stopPropagation(); open(); }, "link name", "agent" + key)),
+    h("td", "", h("div", "named", face(a.name), button(a.name, e => { e.stopPropagation(); open(); }, "link name", "agent" + key))),
     h("td", "", rolesOf(a).map(r => h("span", "role", r))), h("td", "small", runs(a)),
     h("td", "", h("div", "now", mark(a.mood), h("span", "", a.words, a.unread && !a.reach ? h("span", "small", "　" + a.unread + " 封信没读") : null,
       full ? h("span", "tag", "上下文 " + a.about.context + "%") : null, a.said > (read[key] || 0) ? h("span", "tag news", "回你话了") : null))));
@@ -523,7 +537,7 @@ function map(p, team) {
   const node = name => {
     const a = p.agents[by.get(name)];
     if (!a) return h("div", "node nobody", name);
-    const b = button([mark(a.mood), h("span", "cut", name)], () => show({ project: p.path, agent: a.id }), "node" + (isShown(p, "agent", a.id) ? " shown" : ""));
+    const b = button([mark(a.mood), face(name), h("span", "cut", name)], () => show({ project: p.path, agent: a.id }), "node" + (isShown(p, "agent", a.id) ? " shown" : ""));
     b.title = name + "：" + a.words;
     return b;
   };
@@ -549,7 +563,7 @@ function map(p, team) {
 }
 const SIGNS = { "做完了": "ok", "审查通过": "ok", "要求修改": "fix", "交付审查": "up", "接了这个任务": "busy" };
 function step(p, e, now) {
-  return button([mark(SIGNS[e.what] || "note"), h("span", "what", e.what), h("span", "cut title-of", e.title), h("span", "faint who", [e.who, e.main].filter(Boolean).join("，")), h("span", "faint chevron", ago(now - e.at) + " ")],
+  return button([mark(SIGNS[e.what] || "note"), h("span", "what", e.what), h("span", "cut title-of", e.title), h("span", "faint small who", face(e.who), [e.who, e.main].filter(Boolean).join("，")), h("span", "faint chevron", ago(now - e.at) + " ")],
     () => show({ project: p.path, task: e.id }), "step");
 }
 const list = (title, rows) => h("section", "", h("h3", "", title), h("ul", "", rows.map(r => {
@@ -677,7 +691,7 @@ function side() {
   $("facts").replaceChildren(...(r ? remark(r) : a ? agent(p, a) : full ? full.error ? [h("p", "none", full.error)] : task(p, full) : [h("p", "none", "正在读取…")]).filter(Boolean));
   $("facts").scrollTop = fresh ? 0 : top;
   if (r) {
-    talk.replaceChildren(...r.replies.length ? r.replies.map(m => h("div", m.by ? "" : "user", h("div", "said", [m.stand && (m.by ? "" : "定了：") + m.stand, m.body].filter(Boolean).join("。")), h("div", "stamp", [m.by, clock(m.at)].filter(Boolean).join("，"))))
+    talk.replaceChildren(...r.replies.length ? r.replies.map(m => h("div", m.by ? "" : "user", h("div", "said", [m.stand && (m.by ? "" : "定了：") + m.stand, m.body].filter(Boolean).join("。")), h("div", "stamp", m.by && [face(m.by), m.by, "，"], clock(m.at))))
       : [h("div", "none", "还没人回。你写的话会发给做 ForgeBand 的 AI，它们的回答也出现在这里。")]);
     if (low) talk.scrollTop = talk.scrollHeight;
     if (heard(r) > (read["#board" + r.id] || 0)) { read["#board" + r.id] = heard(r); keep("read", read); }
@@ -693,7 +707,7 @@ function side() {
 const facts = rows => h("dl", "", rows.filter(r => r[1] && r[1].length !== 0).map(([k, v]) => [h("dt", "", k), h("dd", "", v)]));
 const link = (p, t, since) => h("div", "", button(t.title, () => show({ project: p.path, task: t.id }), "link"), h("span", "small", "　" + t.stand + (since ? "，" + span(since) : "")));
 function agent(p, a) {
-  $("whose").textContent = a.name;
+  $("whose").replaceChildren(face(a.name), a.name);
   $("line").placeholder = "写给 " + a.name + "…　⌘ + 回车发送";
   return [h("div", "now", mark(a.mood), a.words),
     facts([["角色", rolesOf(a).join("、")], ["模型", runs(a)], ["上下文", a.about.context !== undefined ? h("span", "window", bar(a.about.context, 60, 85), Math.round(a.about.context) + "%") : a.about.context_tokens ? big(a.about.context_tokens) + " token" : ""],
@@ -705,17 +719,17 @@ const STANDS = { open: "open", yes: "wait", no: "off", done: "ok" };
 function remark(r) {
   $("whose").textContent = r.body;
   $("line").placeholder = "回一句（⌘ + 回车发送），或者直接定：做、不做…";
-  const names = all => all.map(x => h("div", "", x));
-  return [h("div", "now", mark(STANDS[r.state]), r.stand), facts([["谁说的", r.by], ["什么时候", clock(r.at)], [r.up.length + " 个赞", names(r.up)], [r.down.length + " 个踩", names(r.down)]])];
+  const names = all => all.map(x => h("div", "", signed(x)));
+  return [h("div", "now", mark(STANDS[r.state]), r.stand), facts([["谁说的", signed(r.by)], ["什么时候", clock(r.at)], [r.up.length + " 个赞", names(r.up)], [r.down.length + " 个踩", names(r.down)]])];
 }
 function event(key, sign, what, who, when, text) {      // one line; the whole text one click away
-  const lines = (text || "").trim(), first = lines.split("\n")[0], top = [h("span", "", what), h("span", "small", [who, when].filter(Boolean).join("　"))];
+  const lines = (text || "").trim(), first = lines.split("\n")[0], top = [h("span", "", what), h("span", "small", face((who || "").split("，")[0]), [who, when].filter(Boolean).join("　"))];
   if (first === lines && lines.length < 30) return h("div", "event", mark(sign), h("div", "", h("div", "line", top), lines && h("div", "small", lines)));
   return h("div", "event", mark(sign), fold(key, "", h("summary", "", h("div", "line", top), h("div", "small peek chevron", h("span", "cut", first))), h("div", "said", lines), false));
 }
 function task(p, t) {
   $("whose").textContent = t.title;
-  const who = name => { const a = p.agents.find(a => a.name === name); return a ? button(name, () => show({ project: p.path, agent: a.id }), "link") : name; };
+  const who = name => { const a = p.agents.find(a => a.name === name); return [face(name), a ? button(name, () => show({ project: p.path, agent: a.id }), "link") : name]; };
   const left = t.issues.filter(i => i.state !== "解决了"), gone = t.issues.filter(i => i.state === "解决了"), at = "of" + p.path + t.id + "/";
   const issue = i => event(at + "i" + i.title, i.state ? "ok" : "bad", i.kind, [i.who, i.state].filter(Boolean).join("，"), "", [i.title, i.body].filter(Boolean).join("\n"));
   const story = t.story.map((e, i) => event(at + i, SIGNS[e.what] || "note", e.what, e.who, clock(e.at), e.body)).reverse();
@@ -937,7 +951,7 @@ const heard = r => Math.max(r.at, ...r.replies.filter(m => m.by).map(m => m.at))
 function board(all) {
   const by = (...states) => all.filter(r => states.includes(r.state)).sort((a, b) => b.up.length - b.down.length - a.up.length + a.down.length || b.at - a.at);
   const line = (r, over) => button([h("span", "votes", h("span", "", "赞 " + r.up.length), h("span", "", "踩 " + r.down.length)),
-    h("span", "", h("span", "name", r.body), h("span", "small", r.by + "，" + clock(r.at)), [["赞", r.up], ["踩", r.down]].map(([k, who]) => who.length ? h("span", "small", k + "：" + who.join("、")) : null)),
+    h("span", "", h("span", "name", r.body), h("span", "small", signed(r.by), "，" + clock(r.at)), [["赞", r.up], ["踩", r.down]].map(([k, who]) => who.length ? h("span", "small", k + "：" + who.join("、")) : null)),
     h("span", "", r.replies.some(m => m.by && m.at > (read["#board" + r.id] || 0)) ? h("span", "tag news", "回你话了") : null, over ? h("span", "tag", r.stand) : null)],
   () => show({ project: "#board", remark: r.id }), "remark" + (shown && shown.remark === r.id ? " shown" : ""), "remark" + r.id);
   const some = [["还没定的", "open"], ["要做的", "yes"]].map(([title, state]) => by(state).length ? h("section", "", h("h3", "", title), by(state).map(r => line(r))) : null);
@@ -947,14 +961,14 @@ function board(all) {
 }
 // what an AI may not simply take: on every page, until the user says yes or no
 const asks = d => d.asks || [];
-const wish = u => h("div", "ask", h("p", "", mark("bad"), ` ${u.by}申请用「${u.what}」`), h("p", "small", `为什么：${u.why}`),
+const wish = u => h("div", "ask", h("p", "", mark("bad"), " ", signed(u.by), `申请用「${u.what}」`), h("p", "small", `为什么：${u.why}`),
   ["yes", "no"].map(state =>
     button({ yes: "可以", no: "不行" }[state], () => { $("granted").textContent = ""; act("ask", { ask: u.id, state }, "", $("granted")); }, "", "ask" + u.id + state)));
 // ---- the simulators, asked for on their own: their service may hang, and nothing else should wait
 const gb = n => (n / 2 ** 30).toFixed(1) + " GB";
 function sim(s) {
   const top = h("summary", "sim chevron", mark(s.crash.length ? "bad" : s.mood),
-    h("span", "title-of", h("span", "name", s.name), [s.state, ...s.words].map(w => h("span", "small", w))),
+    h("span", "title-of", h("span", "name", s.name), h("span", "small", s.state), s.words.map((w, i) => h("span", "small", s.by[i] && face(s.by[i]), w))),
     h("span", "cpu", s.on ? Math.round(s.cpu) + "%" : ""), h("span", "bytes", s.on ? gb(s.bytes) : ""));
   return fold("sim" + s.facts[0][1][0], "", top, facts(s.facts.map(([k, v]) => [k, v.map(x => h("div", "", x))])), false);
 }
@@ -981,7 +995,7 @@ function phones(d) {
     d.devices.length ? h("section", "", h("div", "sim", h("span"), h("h3", "", "开着的和登记着的"), h("span", "cpu", "CPU"), h("span", "bytes", "内存")), d.devices.map(sim)) : null,
     d.waits.length ? list("在排队的", d.waits) : null,
     d.off.length ? part(`关着的 ${d.off.length} 台`, shelf(d.off)) : null,
-    uses.length ? list("别的共用设备", uses.map(u => [u.name, h("span", "small", `${u.agent}（${where(u.path)}）在${u.why}，${u.left}`)])) : null,
+    uses.length ? list("别的共用设备", uses.map(u => [u.name, h("span", "small", face(u.agent), `${u.agent}（${where(u.path)}）在${u.why}，${u.left}`)])) : null,
     d.taken.length ? list("一天内谁接手了谁的", d.taken.map(said)) : null].filter(Boolean));
   if (at) refocus(at);
   if (last) draw(last);
