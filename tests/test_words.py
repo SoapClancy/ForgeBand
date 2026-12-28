@@ -115,6 +115,7 @@ class Words(unittest.TestCase):
                            for t in g['texts']] for g in p['groups']],
                          [[re.sub(' (编号|NUMBER)$', '', n) for n, _ in g['lines']]
                           for g in p['commands']],
+                         [cells for *_, cells in p['models']['rows']], len(p['models']['notes']),
                          sorted(people.role_cards(tongue))))
         self.assertEqual(*both)
         for tongue in base.LANGUAGES:
@@ -126,11 +127,12 @@ class Words(unittest.TestCase):
     def test_a_change_to_one_is_a_change_to_the_other(self):
         """If this fails: carry what you changed over to the other language, then put in the new
         numbers. The rules have a test of their own."""
-        some = [[os.path.join(PACKAGE, *x, n) for n in ('prompts.md', 'commands.md', 'watch-link.md')]
+        some = [[os.path.join(PACKAGE, *x, n) for n in ('prompts.md', 'commands.md', 'models.md',
+                                                 'watch-link.md')]
                 + sorted(glob.glob(os.path.join(PACKAGE, *x, 'roles', '*.md')))
                 + [os.path.join(REPO, 'skill', *x, 'SKILL.md')] for x in ([], ['en'])]
         self.assertEqual([hashlib.sha256(''.join(map(base.read, x)).encode()).hexdigest()[:12]
-                          for x in some], ['49afccc322f4', '6611d21efe41'])
+                          for x in some], ['77c45b095de1', 'a07ba1401051'])
 
 
 class English(Case):

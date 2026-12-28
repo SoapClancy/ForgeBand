@@ -58,7 +58,7 @@ header { position: relative; display: flex; align-items: flex-start; gap: 6px; b
 .tab .mark { width: 10px; height: 10px; }
 .badge { position: absolute; left: 100%; top: 1px; margin-left: -1px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--bad); color: var(--page); font-size: 11px; line-height: 16px; text-align: center; }
 .badge.news { top: 8px; margin-left: 3px; min-width: 8px; height: 8px; padding: 0; background: var(--blue); }
-#verbs, #many { margin-left: 20px; } #few { margin: 0 14px 0 20px; }
+#words, #verbs, #kinds, #many { margin-left: 20px; } #few { margin: 0 14px 0 20px; }
 #theme, #language, #zone { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border-color: transparent; border-radius: 10px; color: var(--soft); }
 #theme .mark, #zone .mark { width: 18px; height: 18px; }
 #zone[aria-expanded="true"] { background: var(--quiet); color: var(--ink); }
@@ -211,7 +211,16 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 .words { border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: flex-start; } .words details { flex: 1; min-width: 0; } .words .foot { flex: none; margin: 0; }
 .words summary { cursor: pointer; } .words summary .small { display: block; } .words summary .small::first-letter { text-transform: uppercase; } #texts section { margin-top: 32px; }
 .verb { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 0 16px; border-top: 1px solid var(--line); padding: 8px 0; } .verb code { overflow-wrap: anywhere; }
+.models { margin: 20px 0 18px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.models > div { display: grid; grid-template-columns: 1.25fr repeat(3, minmax(0, 1fr)); } .models > div + div { border-top: 1px solid var(--line); }
+.models > div > div { padding: 14px 16px; } .models > div > div + div { border-left: 1px solid var(--line); } .models > :first-child { background: var(--hover); font-weight: 500; }
+.models [role="rowheader"] .small { display: block; margin-top: 2px; } .models .none { color: var(--faint); } .models .of { display: none; }
+.model + .model { margin-top: 12px; } .model b { font-weight: 500; margin-right: 8px; } .model .rate { display: flex; align-items: center; gap: 9px; margin-top: 5px; color: var(--soft); font-size: 13px; } .model .meter { flex: 0 1 96px; }
 .words pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0 0; }
+@media (max-width: 820px) {
+  .models > div { grid-template-columns: minmax(0, 1fr); } .models > :first-child, .models .none { display: none; } .models > div > div { padding: 10px 16px; }
+  .models > div > div + div { border-left: 0; display: grid; grid-template-columns: 9em minmax(0, 1fr); padding-top: 0; } .models .of { display: inline; grid-row: 1 / 9; color: var(--soft); } .models [role="rowheader"] { padding-bottom: 10px; }
+}
 @media (max-width: 640px) { .words { flex-wrap: wrap; } .words details { flex-basis: 100%; } .words .foot { margin-left: auto; } }
 #sure { background: var(--bad); border-color: var(--bad); color: var(--page); }
 #naming input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 999px; background: var(--page); padding: 8px 16px; }
@@ -281,7 +290,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
+  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="kinds" href="#models">模型</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
     <div id="zones" role="dialog" aria-label="时区" hidden><input id="seek" role="combobox" aria-expanded="true" aria-controls="places" aria-label="找时区" placeholder="找别的城市或国家" autocomplete="off" spellcheck="false"><div id="places" role="listbox" aria-label="时区"></div></div></header>
   <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><p class="small">点「可以」：开着的那台它就能用，没有的机型它会新建一台。<span id="granted" role="status"></span></p></div><div class="box" id="taken" role="alert" hidden></div></div>
   <div id="accounts" role="group" aria-label="额度"></div>
@@ -653,7 +662,7 @@ function filter(p) {
 
 // ---- a page for each project, and one for the simulators: the address says which
 let here = "";      // the folder of the project on the page, or the address of one that belongs to all
-const TEXTS = ["#prompts", "#commands"], ALL = ["#board", "#sims", ...TEXTS];
+const TEXTS = ["#prompts", "#commands", "#models"], ALL = ["#board", "#sims", ...TEXTS];
 const address = p => "#" + encodeURI(p.path);
 function turn(d) {      // what was written and chosen in a project waits there
   const at = stored("tab", ""), p = ALL.includes(location.hash) ? null : d.projects.find(p => address(p) === location.hash) || d.projects.find(p => p.path === at) || d.projects[0] || null;
@@ -684,6 +693,7 @@ function tabs(d, p) {
   if (here === "#board" && !document.hidden && newest > (read[here] || 0)) { read[here] = newest; keep("read", read); }
   tab($("words"), here === "#prompts", [T("可以复制给 AI 的话")], 0, false, T("模版"));
   tab($("verbs"), here === "#commands", [T("band 有哪些命令")], 0, false, T("命令"));
+  tab($("kinds"), here === "#models", [T("该选哪个模型？")], 0, false, T("模型"));
   tab($("many"), here === "#board", [open ? T`${open} 条还没定` : ""], 0, newest > (read["#board"] || 0) && T("有新的留言"), T("留言板") + (open ? " " + open : ""));
   tab($("few"), here === "#sims", [sims ? T`${running()} 台开着` : ""], (sims ? sims.needs.length : 0) + asks(d).length, false, T("模拟器") + (sims ? " " + running() : ""));
 }
@@ -811,7 +821,7 @@ let sims = null, looking = false;
 const running = () => sims.devices.reduce((n, s) => n + s.on, 0);
 const undecided = d => { const n = d.board.filter(r => r.state === "open").length; return n ? T`有 ${n} 条留言可以定` : d.board.length ? T("留言都定完了") : T("还没有人留言"); };
 const headline = (p, needs) => needs.length ? T`有 ${needs.length} 件事要你管`
-  : here === "#board" ? undecided(last) : here === "#prompts" ? T("要跟它们说什么？") : here === "#commands" ? T("band 有哪些命令")
+  : here === "#board" ? undecided(last) : here === "#prompts" ? T("要跟它们说什么？") : here === "#commands" ? T("band 有哪些命令") : here === "#models" ? T("该选哪个模型？")
   : !p ? sims ? !sims.ok ? T("现在查不到模拟器的情况") : running() ? T`${running()} 台模拟器开着` : T("模拟器都关着") : T("正在看模拟器…")
   : p.paused ? T("都停下了，你点继续才会接着做") : p.agents.some(a => a.mood === "busy") ? T("大家在忙，你先歇会儿") : p.tasks.length ? T("还有任务没完成")
   : !p.agents.length || p.agents.some(a => a.mood !== "idle" || a.unread) ? T("暂时没有需要你处理的事") : T("都忙完了，随时叫我们");
@@ -987,6 +997,8 @@ function options(box, all, on) {
 async function prompts(d) {
   if (!words) try { words = await (await get("/prompts", 20000)).json(); } catch (e) { return; }
   if (!TEXTS.includes(here)) return;
+  $("fill").hidden = here === "#models";
+  if (here === "#models") return $("texts").querySelector(".models") || $("texts").replaceChildren(models(words.models));
   const verbs = here === "#commands";
   options($("where"), [...d.projects.map(p => [p.path, p.name]), ["", T("还没用过的项目…")]], wanted === null ? stored("tab", "") : wanted);
   const p = d.projects.find(p => p.path === $("where").value), folder = p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1");
@@ -1002,6 +1014,21 @@ async function prompts(d) {
   const verb = (g, [name, what]) => g === words.commands[0] ? card(g, { name: "band " + name, when: what, text: "{band} " + name }) : h("div", "verb", h("code", "", name), h("span", "", what));
   $("texts").replaceChildren(...(verbs ? words.commands : words.groups).map(g => h("section", "", h("h3", "", g.name), g.about ? h("p", "small", g.about) : null, verbs ? g.lines.map(l => verb(g, l)) : g.texts.map(t => card(g, t)))));
 }
+function models(m) {      // one row for each price, one column for each maker
+  const at = (role, name, ...kids) => { const e = h("div", name, ...kids); e.setAttribute("role", role); return e; };
+  const one = x => {
+    const bar = h("i"), times = x.times >= 1 ? +x.times.toFixed(1) : "1/" + Math.round(1 / x.times);
+    bar.style.width = Math.max(x.times / 4 * 100, 3) + "%";
+    const e = h("div", "model", h("div", "", h("b", "", x.name), x.first ? h("span", "tag news", T("先用它")) : null), h("div", "rate", h("span", "meter", bar), h("span", "", times + "×")));
+    e.title = T`每百万 token：读入 $${x.price[0]}，写出 $${x.price[1]}`;
+    return e;
+  };
+  const table = at("table", "models", at("row", "", at("columnheader", ""), ...m.makers.map(n => at("columnheader", "", face(n), NAMES[n]))),
+    ...m.rows.map(([name, use, cells]) => at("row", "", at("rowheader", "", h("b", "", name), h("span", "small", use)), ...cells.map((c, i) => at("cell", c.length ? "" : "none", h("span", "of", face(m.makers[i]), NAMES[m.makers[i]]), ...(c.length ? c.map(one) : ["—"]))))));
+  table.setAttribute("aria-label", T("模型"));
+  return h("div", "", h("p", "small", m.about), table, h("ul", "small", ...m.notes.map(x => h("li", "", x))));
+}
+const NAMES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
 function put(p, text, everyone) {      // there the user says to whom, looks at it, and sends it
   const box = $("body");
   if (everyone) p.agents.forEach(a => picked.add(keyOf(p, a)));
