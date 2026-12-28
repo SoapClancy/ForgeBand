@@ -1,5 +1,6 @@
 """The dashboard without a chat or a window behind it: started by the app, closed from the page."""
 import concurrent.futures
+import hashlib
 import json
 import os
 import plistlib
@@ -152,6 +153,13 @@ class Look(Case):
             about = plistlib.load(f)
         self.assertNotIn('CFBundleIconName', about)
         self.assertIn('''do shell script "'/a \\"b\\" \\\\ c/band' panel --start"''', about['Made'])
+
+    def test_another_picture_needs_another_id(self):
+        """Change both here together: with the id of before, notifications keep the picture of before."""
+        with open(os.path.join(base.HERE, 'icon.icns'), 'rb') as f:
+            picture = hashlib.sha256(f.read()).hexdigest()[:12]
+        self.assertEqual((_notice.APP['CFBundleIdentifier'], picture),
+                         ('local.forgeband.app', '4f690b0dca37'))
 
     def test_it_is_not_made_by_a_test(self):
         with mock.patch.dict(os.environ, BAND_NOTICE='/x'), \

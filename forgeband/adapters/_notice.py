@@ -18,7 +18,9 @@ from .. import base
 from ..base import now, tr
 
 AGAIN = 3600      # what was gone for so long and is back counts as new
-APP = {'CFBundleIdentifier': 'local.forgeband.notices', 'CFBundleName': 'ForgeBand',
+# A notification shows the first picture that the Mac ever drew for this id, whatever comes later:
+# another icon needs another id, and then the user is asked once more to allow notifications.
+APP = {'CFBundleIdentifier': 'local.forgeband.app', 'CFBundleName': 'ForgeBand',
        'LSUIElement': True}      # without a place in the Dock
 SCRIPT = '''on run
 	set here to quoted form of ((POSIX path of (path to me)) & "..")
