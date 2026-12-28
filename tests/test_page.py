@@ -121,7 +121,9 @@ class Script(unittest.TestCase):
             const rows = () => id("places").querySelectorAll(".place"), ids = () => rows().map(r => r.dataset.zone);
             same(ids(), ["", "Asia/Shanghai", "Asia/Tokyo", "Europe/London", "America/New_York", "America/Los_Angeles", "UTC"]);
             const seek = x => { id("seek").value = x; id("seek").fire("input"); }, key = (k, more) => id("seek").fire("keydown", { key: k, ...more });
-            for (const [x, z] of [["东京", "Asia/Tokyo"], ["日本", "Asia/Tokyo"], ["los ang", "America/Los_Angeles"], ["New_York", "America/New_York"], ["巴黎", "Europe/Paris"], ["法国", "Europe/Paris"], ["kathm", "Asia/Kathmandu"]]) { seek(x); same([x, ids()], [x, [z]]); }
+            for (const [x, z] of [["东京", "Asia/Tokyo"], ["日本", "Asia/Tokyo"], ["los ang", "America/Los_Angeles"], ["New_York", "America/New_York"], ["巴黎", "Europe/Paris"], ["法国", "Europe/Paris"], ["kathm", "Asia/Kathmandu"], ["开罗", "Africa/Cairo"], ["维也纳", "Europe/Vienna"], ["波士顿", "America/New_York"], ["悉尼", "Australia/Sydney"]]) { seek(x); same([x, ids()], [x, [z]]); }
+            seek("美国"); same(ids().slice(0, 2), ["America/New_York", "America/Los_Angeles"]);
+            for (const x of ["新德里", "胡志明市", "河内", "吉隆坡", "马尼拉", "斯德哥尔摩"]) { seek(x); same([x, ids().length], [x, 1]); }      // the name of the zone may be the old one
             seek("美"); if (rows().length < 2 || rows().length > 50) throw new Error(rows().length);
             seek("没有这个地方"); same([ids(), id("places").textContent.includes("没找到")], [[], true]); key("Enter"); same(posts, []);
             seek(""); key("ArrowDown"); key("ArrowDown"); key("Enter", { isComposing: true }); same(posts, []); key("Enter"); settle();
