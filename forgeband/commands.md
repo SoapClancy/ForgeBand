@@ -40,6 +40,8 @@
 
 # 问题、待办和决定
 - item add：记一条
+- item do：说明这几条由哪个任务做，审过关掉就算做完
+- item undo：这次没做，放回去
 - item fixed：修好了，等提出的人确认
 - item bounce：看过了，没修好，退回去
 - item dispute：谈不拢，两边各写一句理由

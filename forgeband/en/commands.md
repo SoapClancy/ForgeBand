@@ -40,6 +40,8 @@ Everything from here on is run by the AIs. You need not remember it; it is only 
 
 # Issues, todos and decisions
 - item add: put one on record
+- item do: these are done in that task, and are done when it was reviewed and closed
+- item undo: not done this time, back on the list
 - item fixed: it is fixed, whoever raised it has to confirm
 - item bounce: looked at it, it is not fixed, back to you
 - item dispute: no agreement; each side writes one reason

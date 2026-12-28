@@ -410,15 +410,20 @@ def c_task(db, c):
         t = work.claim(db, c.me, a.id, folder) if do == 'claim' else \
             work.claim_next(db, c.me, folder)
         print(view.task_text(db, c.me, t) if t else tr('没有能接的任务'))
+        if t and not work.does(db, t['id']) and one(
+                db, "SELECT 1 FROM items WHERE state = 'open' AND kind != 'decision'"):
+            print(tr('要做的是记着的哪条（待办、问题、功能）就接上：band item do 编号 --task %d。'
+                     '审过关掉，它们跟着算做完。') % t['id'])
     elif do == 'release':
         work.release(db, c.me, a.id, a.why, wrote=not a.wrote_nothing)
         print(tr('任务 %d 交出去了') % a.id)
     else:
         here = os.getcwd()      # if that folder is gone, stop before anything is done
-        own = work.close(db, c.me, a.id, text_of(a.summary), drop=do == 'drop')
+        done, left = work.close(db, c.me, a.id, text_of(a.summary), drop=do == 'drop')
         print(tr('任务 %d %s') % (a.id, tr('不做了') if do == 'drop' else tr('关闭了')))
-        if own:
-            print(tr('自己提、自己修好的也跟着关了：%s') % tr('、').join('#%d' % n for n in own))
+        for ids, words in (done, tr('这些也跟着关了：%s')), (left, tr('做完了，还要等人确认：%s')):
+            if ids:
+                print(words % tr('、').join('#%d' % n for n in ids))
         trouble = base.backup(db, c.root)
         if trouble:
             print(tr('但是团队数据库没备份成：%s。请告诉用户。') % trouble)
@@ -441,6 +446,10 @@ def c_deliver(db, c):
     if dirty:
         print(tr('注意：工作目录里还有没提交的改动，不在这个版本里。'))
     t = work.task(db, c.a.id)
+    does = [i for i in work.does(db, t['id']) if i['state'] != 'closed']
+    if does:
+        print(tr('这个任务要做的：%s。这次没做的先放回去：band item undo 编号 "为什么"') % tr('、').join(
+            '#%d' % i['id'] for i in does))
     if asked:
         print(tr('请了 %s 审。先做别的，有结果会叫你。') % tr('、').join(x['name'] for x in asked))
     elif not work.missing(db, t):
@@ -480,13 +489,19 @@ def c_item(db, c):
         i = one(db, 'SELECT * FROM items WHERE id = ?', a.id)
         if i and view.secret(db, c.me, i):
             raise Stop(tr(view.SECRET))
-        print(view.item_line(i) + '\n' + i['title'] + '\n' + (i['body'] or '') if i else tr('没有这条'))
+        print('\n'.join((view.item_line(db, i), i['title'], i['body'] or '')) if i else tr('没有这条'))
         for s in rows(db, 'SELECT * FROM says WHERE item = ? ORDER BY id', a.id):
             print(tr('%s：%s') % (people.name_of(db, s['agent']), s['body']))
         return
     if do == 'add':
         n = work.add_item(db, c.me, a.kind, a.title, text_of(a.body), a.task, a.user)
         print(tr('#%d 记下了') % n)
+    elif do == 'do':
+        work.take_on(db, c.me, a.id, a.task)
+        print(tr('接上了。任务 %d 审过关掉，它们跟着算做完') % a.task)
+    elif do == 'undo':
+        work.put_back(db, c.me, a.id, a.text)
+        print(tr('#%d 放回去了') % a.id)
     elif do == 'fixed':
         work.fixed(db, c.me, a.id, a.text)
         print(tr('#%d 等提出的人确认') % a.id)
@@ -588,8 +603,11 @@ def parser():
     cmd('show', tr('看一条'), ('id', num), under=i)
     cmd('add', tr('记一条'), ('kind', {}), ('title', {}), ('--body', text), ('--task', num),
         ('--user', dict(flag, help=tr('用户亲口定的'))), under=i)
-    for name, about in (('fixed', tr('修好了')), ('bounce', tr('没修好')), ('replace', tr('换个写法')),
-                        ('dispute', tr('谈不拢，写一句')), ('decide', tr('双方写过以后，负责人定'))):
+    cmd('do', tr('说明由哪个任务做'), ('id', dict(num, nargs='+')), ('--task', dict(num, required=True)),
+        under=i)
+    for name, about in (('undo', tr('这次没做，放回去')), ('fixed', tr('修好了')), ('bounce', tr('没修好')),
+                        ('replace', tr('换个写法')), ('dispute', tr('谈不拢，写一句')),
+                        ('decide', tr('双方写过以后，负责人定'))):
         cmd(name, about, ('id', num), ('text', {}), under=i)
     cmd('close', tr('关闭'), ('id', num), ('text', {}), ('--user', flag), under=i)
     return p

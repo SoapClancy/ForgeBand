@@ -134,27 +134,37 @@ def steps(db, more='', *args):
 
 # a new wish is to do until it is done, whatever kind it was noted as
 KEPT = {'Requirements': "state != 'closed' AND kind = 'decision' ORDER BY id",
-        'TODO': "state = 'open' AND kind != 'decision' ORDER BY id",
-        '等确认': "state = 'fixed' ORDER BY id",
-        'Done': "state = 'closed' AND replaced_by IS NULL AND kind NOT IN ('issue', 'decision')"
-                ' ORDER BY closed'}
+        'TODO': "state = 'open' AND kind != 'decision' AND NOT %s ORDER BY id" % work.RUNS,
+        '进行中': "state = 'open' AND %s ORDER BY id" % work.RUNS,
+        '等确认': "state = 'fixed' ORDER BY by_user DESC, id",      # the user's own on top
+        'Done': "state = 'closed' AND replaced_by IS NULL AND kind != 'decision' AND (kind !="
+                " 'issue' OR %s IS NOT NULL) ORDER BY closed" % work.DOES}
 
 
-def confirms(db, i):
-    """Who has yet to say that it is done."""
-    return '' if i['state'] != 'fixed' else tr('等你确认') if i['by_user'] else tr(
-        '等 %s 确认') % people.name_of(db, people.heir(db, i['raiser']))
+def waits(db, i):
+    """Who is at it, or has yet to say that it is done."""
+    if i['state'] == 'fixed':
+        return tr('等你确认') if i['by_user'] else tr('等 %s 确认') % people.name_of(
+            db, people.heir(db, i['raiser']))
+    t = i['state'] == 'open' and work.doer(db, i['id'])
+    if not t or t['state'] not in ('doing', 'delivered'):
+        return ''
+    return tr('等审查') if t['state'] == 'delivered' else tr('%s 在做') % people.name_of(db, t['owner'])
 
 
 def noted(db, i):
-    t = i and one(db, 'SELECT * FROM tasks WHERE id = ?', i['task'])
-    return i and dict({k: i[k] for k in ('title', 'body', 'closed')}, at=i['created'], stand=(
-        tr('换了个写法') if i['replaced_by'] else tr('做完了') if i['state'] == 'closed' else confirms(
-            db, i) or (tr('定下来的，一直有效') if i['kind'] == 'decision' else tr('还没做'))),
-        mood={'closed': 'ok', 'fixed': 'wait'}.get(i['state'], 'note'), user=bool(i['by_user']),
-        kind=work.label(work.KIND, i['kind']), who=people.name_of(db, i['raiser']),
-        task=t and job(db, t), says=[{'who': people.name_of(db, s['agent']), 'at': s['created'],
-            'body': s['body']} for s in rows(db, 'SELECT * FROM says WHERE item = ?', i['id'])])
+    if not i:
+        return None
+    t, by = one(db, 'SELECT * FROM tasks WHERE id = ?', i['task']), work.doer(db, i['id'])
+    wait = waits(db, i)
+    return dict({k: i[k] for k in ('title', 'body', 'closed', 'state')}, at=i['created'], stand=(
+        tr('换了个写法') if i['replaced_by'] else tr('做完了') if i['state'] == 'closed' else wait or (
+            tr('定下来的，一直有效') if i['kind'] == 'decision' else tr('还没做'))), mood={
+        'closed': 'ok', 'fixed': 'wait'}.get(i['state'], 'busy' if wait else 'note'),
+        user=bool(i['by_user']), kind=work.label(work.KIND, i['kind']),
+        who=people.name_of(db, i['raiser']), task=t and job(db, t), by=by and job(db, by), says=[
+            {'who': people.name_of(db, s['agent']), 'at': s['created'], 'body': s['body']}
+            for s in rows(db, 'SELECT * FROM says WHERE item = ?', i['id'])])
 
 
 # while it works, when it stopped before the end, and before it looked
@@ -208,7 +218,7 @@ def snapshot(db, root):
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(
             db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC LIMIT 2', i['id'])][::-1]}
         for i in rows(db, "SELECT * FROM items WHERE disputed = 1 AND state != 'closed'")]
-    kept = {tr(name): [{'id': i['id'], 'title': i['title'], 'wait': confirms(db, i)} for i in rows(
+    kept = {tr(name): [{'id': i['id'], 'title': i['title'], 'wait': waits(db, i)} for i in rows(
         db, 'SELECT * FROM items WHERE %s DESC' % which)] for name, which in KEPT.items()}
     return {'path': root, 'paused': bool(team) and all(v['paused'] for v in team),
             'together': bool(base.get(db, 'paused')),
@@ -248,10 +258,13 @@ def look(root, agent=None, task=None, item=None):
         story = [{'at': e['at'], 'who': people.name_of(db, e['agent']), 'sign': 'took',
                   'body': ''} for e in rows(db, 'SELECT * FROM authors WHERE task = ?', task)] + [
             {'at': s['created'], 'who': people.name_of(db, s['agent']), 'sign': 'note',
-             'body': s['body']} for s in rows(db, 'SELECT * FROM says WHERE task = ?', task)] + \
+             'body': s['body']} for s in rows(
+                 db, 'SELECT * FROM says WHERE task = ? AND item IS NULL', task)] + \
             steps(db, 'WHERE id = ?', task)
         return dict(job(db, t), body=t['body'], risk=work.label(work.RISK, t['risk']),
                     near=[dict(job(db, p), whole=p['id'] == t['parent']) for p in parts],
+                    does=[{'id': i['id'], 'title': i['title'], 'stand': noted(db, i)['stand']}
+                          for i in work.does(db, task)],
                     story=sorted((dict(s, what=tr(SIGNS[s['sign']])) for s in story),
                                  key=lambda s: s['at']), main=merged(db, root, t['id']),
                     issues=[
@@ -413,6 +426,8 @@ def act(do, to, body):
                     some = None if every else ids
                     if do == 'name' and every:
                         retitle(db, root, roots, body)
+                    elif do in ('done', 'undone'):
+                        work.answered(db, to['item'], do == 'done', body)
                     elif not ids and (do != 'continue' or not every):
                         continue
                     elif do == 'pass':
@@ -444,7 +459,8 @@ def act(do, to, body):
                 bad.append(tr('%s（选的人里有 %d 个已经不在了）') % (name, len(to['agents']) - len(ids)))
         except (Stop, sqlite3.Error) as e:
             why = tr('正被别的程序占着，过一会儿再点一次') if 'locked' in str(e) else str(e).split('\n')[0]
-            bad.append(why if do in ('name', 'unsend') else tr('%s（%s）') % (name, why))
+            bad.append(why if do in ('name', 'unsend', 'done', 'undone') else tr('%s（%s）') % (
+                name, why))
     clicked.set()      # waking takes a while, and the user should not have to wait for it
     return out, bad
 
@@ -607,17 +623,20 @@ class Page(http.server.BaseHTTPRequestHandler):
                 told = device.decide(int(ask['to']['ask']), ask['to'].get('state'))
                 clicked.set()
                 return self.reply(200, {'done': [told], 'bad': []})
-            if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass', 'unsend'):
+            if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass', 'unsend',
+                                 'done', 'undone'):
                 raise ValueError(ask['do'])
             to = ask.get('to') or {}
             to, = to if isinstance(to, list) else [to]      # one project: they are independent
-            one_of = {'name': len(to.get('agents', 'x')) == 1, 'unsend': len(
-                to.get('agents', '')) == 1 and isinstance(to.get('letter'), int)}
-            if set(to) - {'project', 'agents', 'account', 'known', 'letter'} or not to.get(
+            own = isinstance(to.get('item'), int) and 'agents' not in to
+            one_of = {'done': own, 'undone': own, 'name': len(to.get('agents', 'x')) == 1, 'unsend':
+                      len(to.get('agents', '')) == 1 and isinstance(to.get('letter'), int)}
+            if set(to) - {'project', 'agents', 'account', 'known', 'letter', 'item'} or not to.get(
                     'project') and (ask['do'] != 'back' or 'agents' in to) or not one_of.get(
                         ask['do'], True):
                 raise ValueError(tr('没说清是哪个项目的谁'))
-            if not body and (ask['do'] == 'send' or ask['do'] == 'name' and 'agents' in to):
+            if not body and (ask['do'] in ('send', 'undone') or
+                             ask['do'] == 'name' and 'agents' in to):
                 return self.reply(400, {'error': tr('还没写内容')})
             done, bad = act(ask['do'], to, body)
         except (ValueError, LookupError, TypeError, AttributeError, OverflowError) as e:

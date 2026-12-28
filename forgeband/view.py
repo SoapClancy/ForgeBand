@@ -131,15 +131,17 @@ def secret(db, me, i):
 
 
 def items(db, me, sql, *args):
-    return ['#%d %s' % (i['id'], tr(SECRET)) if secret(db, me, i) else item_line(i)
+    return ['#%d %s' % (i['id'], tr(SECRET)) if secret(db, me, i) else item_line(db, i)
             for i in rows(db, sql, *args)]
 
 
-def item_line(i, whole=False):
+def item_line(db, i, whole=False):
     kind = work.label(work.KIND, i['kind'])
     if i['severity']:
         kind += '·' + work.label(work.SEVERITY, i['severity'])
     tail = [tr('任务 %d') % i['task']] if i['task'] else []
+    t = i['state'] == 'open' and work.doer(db, i['id'])
+    tail += [tr('由任务 %d 做') % t['id']] if t and t['state'] not in ('closed', 'dropped') else []
     tail += [tr('等提出的人确认')] if i['state'] == 'fixed' else []
     tail += [tr('有分歧')] if i['disputed'] else []
     tail += [tr('用户定的')] if i['by_user'] else []
@@ -241,8 +243,10 @@ def task_text(db, me, t):
     out += [t['body']] if t['body'] else []
     out += [tr('负责的文件：') + t['files'].replace('\n', tr('、'))] if t['files'] else []
     out += [tr('工作目录：') + t['workdir']] if t['workdir'] else []
-    for s in rows(db, 'SELECT * FROM (SELECT * FROM says WHERE task = ? ORDER BY id DESC LIMIT 5)'
-                      ' ORDER BY id', t['id']):
+    out += [tr('要做的：') + line for line in items(
+        db, me, 'SELECT * FROM items WHERE %s = ? ORDER BY id' % work.DOES, t['id'])]
+    for s in rows(db, 'SELECT * FROM (SELECT * FROM says WHERE task = ? AND item IS NULL ORDER BY'
+                      ' id DESC LIMIT 5) ORDER BY id', t['id']):
         out.append(tr('%s %s：%s') % (base.clock(s['created']), people.name_of(db, s['agent']),
                                  s['body']))
     c = work.live(db, t['id'])
@@ -260,6 +264,6 @@ def task_text(db, me, t):
             out.append(said + (tr('：') + r['body'] if r['body'] else ''))
         if quiet:
             return '\n'.join(out)
-    out += [item_line(i, True) for i in rows(
+    out += [item_line(db, i, True) for i in rows(
         db, "SELECT * FROM items WHERE task = ? AND state != 'closed' ORDER BY id", t['id'])]
     return '\n'.join(out + ([tr('小结：') + t['summary']] if t['summary'] else []))

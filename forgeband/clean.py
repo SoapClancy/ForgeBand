@@ -194,7 +194,7 @@ UPDATE reviews SET body = NULL WHERE body IS NOT NULL AND candidate IN (SELECT i
 UPDATE messages SET body = NULL WHERE body IS NOT NULL AND task IN old AND NOT EXISTS (SELECT 1
   FROM letters WHERE message = messages.id AND (state IN ('stored', 'notified')
   OR state = 'read' AND messages.kind != 'info'));
-DELETE FROM says WHERE (task IN old OR item IN gone) AND created < %f;
+DELETE FROM says WHERE (task IN old AND item IS NULL OR item IN gone) AND created < %f;
 UPDATE items SET body = NULL WHERE body IS NOT NULL AND id IN gone; DROP VIEW old; DROP VIEW gone;
 DELETE FROM events WHERE at < %f AND NOT %s"""
 

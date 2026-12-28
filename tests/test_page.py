@@ -496,7 +496,7 @@ class Script(unittest.TestCase):
             same(below(1).map(b => b.textContent), ["显示更多，还有 32 条"]); below(1)[0].click();
             same([rows(1).length, rows(1)[0], below(1).map(b => b.textContent)], [28, "待0", ["显示更多，还有 12 条", "收起"]]);
             below(1)[0].click(); same([rows(1).length, below(1).map(b => b.textContent)], [40, ["收起"]]);
-            refresh(); same(rows(1).length, 40);      // it stays as it was put
+            box().scrollLeft = 90; refresh(); same([rows(1).length, box().scrollLeft], [40, 90]);      // it stays as it was put
             below(1)[0].click(); same([rows(1).length, rows(2).length], [8, 10]);
             refresh(data([p({ kept: { Requirements: [], TODO: n("待", 1), Done: [] } })]));      // no empty column
             same(box().kids.length, 1);""")
@@ -516,6 +516,27 @@ class Script(unittest.TestCase):
             for (const [i, item] of [[1, "5"], [2, "6"]]) { row(i).click(); settle(); same(globalThis.asked.split("item=")[1], item); }
             T.hide(); row(3).click(); settle(); same([id("whose").textContent.includes(A.name), id("talk").hidden], [true, false]);      // its talk has it in full
             T.hide(); all.sent[0].to.pop(); refresh(data([p(all)])); same(row(3).className, "row");      // nobody there who has it""")
+
+    def test_the_user_says_whether_it_is_done(self):
+        self.js("""
+            const all = { kept: { "等确认": [{ id: 5, title: "换门", wait: "等你确认" }, { id: 6, title: "擦窗", wait: "等 claude-a 确认" }] } };
+            refresh(data([p(all)]));
+            const it = more => ({ title: "换门", body: "", stand: "等你确认", mood: "wait", kind: "待办", who: "claude-a", user: true, state: "fixed", at: NOW, closed: null, task: null, by: { id: 7, title: "打扫", stand: "已关闭" }, says: [], ...more });
+            const see = (i, more) => { globalThis.item = it(more); T.show({ project: "/p", item: i }); settle(); return ["reply", "done", "undone", "talk"].map(x => id(x).hidden); };
+            const sends = () => id("reply").querySelector(".go").hidden;
+            same(see(6, { user: false }), [true, true, true, true]); same(see(6, { state: "open" }), [true, true, true, true]);
+            same([see(5), sends()], [[false, false, false, true], true]);
+            same(["yes", "no", "part", "hold", "pass"].map(x => id(x).hidden), [true, true, true, true, true]);
+            click("undone"); same([posts, id("told").textContent], [[], "先写一句哪里没做好，再点一次。"]);
+            id("line").value = "歪的"; click("undone");
+            same(posts, [{ do: "undone", to: { project: "/p", item: 5 }, body: "歪的" }]);
+            same([id("line").value, id("told").textContent], ["", "放回 TODO 了。"]);
+            id("line").value = "还歪"; send(id("line")); same(posts[1].do, "undone");      // Enter says what is wrong, never that it is done
+            click("done"); same(posts[2], { do: "done", to: { project: "/p", item: 5 }, body: "" });
+            id("line").value = "写了一半"; see(6, { user: false }); see(5); same(id("line").value, "写了一半");
+            open("/p", 1); same([id("done").hidden, id("undone").hidden, sends(), id("line").value], [true, true, false, ""]);
+            same(see(5)[0], false); id("facts").querySelectorAll("button").find(b => b.textContent === "打扫").click(); settle();
+            same([id("whose").textContent, id("reply").hidden], ["T", true]);""")
 
     def test_an_answer_shows_on_the_tab(self):
         self.js("""

@@ -37,6 +37,7 @@ globalThis.document = { on: {}, body, title: "", hidden: false, activeElement: b
   createElement: t => new Node0(t), createElementNS: (ns, t) => new Node0(t),
   getElementById: id => [...body.all()].find(n => n.attrs.id === id) || null,
   querySelectorAll: s => body.querySelectorAll(s),
+  querySelector: s => body.querySelector(s),
   addEventListener(t, f) { (this.on[t] = this.on[t] || []).push(f); } };
 function build(spec, into) {
   for (const s of spec) {
@@ -77,7 +78,7 @@ const answers = async (url, o) => {
   if (url === "/prompts") return { ok: true, json: async () => WORDS };
   if (url === "/do") { const b = JSON.parse(o.body); globalThis.posts.push(b); const r = globalThis.answer(b); return { ok: true, json: async () => r }; }
   if (url.includes("item=")) { globalThis.asked = url; return { ok: true, json: async () => globalThis.item }; }
-  return { ok: true, json: async () => ({ talk: globalThis.talk, changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], body: "", story: [], issues: [], id: 1 }) };
+  return { ok: true, json: async () => ({ talk: globalThis.talk, changes: [], title: "T", stand: "在做", mood: "busy", owner: null, waits: [], risk: "一般", near: [], does: [], body: "", story: [], issues: [], id: 1 }) };
 };
 const NOW = 1800000000;
 const agent = (id, name, more) => Object.assign({ id, name, provider: "claude", roles: ["开发"], mood: "idle", words: "空闲，叫得醒", quiet: 5, paused: false, reach: true, proven: true, unread: 0, woken: 0, account: "claude", joined: NOW, said: 0, about: {}, quota: [], doing: [], hands: [] }, more);

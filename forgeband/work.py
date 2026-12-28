@@ -531,7 +531,14 @@ def close(db, me, i, summary, drop=False):
             tell_owner(db, me, whole['id'], tr('子任务都关了，接着把任务 %d 收尾。') % whole['id'])
         elif whole:
             settle(db, me, whole['id'])
-        return own_fixes(db, me)
+        done, left = ([], []) if drop else finish(db, me, i)
+        return done + own_fixes(db, me), left
+
+
+def approved(db, i, since):
+    """Was a version that was delivered after that approved, and is it the one that counts?"""
+    return bool(one(db, "SELECT 1 FROM candidates c JOIN reviews r ON r.candidate = c.id WHERE"
+                        " verdict = 'ok' AND task = ? AND live AND c.created >= ?", i, since))
 
 
 def own_fixes(db, me):
@@ -539,22 +546,101 @@ def own_fixes(db, me):
     each task it had in hand when it said so, from its first claim on, is closed with an approval
     of a version delivered after that. Without that proof it waits, as does what the user wants."""
     out = []
-    for i in rows(db, 'SELECT i.id, i.raiser, s.created FROM items i JOIN says s ON s.id ='
-                      ' (SELECT max(id) FROM says WHERE item = i.id) AND s.agent = i.raiser'
-                      " WHERE i.state = 'fixed' AND NOT i.by_user AND NOT i.disputed AND NOT"
-                      ' EXISTS (SELECT 1 FROM tasks WHERE id = i.task AND state NOT IN'
+    for i in rows(db, 'SELECT items.id, raiser, s.created FROM items JOIN says s ON s.id = (SELECT'
+                      ' max(id) FROM says WHERE item = items.id) AND s.agent = raiser WHERE state ='
+                      " 'fixed' AND NOT by_user AND NOT disputed AND " + DOES + ' IS NULL AND NOT'
+                      ' EXISTS (SELECT 1 FROM tasks t WHERE t.id = items.task AND t.state NOT IN'
                       " ('closed', 'dropped'))"):
-        had = rows(db, "SELECT t.state = 'closed' AND EXISTS (SELECT 1 FROM candidates c JOIN"
-                       " reviews r ON r.candidate = c.id AND r.verdict = 'ok' WHERE c.task = t.id"
-                       ' AND c.live AND c.created >= ?2) FROM tasks t JOIN authors a ON a.task ='
-                       ' t.id WHERE a.agent = ?1 AND a.at <= ?2 AND'
-                       ' (t.closed IS NULL OR t.closed >= ?2)', i['raiser'], i['created'])
-        if had and all(t[0] for t in had):
+        had = rows(db, 'SELECT id, state FROM tasks JOIN authors ON task = id WHERE agent = ?1 AND'
+                       ' at <= ?2 AND (closed IS NULL OR closed >= ?2)', i['raiser'], i['created'])
+        if had and all(t['state'] == 'closed' and approved(db, t['id'], i['created']) for t in had):
             db.execute("UPDATE items SET state = 'closed', closed = ? WHERE id = ?",
                        (now(), i['id']))
             tell(db, me, i['id'], tr('自己提、自己修的，当时手上的任务都审完关了，跟着关'), 'item')
             out.append(i['id'])
     return out
+
+
+# ---- which task does an item: a note on both says so, and the last one counts
+
+DOES = '(SELECT s.task FROM says s WHERE s.item = items.id AND s.task IS NOT NULL ORDER BY s.id' \
+       ' DESC LIMIT 1)'
+RUNS = "EXISTS (SELECT 1 FROM tasks t WHERE t.id = %s AND t.state IN ('doing', 'delivered'))" % DOES
+
+
+def does(db, i):
+    return rows(db, 'SELECT * FROM items WHERE %s = ? ORDER BY id' % DOES, i)
+
+
+def doer(db, n):
+    return one(db, 'SELECT * FROM tasks WHERE id = (SELECT %s FROM items WHERE id = ?)' % DOES, n)
+
+
+def take_on(db, me, numbers, i):
+    with tx(db):
+        t = task(db, i)
+        if t['state'] in ('closed', 'dropped'):
+            raise Stop(tr('任务 %s %s') % (i, tr(STATE[t['state']])))
+        for n in numbers:
+            row = item(db, n)
+            if row['kind'] == 'decision' or row['state'] != 'open':
+                raise Stop(tr('#%s 不是还没做的事。用户的决定一直有效，要做什么另记一条待办。') % n)
+            db.execute('INSERT INTO says (item, task, agent, body, created) VALUES (?, ?, ?, ?, ?)',
+                       (n, i, me['id'], tr('任务 %d 来做 #%d：%s') % (i, n, row['title']), now()))
+
+
+def put_back(db, me, n, why):
+    with tx(db):
+        if item(db, n)['state'] != 'open' or not doer(db, n):
+            raise Stop(tr('#%s 现在没有任务在做') % n)
+        db.execute('UPDATE says SET task = NULL WHERE item = ?', (n,))
+        tell(db, me, n, tr('这次没做：%s') % why, 'item')
+
+
+def finish(db, me, i):
+    """What a task was to do is done with it, if that was reviewed since the last word on it. Else
+    it waits for a confirmation, as does what only the user or who raised it may call done."""
+    done, left = [], []
+    for row in does(db, i):
+        n = row['id']
+        if row['state'] == 'closed' or row['disputed']:
+            continue
+        seen = approved(db, i, one(db, 'SELECT max(created) FROM says WHERE item = ?', n)[0])
+        try:
+            other = seen and _close(db, me, n, tr('任务 %d 做完了，也审过了') % i)
+        except Stop:
+            seen = False
+        if seen:
+            done.append(n)
+            if other:
+                settle(db, me, other)
+            continue
+        if row['state'] == 'open':
+            db.execute("UPDATE items SET state = 'fixed' WHERE id = ?", (n,))
+            tell(db, me, n, tr('任务 %d 做完了') % i, 'item')
+        left.append(n)
+    return done, left
+
+
+def answered(db, n, good, text):
+    """The user looked at what it had asked for: it is done, or what is still wrong with it. That
+    goes to who did it."""
+    user, row = {'id': None}, item(db, n)
+    if row['state'] != 'fixed':
+        raise Stop(tr('这条现在不在等确认，刷新看看'))
+    if good:
+        other = _close(db, user, n, tr('：').join(x for x in (tr('看过了，做好了'), text) if x), True)
+        if other:
+            settle(db, user, other)
+        return
+    who = people.heir(db, one(db, 'SELECT agent FROM says WHERE item = ? ORDER BY id DESC', n)[0])
+    db.execute("UPDATE items SET state = 'open', bounced = bounced + 1 WHERE id = ?", (n,))
+    there = who in [a['id'] for a in people.team(db)]
+    tell(db, user, n, tr('没做好：%s') % text + (
+        '' if there else '\n' + tr('（做它的 AI 已经不在，没人收到这句话）')), 'item')
+    if there:
+        mail.post(db, None, [who], 'user', tr('「%s」没做好：%s\n（#%d 放回待办了）') % (
+            row['title'], text, n))
 
 
 # ---- items: issues, to-dos, features, roadmap, decisions

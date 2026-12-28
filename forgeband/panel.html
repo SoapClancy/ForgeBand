@@ -152,7 +152,7 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .more > summary { color: var(--soft); font-size: 14px; }
 .more > summary:hover { color: var(--ink); }
 /* side by side however many: below a long one nobody would find it */
-.lists { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 20px 24px; padding: 14px 0 0; font-size: 14px; }
+.lists { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(112px, 1fr); overflow-x: auto; gap: 20px 24px; padding: 14px 0 0; font-size: 14px; }
 .lists li { overflow-wrap: anywhere; position: relative; }
 .lists li::before { content: "•"; position: absolute; top: 5px; left: 2px; color: var(--faint); }
 .lists .row { display: block; position: relative; width: 100%; padding: 5px 20px 5px 16px; border: 0; border-radius: 8px; white-space: normal; text-align: left; }
@@ -338,6 +338,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     <div class="foot"><span class="small" id="told" role="status"></span>
       <button type="button" class="bare" id="hold">让它停下</button><button type="button" class="bare" id="resume">继续</button><button type="button" class="bare" id="pass" title="用到停下线也接着干，直到这次额度恢复">到线也继续</button>
       <button type="button" class="bare" id="no">不做</button><button type="button" class="bare" id="part">只做部分</button><button type="button" class="bare" id="yes">做</button>
+      <button type="button" class="bare" id="undone">没做好</button><button type="button" id="done">做好了</button>
       <button class="go" type="submit" aria-label="发送" title="⌘ + 回车"></button></div>
   </form>
 </aside>
@@ -761,8 +762,8 @@ async function get(url, wait) {      // what a newer dashboard says, this page m
   if (leaving) location.reload();
   throw NEWER;
 }
-const drafts = new Map(), whom = () => shown && JSON.stringify([shown.project, shown.agent || shown.remark]);      // half a reply to each
-const stash = () => { if (shown && (shown.agent || shown.remark)) drafts.set(whom(), $("line").value); };
+const drafts = new Map(), whom = () => shown && JSON.stringify([shown.project, shown.agent || shown.remark || "#" + shown.item]);      // half a reply to each
+const stash = () => { if (shown && !shown.task) drafts.set(whom(), $("line").value); };
 function show(what, back) {
   if (same(what, shown)) return;
   stash();
@@ -797,7 +798,9 @@ function side() {
   const p = last.projects.find(p => p.path === shown.project), a = p && shown.agent && p.agents.find(a => a.id === shown.agent);
   const r = last.board.find(r => r.id === shown.remark);
   if (!r && (!p || shown.agent && !a)) { stash(); shown = null; $("side").hidden = true; document.body.classList.remove("beside"); return; }      // it left
-  $("rename").hidden = !a; $("talk").hidden = $("reply").hidden = !a && !r;
+  const ask = shown.item && full && full.user && full.state === "fixed";      // it is the user who says whether that is done
+  $("rename").hidden = !a; $("talk").hidden = !a && !r; $("reply").hidden = !a && !r && !ask;
+  $("done").hidden = $("undone").hidden = !ask; $("reply").querySelector(".go").hidden = !!ask;
   $("hold").hidden = !a || a.paused; $("resume").hidden = !a || !a.paused; $("pass").hidden = !a || !near(a.quota, last.now);
   $("yes").hidden = !r || r.state === "yes"; $("no").hidden = !r || r.state === "no"; $("part").hidden = !r;
   $("back").hidden = !trail.length;
@@ -848,8 +851,9 @@ function event(key, sign, what, who, when, text) {      // one line; the whole t
 }
 function item(p, i) {
   $("whose").textContent = i.title;
+  $("line").placeholder = T("哪里没做好？写给做它的 AI");
   return [h("div", "now", mark(i.mood), i.stand), i.body ? h("section", "", h("div", "said", i.body)) : null,
-    facts([[T("哪一类"), i.kind], [T("谁记的"), [face(i.who), i.who, i.user && T("，你亲口定的")]], [T("记下"), clock(i.at)], [T("做完"), i.closed && clock(i.closed)], [T("任务"), i.task && link(p, i.task)]]),
+    facts([[T("哪一类"), i.kind], [T("谁记的"), [face(i.who), i.who, i.user && T("，你亲口定的")]], [T("记下"), clock(i.at)], [T("做完"), i.closed && clock(i.closed)], [T("谁来做"), i.by && link(p, i.by)], [T("记在"), i.task && link(p, i.task)]]),
     i.says.length ? h("section", "", h("h3", "", T("后来")), i.says.map((s, n) => event("item" + p.path + i.at + "/" + n, "note", s.who, "", clock(s.at), s.body)).reverse()) : null];
 }
 function task(p, t) {
@@ -860,7 +864,7 @@ function task(p, t) {
   const story = t.story.map((e, i) => event(at + i, SIGNS[e.sign] || "note", e.what, e.who, clock(e.at), e.body)).reverse();
   return [h("div", "now", mark(t.mood), [t.stand, t.main].filter(Boolean).join(T("，"))),
     facts([[t.stand === T("已关闭") ? T("谁做的") : T("负责人"), t.owner && who(t.owner)], [T("在等谁"), t.waits.map(w => h("div", "", who(w)))], [T("风险"), t.risk === T("一般") ? "" : t.risk],
-      [T("属于"), t.near.filter(n => n.whole).map(n => link(p, n))], [T("分成了"), t.near.filter(n => !n.whole).map(n => link(p, n))]]),
+      [T("属于"), t.near.filter(n => n.whole).map(n => link(p, n))], [T("分成了"), t.near.filter(n => !n.whole).map(n => link(p, n))], [T("要做的"), t.does.map(i => h("div", "", button(i.title, () => show({ project: p.path, item: i.id }), "link"), h("span", "small", "　" + i.stand)))]]),
     t.body ? h("section", "", h("h3", "", T("要求")), t.body.length < 160 ? h("div", "said", t.body)
       : fold(at + "body", "", h("summary", "", h("div", "peek chevron", h("span", "cut", t.body.split("\n")[0]))), h("div", "said", t.body), false)) : null,
     left.length ? h("section", "", h("h3", "", T("没解决的")), left.map(issue)) : null,
@@ -905,7 +909,9 @@ function draw(d, now) {
   side();
   filter(p);
   wires.disconnect();
+  const lists = () => document.querySelector(".lists") || {}, aside = lists().scrollLeft;
   $("project").replaceChildren(...p ? project(p, d.now) : []);
+  if (aside) lists().scrollLeft = aside;
   choices(d, p);
   if (at) refocus(at);
 }
@@ -916,8 +922,8 @@ async function act(what, to, body, where) {
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
-    const good = { send: T("发出去了。"), stop: T("叫停了。正在干的那一步做完才会停。"), continue: T("可以继续了。"), back: T("记下了。"), pass: T("放行了，到线也接着干。"), board: T("记下了。"), ask: T("告诉它了。"), choose: T("换好了。"), name: T("改好了。"), unsend: T("撤回了，它看不到这句了。") }[what];
-    words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board", "ask", "choose", "unsend"].includes(what) ? "" : T("没成功的：")) + d.bad.join(T("、")) : "");
+    const good = { send: T("发出去了。"), stop: T("叫停了。正在干的那一步做完才会停。"), continue: T("可以继续了。"), back: T("记下了。"), pass: T("放行了，到线也接着干。"), board: T("记下了。"), ask: T("告诉它了。"), choose: T("换好了。"), name: T("改好了。"), unsend: T("撤回了，它看不到这句了。"), done: T("记下了。"), undone: T("放回 TODO 了。") }[what];
+    words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board", "ask", "choose", "unsend", "done", "undone"].includes(what) ? "" : T("没成功的：")) + d.bad.join(T("、")) : "");
     return !d.error && d.done.length > 0;
   } catch (e) {
     return false;
@@ -996,7 +1002,13 @@ const it = () => ({ project: shown.project, agents: [shown.agent] });
 const decide = state => single({ remark: shown.remark, state }, $("told"), "board", !!state);
 $("reply").addEventListener("submit", e => {
   e.preventDefault();
-  shown.remark ? decide(null) : single(it(), $("told"));
+  shown.remark ? decide(null) : shown.item ? tell("undone") : single(it(), $("told"));
+});
+const tell = what => single({ project: shown.project, item: shown.item }, $("told"), what, what === "done");
+$("done").addEventListener("click", () => tell("done"));
+$("undone").addEventListener("click", () => {
+  if ($("line").value.trim()) return tell("undone");
+  $("told").textContent = T("先写一句哪里没做好，再点一次。"); $("line").focus();
 });
 $("yes").addEventListener("click", () => decide("yes"));
 $("no").addEventListener("click", () => decide("no"));
