@@ -8,10 +8,12 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 from test_mail import Mail
 from test_panel import Panel
 from util import REPO, Case, ends, stop, until
+from forgeband import panel
 
 
 class Several(Case):
@@ -151,6 +153,19 @@ class Account(Mail, Several):
     def busy(self, chat, root):
         chat.run('task', 'add', '画图', cwd=root)
         chat.run('task', 'next', cwd=root)
+
+    def test_one_chat_in_two_projects(self):
+        """Its app says that it works. Where it has nothing in hand the page says where it has."""
+        self.x.run('join', cwd=self.other)
+        self.busy(self.x, self.other)
+        with mock.patch.dict(os.environ, self.env):
+            away = {(p['path'], a['name']): a['away'] for p in panel.data()['projects']
+                    for a in p['agents']}
+        other = next(n for (root, n), _ in away.items() if root == self.other and n not in (
+            self.y.name, self.b.name))
+        self.assertEqual(away.pop((self.project, self.x.name)), ['other'])
+        self.assertEqual(away.pop((self.other, other)), [])
+        self.assertEqual([x for x in away.values() if x], [])      # nobody else is meant
 
     def test_one_that_works_proves_it_for_every_project(self):
         self.quota((300, 95, self.t + 3600))

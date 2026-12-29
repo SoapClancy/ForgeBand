@@ -386,17 +386,32 @@ def sent(db):
 
 
 @base.zoned()
+def elsewhere(projects, chats):
+    """One chat can be in several projects, and its app only tells that it works. Where it has
+    nothing in hand, say in which others it has: that much is known, not what it does just now."""
+    at, busy = collections.defaultdict(list), lambda a: any(h['at'] for h in a['hands'])
+    for p in projects:
+        for a in p['agents']:
+            if chats.get((p['path'], a['id'])) and busy(a):
+                at[chats[p['path'], a['id']]].append(p['name'])
+    for p in projects:
+        for a in p['agents']:
+            a['away'] = [] if busy(a) else at.get(chats.get((p['path'], a['id'])), [])
+
+
 def data():
-    out, (roots, wrong) = [], base.projects()
+    out, chats, (roots, wrong) = [], {}, base.projects()
     for root, name in names(roots).items():
         try:
             db = base.open_box(root, wait=3)
             with contextlib.closing(db):
                 called[root] = title(db, name)
                 out.append(dict(snapshot(db, root), name=called[root]))
+                chats.update({(root, a['id']): a['session'] for a in people.team(db)})
         except Exception as e:      # one unreadable project must not hide the others
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
                 tr('这个项目的记录打不开，要你决定怎么办')], 'broken': str(base.failed(root, e))})
+    elsewhere(out, chats)
     try:
         uses, said, asks = device.listed(), board.everything(called), [
             {'id': u['id'], 'by': board.sign(dict(u, name=u['agent']), called), 'what': u['what'],

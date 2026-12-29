@@ -31,7 +31,11 @@ Writes so that somebody who was not there understands it and can use it. It trie
 
 ## release | release
 Does: merges and pushes, asks you first
-Sends out what passed its review, and can take it back if something is wrong. Merging, pushing and publishing all wait for your yes in its own chat.
+Only for code: sends out what passed its review, and can take it back if something is wrong. Merging and pushing wait for your yes in its own chat.
+
+## launch | launch
+Does: from the name to the store's review
+Brings an app into its store: looks for similar names, trade marks and competitors, writes the texts, prepares screenshots, submits and follows the review. One chat can do this for several projects, one app at a time. It asks you before it submits; signing in, paying and accepting agreements are yours. It writes no code.
 
 ## simulators only | sims
 Does: takes no part in the work and only shares the simulators
@@ -105,11 +109,40 @@ What to send out: {aim}
 When: you are not sure whom you need, or you want one more to think along.
 Work together with ForgeBand: run `{band} join` and follow the rules it prints.
 What to do: {aim}
-If I named a role, take that one; otherwise pick the one that fits best and run `{band} role ROLE` (build, review, test, design, research, docs, release). Tell me in one sentence which role you took and how you will go about it, then start. Do not take over what others are doing.
+If I named a role, take that one; otherwise pick the one that fits best and run `{band} role ROLE` (build, review, test, design, research, docs, release, launch). Tell me in one sentence which role you took and how you will go about it, then start. Do not take over what others are doing.
 
 ## Simulators only | new | sims
 When: this project needs no teamwork, only simulators without getting in the way of other projects.
 Run `{band} join --role sims` and follow the rules it prints. From now on claim a simulator that way every time before you use it.
+
+# Launch
+One launch chat can look after several projects. The material stays in the launch folder of each project, only on this computer and without a backup.
+
+## Open a launch chat | new | launch
+When: an app is to go into a store. Rather early: names, trade marks and registrations take long.
+Work together with ForgeBand: run `{band} join --role launch` and follow the rules it prints.
+You bring this project into its store and write no code. Look at what is in `launch/` first and ask the project's builder for what is missing. Then tell me what you can look into now, what will take long, and what I have to decide or do myself.
+What to launch: {aim}
+
+## One more project for it | chat | launch
+When: there is a launch chat already and it should look after one more. Choose the new project above first, then copy this into the chat you have.
+You look after the launch of this project too: run `{band} join --role launch`. If you cannot write to that folder, stop and tell me; do not work around it.
+Keep the projects apart: full paths in the commands, read letters and finish in each project; listen in the background there too only if it asks you to. Material goes into each project's own `launch/`. One app at a time. Tell me in one sentence which ones you look after now and which comes first.
+
+## Prepare the material | send | launch build
+When: the launch chat needs material, and a builder who knows the app should write it.
+Prepare the material for the launch in `launch/` in the main project folder. If something else is there, or it is in Git already, stop and ask me; otherwise put it into `.git/info/exclude` first.
+Write `facts.md`: the name in Chinese and in English, bundle ID, version, platforms and oldest system; what it is in one sentence, main features and what is special; which data it collects, which permissions and third-party SDKs it uses; whether it has accounts, purchases, a server; what is not finished. Go by the code, mark what you are not sure of, no passwords or keys.
+Put screenshots into `screenshots/`: originals of the present version, nothing personal in them. Tell the launch chat when it is done, or me if there is none.
+
+## Last check before it goes out | chat | launch
+When: it is about to be submitted. This only asks for a check; it is no consent to submit.
+Check everything once more and do not submit yet. Go by the rules at the source as they are now, and say "good", "wrong" or "cannot check" for each:
+1. Project, app name, bundle ID, version, build, developer team, platform; the build chosen in the store is this one; TestFlight or the real review; released by hand or by itself afterwards.
+2. Privacy labels, permission texts, privacy manifests of third-party SDKs and the encryption statement agree with `facts.md` and the code.
+3. The screenshots show the present version, the texts name no feature that is not there, and a builder has read them.
+4. Privacy policy and support links open; server and test account work during the review; who can sign up can delete the account; purchases are sent in with this version.
+Then tell me whether it can be submitted, what is missing and what I have to click myself. Submit only after I say yes.
 
 # Hand out work
 Say what is to be done, or that you changed your mind. For work, send it to one builder, who calls in the others; what everybody has to know goes to everybody.

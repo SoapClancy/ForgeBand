@@ -592,7 +592,7 @@ function row(p, a) {
     h("td", "", h("div", "now", mark(a.mood), h("span", "", a.words, a.unread && !a.reach ? h("span", "small", T`　${a.unread} 封信没读`) : null,
       full ? h("span", "tag", T`上下文 ${a.about.context}%`) : null, a.said > (read[key] || 0) ? h("span", "tag news", T("回你话了")) : null,
       many > 1 ? h("span", "small", T`　手上 ${many} 件`) : null,
-      it ? h("span", "small short doing", a.mood === "busy" || it.job !== "own" ? T`${it.do}：${""}` : "", it.job && it.task ? called("task", it.task, it.text) : it.text) : a.mood === "busy" ? h("span", "small short doing", T("没登记在做什么")) : null))));
+      it ? h("span", "small short doing", a.mood === "busy" || it.job !== "own" ? T`${it.do}：${""}` : "", it.job && it.task ? called("task", it.task, it.text) : it.text) : a.mood === "busy" ? h("span", "small short doing", a.away && a.away.length ? T`手上有 ${a.away.join(T("、"))} 的事` : T("没登记在做什么")) : null))));
   tr.title = T("点这一行，下面换成它的图；点名字，和它说话");
   tr.addEventListener("click", () => { if (getSelection().isCollapsed) turnTo(p, a); });
   return tr;
@@ -1136,9 +1136,10 @@ function text(t, key, plain) {
   return h("div", "words", more, h("div", "foot", told, from ? button(t.how === "all" ? T("发给全体…") : T("发给一个…"), () => put(p, said, t.how === "all"), "bare", "put" + key) : t.how && !plain ? h("span", "tag", HOW[t.how]) : null, take));
 }
 // ---- who does what. Where each role stands (column, row, how many rows), and what goes from one to the other
-const PLACES = { you: [1, 1, 4], design: [2, 1, 2], research: [2, 3, 2], build: [3, 1, 4], review: [4, 1, 1], test: [4, 2, 1], docs: [4, 3, 1], release: [4, 4, 1], sims: ["1 / -1", 5, 1] };
+const PLACES = { you: [1, 1, 5], design: [2, 1, 2], research: [2, 4, 1], build: [3, 1, 5], review: [4, 1, 1], test: [4, 2, 1], docs: [4, 3, 1], release: [4, 4, 1], launch: [2, 5, 1], sims: ["1 / -1", 6, 1] };
 const TIES = [["you", "design", T("还没想好")], ["you", "research", T("要先查清")], ["you", "build", T("要什么很清楚")], ["design", "build", T("任务")], ["research", "build", T("结论")],
-  ["build", "review", T("改到通过"), true], ["build", "test", T("试出问题"), true], ["build", "docs", T("做好的功能")], ["build", "release", T("审过的版本")]];
+  ["build", "review", T("改到通过"), true], ["build", "test", T("试出问题"), true], ["build", "docs", T("做好的功能")], ["build", "release", T("审过的版本")],
+  ["you", "launch", T("要上架的 app")], ["launch", "build", T("材料、打包"), true]];
 const ties = key => TIES.filter(t => t.slice(0, 2).includes(key)).map(([from, to, what, both]) => [both ? "⇄" : from === key ? "→" : "←", words.team.texts.find(r => r.how === (from === key ? to : from)), what]);
 const open = r => show({ project: "#prompts", role: r.how });
 function team() {

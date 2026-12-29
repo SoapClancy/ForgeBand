@@ -42,7 +42,7 @@ class Stops(Case):
 
     def test_one_line(self):
         self.chat('claude-1').join()
-        team = [dict(stuck=False, unread=1, paused=False, held=False,
+        team = [dict(stuck=False, unread=1, paused=False, held=False, lies=False,
                      agent=dict(name=n, wake_count=3, wake_error=n + '失败')) for n in ('甲', '乙')]
         with closing(self.db()) as db, patch.object(people, 'moved', return_value=view.now()):
             lines = view.needs_user(db, team)

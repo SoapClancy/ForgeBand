@@ -216,6 +216,7 @@ class Script(unittest.TestCase):
             same(said(busy), "在干活没登记在做什么");      // nobody noted it down: it says so
             same(said({}), "空闲，叫得醒");
             same(said({ ...busy, hands: [hand("看颜色")] }), "在干活在办来信：看颜色");
+            same(said({ ...busy, away: ["甲", "乙"] }), "在干活手上有 甲、乙 的事");      // the same chat is in others too
             same(said({ ...off, hands: [hand("画图", { job: "own", do: "做到一半" })] }), "歇着画图");      // the words before say how far
             same(said({ ...busy, hands: [hand("画图", { job: "own", task: 7, do: "在做" })] }), "在干活在做：任务 7 画图");
             same(said({ ...off, hands: [hand("看颜色", { do: "看了，没办完" })] }), "歇着看了，没办完：看颜色");
@@ -403,7 +404,7 @@ class Script(unittest.TestCase):
         self.js("""
             go("#prompts"); const role = name => id("team").querySelectorAll(".node").find(e => e.querySelector("b").textContent === name);
             const names = () => id("facts").querySelectorAll(".words").map(c => c.querySelector("b").textContent), says = () => id("facts").querySelector("pre").textContent;
-            same(id("team").querySelectorAll(".node").length, 9); role("审查").click(); settle();
+            same(id("team").querySelectorAll(".node").length, 10); role("审查").click(); settle();
             same([id("side").hidden, id("whose").textContent, id("talk").hidden, id("reply").hidden, role("审查").className], [false, "审查", true, true, "node shown"]);
             same(names(), ["审查", "第二个审查", "卡住了，换个角度看", "再审一遍，省着点"]); same(says().includes("`/tool/band -C /p join --role 审查`"), true);
             same([...measured].filter(e => e === id("team").querySelector(".map")).length, 1);      // else its lines are gone

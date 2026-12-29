@@ -495,7 +495,7 @@ class Core(unittest.TestCase):
         for name, most in shared.items():
             self.assertLessEqual(lines[name], most, name)
         self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 4300)
-        self.assertLessEqual(sum(lines[n] for n in web) + page, 2151)
+        self.assertLessEqual(sum(lines[n] for n in web) + page, 2168)
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 195, name)
         for name, text in core + list(self.sources('adapters')):
@@ -506,7 +506,7 @@ class Core(unittest.TestCase):
         for title, text in people.role_cards().values():
             self.assertLessEqual(len(text), 700, title)
         self.assertEqual({t for t, _ in people.role_cards().values()},
-                         {'开发', '审查', '测试', '调研', '设计', '文档', '发布', '只用模拟器'})
+                         {'开发', '审查', '测试', '调研', '设计', '文档', '发布', '上架', '只用模拟器'})
 
 
 if __name__ == '__main__':
