@@ -58,15 +58,20 @@ def agent_view(db, a):
     letters = asked(db, a['id'])
     waiting = a['waiting'] if people.expected(a) else (
         answers(db, a, doing, letters) if busy is False and not owes else None)
+    rang = not a['wake_error'] and now() - (a['wake_sent'] or 0) < people.IDLE
+    fresh = tr('额度恢复了，等它接着做') if now() - quota.back(db, a) < quota.TURN + people.IDLE \
+        else tr('刚叫过它，等它接着做') if rang else None
     return {'agent': a, 'quiet': quiet, 'doing': doing, 'owes': owes, 'busy': busy, 'since': since,
-            'asked': letters, 'proven': bool(a['wake_ok']), 'alone': people.apart(db, a['id']),
+            'asked': letters, 'fresh': fresh, 'proven': bool(a['wake_ok']),
+            'alone': people.apart(db, a['id']),
             'roles': [people.role_cards()[r][0] for r in people.roles_of(db, a['id'])
                       if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
             'reach': mail.reachable(db, a), 'waiting': waiting,
             'paused': mail.paused(db, a), 'held': quota.until(db, a),
             'pass': quota.going(db, a), 'quota': quota.known(db, a),
             'tight': bool(quota.advice(db, a, remind=False)),
-            'stuck': bool((doing or owes) and quiet >= people.IDLE and not waiting)}
+            'stuck': bool((doing or owes) and quiet >= people.IDLE and not (
+                waiting or fresh))}
 
 
 def needs_user(db, team, ago=ago):

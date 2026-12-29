@@ -120,6 +120,38 @@ class Asked(Clicked):
         self.assertIn(self.a.name, self.needs())
 
 
+class Back(Clicked):
+    """x has something left to do, and must get the time to do it once it can."""
+
+    def setUp(self):
+        super().setUp()
+        self.a.run('send', '--to', self.b.name, '看看')
+        self.b.run('inbox')
+
+    def test_it_was_out_of_quota_until_now(self):
+        self.b.run('usage', '5h:100:%d' % (self.t + 5000))
+        self.later(4000)
+        self.assertIn('额度用完', self.words(self.b))
+        self.later(1500)
+        self.assertEqual([self.words(self.b), self.needs()], ['额度恢复了，等它接着做', ''])
+        self.later(3600)
+        self.assertIn('看一下 ' + self.b.name, self.needs())      # but not for ever
+
+    def test_it_was_just_called(self):
+        self.later(4000)
+        self.assertIn('看一下 ' + self.b.name, self.needs())
+        with contextlib.closing(self.db()) as db, db:
+            db.execute('UPDATE agents SET wake_sent = ? WHERE name = ?', (self.t, self.b.name))
+        self.assertEqual([self.words(self.b), self.needs()], ['刚叫过它，等它接着做', ''])
+        with contextlib.closing(self.db()) as db, db:
+            db.execute("UPDATE agents SET wake_error = 'x' WHERE name = ?", (self.b.name,))
+        self.assertIn('看一下 ' + self.b.name, self.needs())      # the call did not get through
+        with contextlib.closing(self.db()) as db, db:
+            db.execute('UPDATE agents SET wake_error = NULL')
+        self.later(700)
+        self.assertIn('看一下 ' + self.b.name, self.needs())
+
+
 class Lost(Clicked):
     """The user asked for something, and whoever was asked has left without doing it."""
 

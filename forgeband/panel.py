@@ -64,6 +64,8 @@ def mood(v):
         return 'wait', tr('在等：') + view.short(v['waiting'], 90)
     if v['busy']:
         return 'busy', tr('在干活')
+    if v['fresh'] and v['quiet'] >= people.IDLE and (v['doing'] or v['owes'] or v['unread']):
+        return 'wait', v['fresh']
     if v['busy'] is None:
         return 'bad' if v['stuck'] else 'lost', tr('说不准，%s没动静') % ago(now() - v['since'])
     if v['doing'] or v['owes']:

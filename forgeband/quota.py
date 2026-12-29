@@ -123,10 +123,16 @@ def until(db, agent):
     return last if last > now() else None
 
 
+def back(db, agent):
+    """Since when it has quota again, or 0. It may still take a while until its turn comes."""
+    since = max([ends(r) for r in full(db, agent)] or [0])
+    return since if since <= now() else 0
+
+
 def first(db, agent):
     """After a reset one chat of the account goes first; the others follow once it worked."""
-    since = max([ends(r) for r in full(db, agent)] or [0])
-    if not 0 < since <= now():
+    since = back(db, agent)
+    if not since:
         return True
     me, mine = agent['session'] or agent['name'], True
     with suppress(OSError, sqlite3.Error), closing(base.machine()) as shared, \
