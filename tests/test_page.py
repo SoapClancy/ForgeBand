@@ -612,6 +612,30 @@ class Script(unittest.TestCase):
             same(see(5)[0], false); id("facts").querySelectorAll("button").find(b => b.textContent === "任务 7 打扫").click(); settle();
             same([id("whose").textContent, id("reply").hidden], ["任务 1 T", true]);""")
 
+    def test_the_user_puts_the_list_in_order(self):
+        """Held for a moment, a row follows the mouse. Only this list changes, and the page remembers it."""
+        self.js("""
+            let later = []; globalThis.setTimeout = (f, ms) => { later.push([f, ms]); return later.length; }; globalThis.clearTimeout = n => { if (n) later[n - 1] = null; };
+            const X = agent(1, "claude-a"), Y = agent(2, "claude-b", { roles: ["审查"] }), Z = agent(3, "claude-c"), W = agent(4, "claude-d"), team = (...a) => refresh(data([proj("p", a), proj("q", [X, Y])]));
+            const rows = () => id("project").querySelectorAll("tr").slice(1), names = () => rows().map(r => r.querySelector(".name").textContent.slice(-1)).join("");
+            const flat = () => rows().forEach(r => { r.getBoundingClientRect = () => { const top = r.parent.children.indexOf(r) * 40; return { top, height: 40 }; }; });
+            const down = (i, more) => { flat(); rows()[i].fire("pointerdown", { button: 0, clientY: i * 40 + 20, ...more }); }, held = () => { const all = later; later = []; all.forEach(x => x && x[1] && x[0]()); }, to = (what, y) => document.on[what] && [...document.on[what]].forEach(f => f({ type: what, clientY: y }));
+            document.removeEventListener = (t, f) => { document.on[t] = (document.on[t] || []).filter(x => x !== f); };
+            team(X, Y, Z); same(names(), "abc");
+            down(0); to("pointermove", 90); held(); to("pointerup", 90); same(names(), "abc");      // pulled at once: no
+            down(0); to("pointerup", 20); held(); same([names(), body.className], ["abc", ""]);      // a click
+            down(0, { button: 2 }); held(); to("pointermove", 90); to("pointerup", 90); same(names(), "abc");
+            down(0); held(); to("pointermove", 110); same(names(), "bca");
+            team(X, Y, Z, W); same(names(), "bca");      // nothing is drawn under the hand
+            to("pointerup", 110); settle(); same([names(), body.className], ["bcad", ""]);      // who came later: at the end
+            down(3); held(); to("pointermove", 1); to("keydown"); same(names(), "dbca"); [...document.on.keydown].forEach(f => f({ type: "keydown", key: "Escape" })); same(names(), "bcad");
+            down(3); held(); to("pointercancel"); same(names(), "bcad");
+            rows()[0].fire("keydown", { key: "ArrowDown", altKey: true }); same(names(), "cbad"); rows()[0].fire("keydown", { key: "ArrowUp", altKey: true }); rows()[0].fire("keydown", { key: "ArrowDown" }); same(names(), "cbad");
+            team(X, Y, W); same(names(), "bad"); team(X, Y, Z, W); same(names(), "cbad");
+            T.only.add("开发"); T.draw(world, true); same(names(), "cad"); down(0); held(); to("pointermove", 119); to("pointerup", 119); settle(); same(names(), "adc");
+            T.only.clear(); T.draw(world, true); same(names(), "abdc");      // b, not shown then, kept its place
+            go("#/q"); same(names(), "ab");""")
+
     def test_several_at_once_are_done(self):
         """What is listed counts: one can be left out, and what comes in meanwhile is not in it."""
         self.js("""

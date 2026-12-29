@@ -24,6 +24,9 @@ class Node0 {
   click() { if (!this.disabled) this.fire("click"); }
   focus() { document.activeElement = this; } select() {} scrollIntoView() {}
   contains(n) { return [...this.all()].includes(n); }
+  get parentElement() { return this.parent; } get isConnected() { return body.contains(this); }
+  near(by) { const all = this.parent.children; return all[all.indexOf(this) + by] || null; } get previousElementSibling() { return this.near(-1); } get nextElementSibling() { return this.near(1); }
+  beside(n, by) { const to = this.parent; n.parent.kids = n.parent.kids.filter(x => x !== n); to.kids.splice(to.kids.indexOf(this) + by, 0, n); n.parent = to; } before(n) { this.beside(n, 0); } after(n) { this.beside(n, 1); }
   showModal() { this.open = true; } close() { this.open = false; }
   requestSubmit() { this.fire("submit"); }
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }

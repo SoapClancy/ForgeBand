@@ -121,6 +121,8 @@ tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--hover); }
 tbody tr.picked { background: var(--pick); }
 tbody tr.shown { box-shadow: inset 3px 0 var(--blue); }
+tbody tr.held { position: relative; z-index: 1; background: var(--page); border-radius: 10px; box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgb(0 0 0 / .16); }
+body.dragging, body.dragging * { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
 .name { font-weight: 500; }
 /* which AI it is: the picture of its app, a little cropped, as those have a margin. Or a letter */
@@ -507,7 +509,7 @@ function choices(d, p) {
   const roles = [...new Set(team.flatMap(a => a.roles))].map(r => [r, team.filter(a => a.roles.includes(r)).map(a => keyOf(p, a))]);
   $("whom").replaceChildren(h("div", "pills", open && team.length > 1 ? [pill(T("所有 AI"), on(keys), () => toggle(keys), "all"),
     roles.map(([r, ks]) => pill(r, on(ks), () => toggle(ks), "role" + r)), h("span", "bar")] : null,
-    (open ? team : some).map(a => pill([mark(a.mood), face(a.name), a.name], picked.has(keyOf(p, a)), () => toggle([keyOf(p, a)]), "to" + a.id))));
+    ordered(p, open ? team : some).map(a => pill([mark(a.mood), face(a.name), a.name], picked.has(keyOf(p, a)), () => toggle([keyOf(p, a)]), "to" + a.id))));
   for (const what of ["stop", "continue"]) $(what).hidden = !ways(what).length;
   $("send").disabled = !n;
   $("body").placeholder = n ? T`写给选中的 ${n} 个 AI…　⌘ + 回车发送` : T("先点选发给谁，可以选几个");
@@ -593,9 +595,56 @@ function row(p, a) {
       full ? h("span", "tag", T`上下文 ${a.about.context}%`) : null, a.said > (read[key] || 0) ? h("span", "tag news", T("回你话了")) : null,
       many > 1 ? h("span", "small", T`　手上 ${many} 件`) : null,
       it ? h("span", "small short doing", a.mood === "busy" || it.job !== "own" ? T`${it.do}：${""}` : "", it.job && it.task ? called("task", it.task, it.text) : it.text) : a.mood === "busy" ? h("span", "small short doing", a.away && a.away.length ? T`手上有 ${a.away.join(T("、"))} 的事` : T("没登记在做什么")) : null))));
-  tr.title = T("点这一行，下面换成它的图；点名字，和它说话");
+  tr.title = T("点这一行，下面换成它的图；点名字，和它说话；按住再拖，换顺序");
+  tr.dataset.id = a.id;
+  tr.addEventListener("pointerdown", e => { if (!e.button && !box.contains(e.target)) hold(p, tr, e.clientY); });
+  tr.addEventListener("keydown", e => {      // the same without a mouse
+    const next = e.altKey && { ArrowUp: "previousElementSibling", ArrowDown: "nextElementSibling" }[e.key];
+    if (!next) return;
+    e.preventDefault();
+    if (tr[next]) { tr[next][e.key === "ArrowUp" ? "before" : "after"](tr); arrange(p, tr); }
+  });
   tr.addEventListener("click", () => { if (getSelection().isCollapsed) turnTo(p, a); });
   return tr;
+}
+// ---- the user's own order: only on this page, no AI knows of it. Who comes later stands at the end
+let inHand = null;      // the row in the user's hand: nothing is drawn anew under it
+function ordered(p, team) {
+  const own = p && stored("order", {})[p.path] || [], at = a => own.indexOf(a.id) + 1 || 1e9;
+  return [...team].sort((a, b) => at(a) - at(b));
+}
+function arrange(p, tr) {      // those that a role hides stay where they are
+  const shown = [...tr.parentElement.children].map(r => +r.dataset.id), all = ordered(p, p.agents).map(a => shown.includes(a.id) ? 0 : a.id);
+  keep("order", { ...stored("order", {}), [p.path]: all.map(id => id || shown.shift()) });
+  draw(last, true);
+}
+function hold(p, tr, from) {      // a click stays a click, and a quick pull marks text: it has to be held first
+  const place = () => tr.getBoundingClientRect(), middle = r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; };
+  let y = from, grip = 0;
+  const follow = () => {
+    const top = y - grip, end = top + place().height;      // its own edge counts: a tall one would hide a low one
+    tr.style.transform = "";
+    for (let r; (r = tr.previousElementSibling) && top < middle(r);) r.before(tr);
+    for (let r; (r = tr.nextElementSibling) && end > middle(r);) r.after(tr);
+    tr.style.transform = `translateY(${top - place().top}px)`;
+  };
+  const wait = setTimeout(() => {
+    if (!tr.isConnected || !getSelection().isCollapsed) return done();
+    inHand = tr; grip = from - place().top; tr.classList.toggle("held", true); document.body.classList.toggle("dragging", true); follow();
+  }, 300);
+  const move = e => { y = e.clientY; if (!inHand) { if (Math.abs(y - from) > 5) done(); } else if (tr.isConnected) follow(); else done(); };
+  const drop = () => {
+    if (inHand && tr.isConnected) {
+      const no = e => { e.stopPropagation(); e.preventDefault(); };      // letting go is no click
+      document.addEventListener("click", no, true); setTimeout(() => document.removeEventListener("click", no, true));
+      inHand = null; arrange(p, tr);
+    }
+    done();
+  };
+  const stop = e => { if (e.type !== "keydown" || e.key === "Escape") { const was = inHand; done(); if (was) draw(last, true); } };
+  const on = [["pointermove", move], ["pointerup", drop], ["pointercancel", stop], ["keydown", stop]];
+  const done = () => { clearTimeout(wait); inHand = null; document.body.classList.toggle("dragging", false); on.forEach(([what, f]) => document.removeEventListener(what, f)); };
+  on.forEach(([what, f]) => document.addEventListener(what, f));
 }
 function people(p, team) {
   const keys = team.map(a => keyOf(p, a)), all = h("input");
@@ -604,7 +653,7 @@ function people(p, team) {
   all.setAttribute("aria-label", T("全选"));
   all.addEventListener("change", () => toggle(keys));
   const head = ["AI", T("角色"), T("模型"), T("现在")].map((t, i) => { const c = h("th", ["c-who", "c-role", "c-runs", ""][i], t); c.scope = "col"; return c; });
-  return h("table", "", h("thead", "", h("tr", "", h("th", "", all), head)), h("tbody", "", team.map(a => row(p, a))));
+  return h("table", "", h("thead", "", h("tr", "", h("th", "", all), head)), h("tbody", "", ordered(p, team).map(a => row(p, a))));
 }
 
 // ---- the picture. The lines are drawn once the browser has given everything its place.
@@ -952,7 +1001,7 @@ function draw(d, now) {
   const needs = [d.wrong, ...p ? p.needs : away && sims ? sims.needs : []].filter(Boolean);
   const many = d.projects.reduce((n, p) => n + p.needs.length, 0) + (d.wrong ? 1 : 0) + (sims ? sims.needs.length : 0) + asks(d).length;
   document.title = (many ? `(${many}) ` : "") + "ForgeBand";      // wherever it is
-  if (!now && (!getSelection().isCollapsed || Date.now() - choosing < 20000)) return;      // somebody may be copying a line
+  if (!now && (inHand || !getSelection().isCollapsed || Date.now() - choosing < 20000)) return;      // somebody may be copying a line
   $("when").textContent = T`${clock(away && sims ? sims.at : d.now)} 的情况` + (ZONE ? " · " + ZONE : "");
   const text = JSON.stringify([d, here, sims && [sims.needs, sims.ok, sims.devices.map(s => s.on)]], steady);
   if (!now && text === before) return;

@@ -238,7 +238,7 @@
 "洛杉矶": "Los Angeles",
 "浏览器不让复制。已经替你选中，按 ⌘C。": "The browser does not allow copying. The text is selected for you, press ⌘C.",
 "点「可以」：开着的那台它就能用，没有的机型它会新建一台。": "If you press \"Yes\", it may use the one that is on, or create one if there is none of that model. ",
-"点这一行，下面换成它的图；点名字，和它说话": "Click the row to see its picture below, or the name to talk to it",
+"点这一行，下面换成它的图；点名字，和它说话；按住再拖，换顺序": "Click the row to see its picture below, or the name to talk to it; hold and drag to change the order",
 "现在": "Now",
 "现在是": "Now it is",
 "现在查不到模拟器的情况": "Cannot check the simulators at the moment",
