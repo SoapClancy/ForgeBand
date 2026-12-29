@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import os
+import shlex
 import sqlite3
 import sys
 import time
@@ -191,12 +192,28 @@ def c_state(db, c):
     print(view.page(db, c.root, c.me, status(db, c.me, c.as_name) if c.me else ''))
 
 
+def guide(name):
+    """A longer text on one subject, which a role card names and nobody needs all the time."""
+    there = {}
+    for tongue in base.LANGUAGES:
+        for f in ('languages.md', 'wording.md'):
+            text = base.page(os.path.join('guides', f), tongue)
+            there[text.split('\n')[0].strip('# ')] = f
+    if name.lower() not in there:
+        raise Stop(tr('没有「%s」。有的：%s') % (name, tr('、').join(there)))
+    return base.page(os.path.join('guides', there[name.lower()])).replace(
+        '{tool}', 'python3 ' + shlex.quote(os.path.join(base.door(), 'forgeband', 'wording.py')))
+
+
 def c_rules(db, c):
+    if c.a.part and not c.a.part.isdigit():
+        return print(guide(c.a.part))
     some = pages(c.me, rules_text(db, c.me, c.as_name, c.root) + '\n\n' + cards(
         db, c.me, c.root))
     key = 'rules-%d' % c.me['id']
     was = (base.get(db, key) or '').split()      # in order, or one would be left out
-    n = min(max(c.a.part or 1, 1), len(some), (int(was[1]) if was[:1] == [base.VERSION] else 0) + 1)
+    seen = int(was[1]) if was[:1] == [base.VERSION] else 0
+    n = min(max(int(c.a.part or 1), 1), len(some), seen + 1)
     print(some[n - 1].strip('\n'))
     if n < len(some):
         base.put(db, key, '%s %d' % (base.VERSION, n))
@@ -562,7 +579,8 @@ def parser():
     cmd('role', tr('担任或放下角色'), ('roles', {'nargs': '+'}), ('--drop', flag))
     cmd('who', tr('谁在'))
     cmd('state', tr('现在怎么样，一页'))
-    cmd('rules', tr('规则全文'), ('part', dict(num, nargs='?', help=tr('第几段，太长才分段'))))
+    cmd('rules', tr('规则全文'), ('part', {'nargs': '?', 'help': tr(
+        '第几段，太长才分段；或专门说明的名字：多语言、定文案')}))
     cmd('inbox', tr('收信；写编号就再看那封的全文'), ('id', dict(num, nargs='?')))
     cmd('send', tr('发信'), ('body', text), ('--to', {}), ('--re', num), ('--task', num),
         ('--info', dict(flag, help=tr('只是知会，不叫醒对方'))))

@@ -157,6 +157,12 @@ When: it is clear what you want.
 Do this: {aim}
 Write it up as a task first, split it if it can be done side by side, and call in whoever is free. When it is done, have it reviewed as usual, then tell me the result.
 
+## Settle the wording | send | design build
+When: the features are mostly settled, before a launch or a translation, to go through all the text on the screen once. You pick on a page and need not type.
+List the text on the screen and let me decide: {aim}
+Run `{band} rules wording` and do as it says. Show me the key words first; write whole sentences only when I have settled them. Until I have gone through it and agreed, change no code.
+You alone write the suggestions. If I want several vendors to write their own and vote blind, I will say so.
+
 ## One more review, on a budget | send | review
 When: you do not quite trust a change but do not want to spend much quota.
 Ask one AI that did not write it to review this: {aim}

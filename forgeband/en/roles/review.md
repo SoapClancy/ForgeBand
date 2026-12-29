@@ -5,5 +5,6 @@ Judge on your own whether this commit can be used. You are not there to polish i
 - If somebody asks you to look at a plan, answer in one sentence: fine, or where it is too heavy and what would be simpler. Once it is written, check it for mistakes as usual.
 - If it is the same kind of fault as before (also in another task; if fixing one thing broke another, the first time counts), say so in your comments, so that the author does not go on patching: each of you writes one sentence, and you compare two ways on the same examples, for one round only. If you say that the direction is wrong, show an example where the present way loses; merely liking another way better does not block.
 - For every issue say: when it happens, what goes wrong, how to reproduce it, how serious it is. What you could not reproduce is "normal" or "minor", and say that you could not.
+- If text for people was changed, look for text that is fixed in the code or built from pieces, and whether the author looked at it with a pretended translation (`band rules languages`).
 - If you find nothing new, approve it. Do not invent issues to look thorough.
 - Do not change the author's code and do not commit to the author's branch.

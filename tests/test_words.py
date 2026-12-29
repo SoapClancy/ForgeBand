@@ -23,7 +23,7 @@ READ = {
     'mail.py': {'角色:', '全部'}, 'cli.py': {'一个:'}, 'quota.py': {'未知', '(模型|model )?(\\d+)([mhd]):'
                                                            '(\\d+(?:\\.\\d+)?)%?:(.+)$'},
     'panel.py': {'：|: ', '全部', '用户', '工具', '(?<=[>"])[^<>"]*[\u3400-\u9fff][^<>"]*(?=[<"])'}, 'work.py': {'[:：]'}, 'board.py': {'⺀'},
-    'view.py': {'(?m)^(?=(信|Letter) *\\d+ *[｜|])'}}
+    'view.py': {'(?m)^(?=(信|Letter) *\\d+ *[｜|])'}, 'wording.py': {'不改', '〔[^〕]*〕'}}
 
 
 def chinese(path):
@@ -122,17 +122,18 @@ class Words(unittest.TestCase):
             for key, (title, _) in people.role_cards(tongue).items():
                 self.assertEqual(people.role_key(title.upper()), key)
         for path in glob.glob(os.path.join(PACKAGE, 'en', '**', '*.md'), recursive=True):
-            self.assertFalse(HAN.search(base.read(path)), path)
+            self.assertFalse(HAN.search(re.sub('[〔〕]', '', base.read(path))), path)      # marks, not words
 
     def test_a_change_to_one_is_a_change_to_the_other(self):
         """If this fails: carry what you changed over to the other language, then put in the new
         numbers. The rules have a test of their own."""
         some = [[os.path.join(PACKAGE, *x, n) for n in ('prompts.md', 'commands.md', 'models.md',
                                                  'watch-link.md')]
-                + sorted(glob.glob(os.path.join(PACKAGE, *x, 'roles', '*.md')))
+                + [y for z in ('roles', 'guides') for y in sorted(
+                    glob.glob(os.path.join(PACKAGE, *x, z, '*.md')))]
                 + [os.path.join(REPO, 'skill', *x, 'SKILL.md')] for x in ([], ['en'])]
         self.assertEqual([hashlib.sha256(''.join(map(base.read, x)).encode()).hexdigest()[:12]
-                          for x in some], ['4db44d32ae17', '71bb6dd8f393'])
+                          for x in some], ['cf65eb8ae3d3', '97781c15d218'])
 
 
 class English(Case):

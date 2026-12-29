@@ -1,0 +1,151 @@
+<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title></title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f5f3;--card:#fff;--ink:#1c1c1e;--dim:#6c6c70;--line:#e3e3df;--pick:#eaf6ee;--good:#1f7a3f;--bad:#c4342a}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#1c1c1e;--ink:#f2f2f7;--dim:#98989f;--line:#38383a;--pick:#15301f;--good:#6fd08f;--bad:#ff7b70}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC",sans-serif}
+main{max-width:1500px;margin:0 auto;padding:28px 20px 60px}h1{font-size:26px;margin:0 0 4px}p{color:var(--dim);margin:0;max-width:46em}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;min-height:48px;margin-top:14px;padding:8px 0;background:var(--bg);font-size:14px}
+.bar b{font-variant-numeric:tabular-nums}.bar label{display:flex;gap:6px;align-items:center}#state{margin-inline-start:auto;color:var(--dim)}#state.bad{color:var(--bad);font-weight:600}
+h2{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:18px;margin:26px 0 8px}h2 small{color:var(--dim);font-weight:400}h2 button{margin-inline-start:auto}
+.sheet{background:var(--card);border-radius:14px;overflow:hidden}table{border-collapse:collapse;width:100%;table-layout:fixed}
+th{text-align:start;font-size:13px;color:var(--dim);font-weight:600;padding:10px 12px}
+td{padding:11px 12px;vertical-align:top;border-top:1px solid var(--line);overflow-wrap:anywhere}td i{font-style:normal;color:var(--dim)}
+td.when{color:var(--dim);font-size:13px}td.pick{background:var(--pick);font-weight:600}td small{display:block;font-weight:400;font-size:12px;color:var(--dim);margin-top:4px}td small.bad{color:var(--bad)}
+button{font:inherit;font-size:13px;font-weight:400;color:var(--ink);background:none;border:1px solid var(--line);border-radius:99px;padding:4px 13px;cursor:pointer}button:hover{border-color:var(--dim)}
+td button+button{margin-inline-start:6px}button[aria-pressed=true]{border-color:var(--good);color:var(--good);font-weight:600}
+:focus-visible{outline:2px solid #3b7ddd;outline-offset:2px}[role=button]{cursor:pointer}[role=button]:hover{text-decoration:underline;text-underline-offset:3px}
+textarea{display:block;width:100%;margin-top:8px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 9px;resize:vertical}
+[hidden]{display:none!important}
+@media(max-width:860px){table,tbody,tr,td{display:block}thead{display:none}tr{padding:10px 0;border-top:1px solid var(--line)}tr:first-child{border-top:0}
+td{display:grid;grid-template-columns:104px 1fr;gap:12px;border:0;padding:4px 14px}td::before{content:attr(data-head);color:var(--dim);font-size:12px;font-weight:400;line-height:22px}}
+</style>
+<main hidden><h1></h1><p></p><div class="bar"><span><span id="done"></span> <b id="many"></b></span><label><input type="checkbox" id="open"><span></span></label><label id="names"><input type="checkbox" id="hide"><span></span></label><span id="state" role="status"></span></div><div id="all"></div></main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), main = document.querySelector("main");
+const h = (tag, name, ...kids) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...kids.filter(k => k !== null)); return e; };
+const fill = (text, ...what) => what.reduce((t, w) => t.replace("%s", () => w), text);
+const plain = t => t.split(/(〔[^〕]*〕)/).filter(Boolean).map(x => x[0] === "〔" ? h("i", "", x) : x);      // what the program fills in
+const marks = t => (t.match(/〔[^〕]*〕/g) || []).sort().join();
+let d = null, W = {}, wait = {}, undo = {}, sure = "", busy = false, timer = 0, rows = new Map(), lost = {};
+const keep = () => { try { localStorage.setItem("wording-" + d.key, JSON.stringify(wait)); } catch (e) {} };
+const now = i => { const c = wait[i] || d.saved[i]; return c && c.do !== "clear" ? c : null; };
+const done = i => { const c = now(i); return !!c && c.text.trim() !== ""; };
+function told(text, bad) { $("state").textContent = text; $("state").className = bad ? "bad" : ""; }
+
+function put(x, what, text, late) {      // it counts as saved only when the file has it
+  const was = wait[x.id], seen = [...was ? [...was.seen, was.op] : [], ...d.last[x.id] ? [d.last[x.id]] : []];
+  wait[x.id] = { id: x.id, do: what, text, old: x.old, op: crypto.randomUUID(), seen: [...new Set(seen)].slice(-200) };
+  delete lost[x.id]; keep(); told(W.saving); clearTimeout(timer); timer = setTimeout(send, late || 0);
+}
+async function send() {
+  clearTimeout(timer);
+  const sent = Object.values(wait);
+  if (busy || !sent.length) return;
+  busy = true;
+  let r = null;
+  try { const a = await fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) }); r = a.ok ? await a.json() : null; } catch (e) {}
+  busy = false;
+  if (!r) { told(W.failed, true); timer = setTimeout(send, 3000); return; }
+  for (const c of sent) {
+    if (r.clash.includes(c.id)) { lost[c.id] = c.do === "clear" ? "" : (wait[c.id] || c).text; delete wait[c.id]; }
+    else if (wait[c.id] && wait[c.id].op === c.op) delete wait[c.id];
+  }
+  keep(); take(r);
+  if (Object.keys(wait).length) send(); else told(W.saved);
+}
+function take(r) {
+  const same = JSON.stringify(r.texts) === JSON.stringify(d.texts);
+  d = r;
+  if (same) rows.forEach((_, i) => paint(i)); else build();
+  count();
+}
+
+const order = (x, all) => $("hide").checked ? [...all].sort((a, b) => mixed(x.id + a) - mixed(x.id + b)) : all;
+const mixed = s => { let n = 7; for (const c of s) n = Math.imul(n ^ c.codePointAt(0), 16777619) >>> 0; return n; };
+function build() {
+  const makers = [...new Set(d.texts.flatMap(x => Object.keys(x.suggest)))].sort(), many = makers.length > 1, blind = $("hide").checked, pages = new Map();
+  rows = new Map(); $("names").hidden = !many;
+  for (const x of d.texts) pages.set(x.page, [...pages.get(x.page) || [], x]);
+  const heads = [W.old, W.when, ...many ? makers.map((m, i) => fill(...blind ? [W.one, i + 1] : [W.from, m])) : [], W.pick, W.yours];
+  $("all").replaceChildren(...[...pages].map(([page, texts]) => {
+    const body = h("tbody", ""), rest = h("button", "rest");
+    for (const x of texts) {
+      const cell = (name, text) => { const e = h("td", name, h("div", "", ...text === null ? ["—"] : plain(text))); if (text !== null) e.words = text; return e; };
+      const cells = [cell("", x.old), h("td", "when", h("div", "", x.when)), ...many ? order(x, makers).map(m => cell("", x.suggest[m] === undefined ? null : x.suggest[m])) : [], cell("pick", x.pick)];
+      if (x.note && !blind) cells[cells.length - 1].firstChild.append(h("small", "", x.note));
+      const yes = h("button", "", W.accept), no = h("button", "", W.other), own = h("div", "", yes, no), row = h("tr", "", ...cells, h("td", "", own));
+      [...row.children].forEach((c, i) => { c.dataset.head = heads[i]; });
+      yes.onclick = () => { const c = now(x.id), on = c && c.do === "accept"; put(x, on ? "clear" : "accept", on ? "" : x.pick); paint(x.id); count(); };
+      no.onclick = () => { const c = now(x.id), on = c && c.do === "other"; put(x, on ? "clear" : "other", on ? "" : x.pick); paint(x.id); count(); if (!on) { const t = own.querySelector("textarea"); t.focus(); t.select(); } };
+      yes.disabled = !x.pick;
+      rows.set(x.id, { x, row, yes, no, own, cells: cells.filter(c => c.words !== undefined) }); body.append(row);
+    }
+    rest.onclick = () => all(page, texts); rest.dataset.page = page;
+    return h("section", "", h("h2", "", h("span", "", page), h("small", "", texts.length), rest), h("div", "sheet", h("table", "", h("thead", "", h("tr", "", ...heads.map(t => h("th", "", t)))), body)));
+  }));
+  rows.forEach((_, i) => paint(i));
+}
+function paint(i) {
+  const { x, yes, no, own, cells } = rows.get(i), c = now(i), other = !!c && c.do === "other";
+  yes.setAttribute("aria-pressed", !!c && c.do === "accept"); no.setAttribute("aria-pressed", other);
+  own.querySelectorAll("small").forEach(e => e.remove());
+  let t = own.querySelector("textarea");
+  if (!other && t) { t.remove(); t = null; }
+  if (other && !t) {
+    t = h("textarea"); t.rows = 2; t.setAttribute("aria-label", W.type); own.append(t);
+    t.oninput = () => { put(x, "other", t.value, 700); notes(i); count(); };
+  }
+  if (t && t.value !== c.text && !(document.activeElement === t && wait[i])) t.value = c.text;
+  for (const e of cells) {      // any text can be the start of an own one, by mouse or by key
+    const box = e.firstChild, use = () => { if (!String(getSelection())) { put(x, "other", e.words); paint(i); count(); own.querySelector("textarea").focus(); } };
+    if (other) { box.setAttribute("role", "button"); box.tabIndex = 0; box.onclick = use; box.onkeydown = k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); use(); } }; }
+    else { box.removeAttribute("role"); box.removeAttribute("tabindex"); box.onclick = box.onkeydown = null; }
+  }
+  notes(i);
+}
+function notes(i) {
+  const { x, own } = rows.get(i), c = now(i);
+  own.querySelectorAll("small").forEach(e => e.remove());
+  if (c && c.do === "other") own.append(h("small", "", W.hint));
+  if (c && c.text.trim() && marks(c.text) !== marks(x.old)) own.append(h("small", "bad", W.marks));
+  if (c && c.do === "accept" && c.text !== x.pick) own.append(h("small", "", ...plain(c.text)));      // the suggestion was changed since
+  if (i in lost) own.append(h("small", "bad", fill(W.clash, lost[i] || "—")));
+}
+function all(page, texts) {      // asks once, and can be taken back
+  if (undo[page]) { const some = undo[page]; delete undo[page]; some.forEach(([x, op]) => { const c = now(x.id); if (c && c.op === op) { put(x, "clear", ""); paint(x.id); } }); return count(); }
+  if (sure !== page) { sure = page; setTimeout(() => { if (sure === page) { sure = ""; count(); } }, 5000); return count(); }
+  sure = "";
+  undo[page] = texts.filter(x => !now(x.id) && x.pick).map(x => { put(x, "accept", x.pick); paint(x.id); return [x, wait[x.id].op]; });
+  count();
+}
+function count() {
+  $("many").textContent = d.texts.filter(x => done(x.id)).length + " / " + d.texts.length;
+  document.querySelectorAll(".rest").forEach(b => {
+    const page = b.dataset.page, left = d.texts.filter(x => x.page === page && !now(x.id) && x.pick).length;
+    b.textContent = undo[page] ? fill(W.undo, undo[page].length) : sure === page ? W.sure : fill(W.rest, left);
+    b.hidden = !undo[page] && !left;
+  });
+  rows.forEach((r, i) => { r.row.hidden = $("open").checked && done(i) && !r.row.contains(document.activeElement); });
+}
+async function look() {      // another window may have gone on
+  try {
+    const r = await fetch("/data"), got = await r.json();
+    if (!r.ok) throw new Error(got.error);
+    return got;
+  } catch (e) { return null; }
+}
+async function start() {
+  const got = await look();
+  if (!got) { main.hidden = false; told(W.gone || "…", true); return setTimeout(start, 3000); }
+  d = got; W = d.words; document.documentElement.lang = d.tongue === "en" ? "en" : "zh-Hans"; document.title = d.title;
+  document.querySelector("h1").textContent = d.title; document.querySelector("p").textContent = W.intro; $("done").textContent = W.done;
+  $("open").nextSibling.textContent = W.open; $("hide").nextSibling.textContent = W.hide;
+  try { wait = JSON.parse(localStorage.getItem("wording-" + d.key)) || {}; } catch (e) { wait = {}; }
+  build(); count(); main.hidden = false; told(W.saved); send();
+}
+$("open").onchange = () => count(); $("hide").onchange = () => { build(); count(); };
+addEventListener("focus", async () => { if (d && !busy && !Object.keys(wait).length) { const got = await look(); if (got && !busy && !Object.keys(wait).length) take(got); } });
+addEventListener("beforeunload", e => { if (d && Object.keys(wait).length) e.preventDefault(); });
+start();
+</script></html>
