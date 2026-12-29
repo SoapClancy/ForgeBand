@@ -97,8 +97,8 @@ h3 { font-size: 13px; font-weight: 500; margin: 0; color: var(--faint); }
 .pill[aria-pressed=true] { background: var(--pick); border-color: var(--blue); }
 .pill .mark { width: 9px; height: 9px; }
 #roles { margin: 26px 0 0; }
-#roles .pill { border-color: transparent; color: var(--soft); }
-#roles .pill[aria-pressed=true] { background: var(--quiet); color: var(--ink); }
+#roles .pill, .kinds .pill { border-color: transparent; color: var(--soft); } .kinds { margin: 28px 0 -8px; }
+#roles .pill[aria-pressed=true], .kinds .pill[aria-pressed=true] { background: var(--quiet); color: var(--ink); }
 .role, .tag { display: inline-block; font-size: 13px; padding: 0 9px; border-radius: 999px; background: var(--quiet); color: var(--soft); margin-right: 4px; white-space: nowrap; }
 .tag.news { background: var(--blue); color: var(--page); }
 /* a project: who is there, who does what for whom, what happened last */
@@ -135,6 +135,7 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .map { position: relative; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) minmax(0, 200px); gap: 8px 76px; align-items: center; }
 .map svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .wires path { fill: none; stroke-width: 1.6; stroke-linecap: round; }
+.wires text { font-size: 12px; fill: var(--soft); text-anchor: middle; dominant-baseline: central; stroke: var(--page); stroke-width: 6px; paint-order: stroke; }
 .map > h3 { grid-row: 1; margin: 0; }
 .node, .job { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; text-align: left; background: var(--page); border-radius: 12px; padding: 9px 13px; }
 .node { font-size: 14px; }
@@ -144,6 +145,9 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .job.shown, .node.shown { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .job .who { display: none; }
 .waits { grid-column: 3; align-self: stretch; display: flex; flex-direction: column; justify-content: space-around; gap: 8px; }
+/* who does what: from what the user wants to what goes out */
+.team { grid-template-columns: 3.6fr 3.7fr 3.4fr 4.4fr; gap: 10px 98px; margin: 16px 0 6px; } .team > .node { display: block; white-space: normal; } .team .small { display: block; } .team .ties { display: none; }
+#team { margin-bottom: 26px; } #team h3::after { margin-left: 7px; } #facts > p { margin: 12px 0 0; } #facts .words { flex-wrap: wrap; } #facts .words details { flex-basis: 100%; } #facts .words .foot { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 /* what happened: one quiet line each, the rest behind it */
 .step { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-radius: 10px; padding: 6px 8px; margin: 0 -8px; width: calc(100% + 16px); color: var(--soft); text-align: left; }
 .step:hover { color: var(--ink); }
@@ -218,8 +222,8 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 #fill:has(#wish[hidden]):has(#folder[hidden]) { width: fit-content; }      /* no wider than what is in it */
 #fill select { min-width: 0; max-width: 260px; text-overflow: ellipsis; } #folder { flex: 1 1 320px; } #aim { flex: 1; }
 #fill select, #folder, #aim { min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: var(--ink); padding: 8px 12px; font: inherit; }
-.words { border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: flex-start; } .words details { flex: 1; min-width: 0; } .words .foot { flex: none; margin: 0; }
-.words summary { cursor: pointer; } .words summary .small { display: block; } .words summary .small::first-letter { text-transform: uppercase; } #texts section { margin-top: 32px; }
+.words { border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: flex-start; } .words details { flex: 1; min-width: 0; } .words .foot { flex: none; max-width: 100%; margin: 0; }
+.words summary { cursor: pointer; } .words summary .small { display: block; } .words summary .small::first-letter { text-transform: uppercase; } #texts section { margin-top: 32px; } #texts h3 { font-size: 16px; color: var(--ink); }
 .verb { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 0 16px; border-top: 1px solid var(--line); padding: 8px 0; } .verb code { overflow-wrap: anywhere; }
 .models { margin: 20px 0 18px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
 .models > div { display: grid; grid-template-columns: 1.25fr repeat(3, minmax(0, 1fr)); } .models > div + div { border-top: 1px solid var(--line); }
@@ -265,7 +269,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .back .said { color: var(--faint); text-decoration: line-through; }
 #side form.box { margin: 0 16px 16px; box-shadow: none; } #side .foot { flex-wrap: nowrap; }
 @media (min-width: 1200px) { body.beside main { margin-right: 480px; margin-left: auto; } }
-@media (min-width: 1200px) and (max-width: 1500px) { body.beside .map { column-gap: 48px; } }
+@media (min-width: 1200px) and (max-width: 1500px) { body.beside .map { column-gap: 48px; } body.beside .team { column-gap: 68px; } body.beside .team > .node { padding: 9px 10px; } }
 @media (max-width: 480px) { .timed { grid-template-columns: 3.4em 1fr 2.8em 6.6em; row-gap: 0; margin-bottom: 6px; } .timed > :last-child { grid-column: 2 / -1; } }
 @media (max-width: 820px) {
   main { padding: 18px 16px 300px; }
@@ -284,7 +288,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   td.c-role { width: auto; text-align: right; } .role { margin: 0 0 0 4px; }
   td:nth-child(4) { grid-column: 3; grid-row: 2; color: var(--soft); font-size: 13px; }
   td:nth-child(5) { grid-column: 2; grid-row: 2; font-size: 14px; }
-  .map { display: block; }
+  .map { display: block; } .team > .node { display: block; margin-top: 8px; } .team .ties { display: block; }
   .job { flex-wrap: wrap; margin-top: 8px; }
   .job > .small { display: none; }
   .sim { grid-template-columns: 13px minmax(0, 1fr) auto 14px; }
@@ -314,6 +318,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   <div class="project" id="project"></div>
   <div class="project" id="board" hidden></div>
   <div class="project" id="prompts" hidden>
+    <div id="team"></div>
     <div class="box" id="fill">
       <label>哪个项目 <select id="where"></select></label><input id="folder" aria-label="项目文件夹" placeholder="项目文件夹的完整路径，例如 /Users/…/我的项目" autocomplete="off" spellcheck="false" hidden>
       <label id="whoever">接替谁 <select id="who"></select></label>
@@ -605,20 +610,29 @@ function people(p, team) {
 // ---- the picture. The lines are drawn once the browser has given everything its place.
 const edges = new WeakMap();
 const wires = new ResizeObserver(seen => seen.forEach(({ target }) => {
-  const at = target.getBoundingClientRect(), ns = "http://www.w3.org/2000/svg", all = [];
-  for (const [from, to, colour, waiting] of edges.get(target)) {
+  const at = target.getBoundingClientRect(), ns = "http://www.w3.org/2000/svg", all = [], said = [];
+  for (const [from, to, colour, waiting, words, both] of edges.get(target)) {
     const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
     if (!a.width || !b.width) continue;
     const x1 = a.right - at.left, y1 = a.top + a.height / 2 - at.top, x2 = b.left - at.left - 3, y2 = b.top + b.height / 2 - at.top, x = (x1 + x2) / 2;
-    for (const [d, dash] of [[`M${x1} ${y1}C${x} ${y1} ${x} ${y2} ${x2} ${y2}`, waiting], [`M${x2 - 6} ${y2 - 4}L${x2} ${y2}L${x2 - 6} ${y2 + 4}`, false]]) {
+    for (const [d, dash] of [[`M${x1} ${y1}C${x} ${y1} ${x} ${y2} ${x2} ${y2}`, waiting], [`M${x2 - 6} ${y2 - 4}L${x2} ${y2}L${x2 - 6} ${y2 + 4}`, false], both && [`M${x1 + 9} ${y1 - 4}L${x1 + 3} ${y1}L${x1 + 9} ${y1 + 4}`, false]].filter(Boolean)) {
       const p = document.createElementNS(ns, "path");
       p.setAttribute("d", d);
       p.style.stroke = `var(${colour})`; p.style.strokeDasharray = dash ? "4 5" : "none";
       all.push(p);
     }
+    if (!words) continue;
+    const t = document.createElementNS(ns, "text"), many = y1 !== y2 && edges.get(target).filter(e => e[0] === from).length > 1;      // where several leave, further on
+    t.textContent = words; t.setAttribute("x", x1 + (x2 - x1) * (many ? .576 : .5)); t.setAttribute("y", y1 + (y2 - y1) * (many ? .648 : .5)); said.push(t);
   }
-  target.firstChild.replaceChildren(...all);
+  target.firstChild.replaceChildren(...all, ...said);
 }));
+const strung = () => document.querySelectorAll(".map").forEach(e => wires.observe(e));      // only what is on the page is measured for sure
+function picture(cls) {      // with a sheet behind it for the lines
+  const box = h("div", cls, document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+  box.firstChild.setAttribute("class", "wires"); box.firstChild.setAttribute("aria-hidden", "true");
+  return box;
+}
 const chosen = {};      // whose picture the user wants to see, in each project: one at a time
 function front(p) {      // else whoever has a task, or at least something to do
   const team = p.agents.filter(seen), has = f => team.find(f);
@@ -648,8 +662,7 @@ function map(p) {
     return e;
   };
   const key = "tasks" + p.path + a.id, all = things(p, a), few = opened[key] || all.length < 8 ? all : all.slice(0, 6), n = Math.max(1, few.length);
-  const box = h("div", "map", document.createElementNS("http://www.w3.org/2000/svg", "svg")), lines = [], right = new Map();
-  box.firstChild.setAttribute("class", "wires"); box.firstChild.setAttribute("aria-hidden", "true");
+  const box = picture("map"), lines = [], right = new Map();
   const put = (e, column, from, n) => { e.style.gridColumn = column; e.style.gridRow = `${from} / span ${n}`; box.append(e); return e; };
   const heads = [h("h3", "", "AI"), h("h3", "main", h("span", "whose", a.name + "　"), T("手上的事")), h("h3")].map((e, i) => put(e, i + 1, 1, 1));
   const left = put(node(a.name, talkTo), 1, 2, n);
@@ -669,7 +682,6 @@ function map(p) {
   heads[2].textContent = right.size ? whom : "";
   if (right.size) put(h("div", "waits", ...right.values()), 3, 2, n);
   edges.set(box, lines);
-  wires.observe(box);
   return h("section", "", box, all.length > few.length ? button(T`还有 ${all.length - few.length} 件`, () => { opened[key] = true; draw(last, true); }, "bare") : null);
 }
 function free(p) {      // what nobody here has
@@ -805,7 +817,7 @@ function show(what, back) {
   peek();
 }
 function hide() {
-  const key = line.get(shown) || (shown.agent ? "agent" + whom() : shown.remark ? "remark" + shown.remark : shown.item ? "item" + shown.project + shown.item : "task" + shown.project + shown.task);
+  const key = line.get(shown) || (shown.agent ? "agent" + whom() : shown.remark ? "remark" + shown.remark : shown.role ? "role" + shown.role : shown.item ? "item" + shown.project + shown.item : "task" + shown.project + shown.task);
   stash();
   shown = null; trail = []; $("side").hidden = true;
   draw(last, true);
@@ -813,7 +825,7 @@ function hide() {
 }
 async function peek() {
   const what = shown;
-  if (!what || what.remark) return;
+  if (!what || what.remark || what.role) return;
   try {
     const r = await get("/look?" + new URLSearchParams(what), 20000), d = await r.json();
     if (what !== shown) return;
@@ -825,20 +837,20 @@ function side() {
   document.body.classList.toggle("beside", !!shown);
   if (!shown) return;
   const p = last.projects.find(p => p.path === shown.project), a = p && shown.agent && p.agents.find(a => a.id === shown.agent);
-  const r = last.board.find(r => r.id === shown.remark);
-  if (!r && (!p || shown.agent && !a)) { stash(); shown = null; $("side").hidden = true; document.body.classList.remove("beside"); return; }      // it left
+  const r = last.board.find(r => r.id === shown.remark), role = shown.role && words.team.texts.find(x => x.how === shown.role);
+  if (!r && !role && (!p || shown.agent && !a)) { stash(); shown = null; $("side").hidden = true; document.body.classList.remove("beside"); return; }      // it left
   const ask = shown.item && full && full.user && full.state === "fixed";      // it is the user who says whether that is done
   $("rename").hidden = !a; $("talk").hidden = !a && !r; $("reply").hidden = !a && !r && !ask;
   $("done").hidden = $("undone").hidden = !ask; $("reply").querySelector(".go").hidden = !!ask;
   $("hold").hidden = !a || a.paused; $("resume").hidden = !a || !a.paused; $("pass").hidden = !a || !near(a.quota, last.now);
   $("yes").hidden = !r || r.state === "yes"; $("no").hidden = !r || r.state === "no"; $("part").hidden = !r;
   $("back").hidden = !trail.length;
-  const text = JSON.stringify([a && { ...a, quiet: 0 }, r || p.tasks, full, shown], steady);
+  const text = JSON.stringify([a && { ...a, quiet: 0 }, r || role || p.tasks, full, shown, role && ["where", "who", "folder", "aim"].map(k => $(k).value)], steady);
   if (text === drawn) return;      // somebody may be reading or copying
   const fresh = !drawn, top = $("facts").scrollTop, talk = $("talk"), low = fresh || talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60;
   drawn = text;
   $("facts").classList.toggle("whole", !a && !r);
-  $("facts").replaceChildren(...(r ? remark(r) : a ? agent(p, a) : full ? full.error ? [h("p", "none", full.error)] : shown.item ? item(p, full) : task(p, full) : [h("p", "none", T("正在读取…"))]).filter(Boolean));
+  $("facts").replaceChildren(...(r ? remark(r) : role ? duty(role) : a ? agent(p, a) : full ? full.error ? [h("p", "none", full.error)] : shown.item ? item(p, full) : task(p, full) : [h("p", "none", T("正在读取…"))]).filter(Boolean));
   $("facts").scrollTop = fresh ? 0 : top;
   if (r) {
     talk.replaceChildren(...r.replies.length ? r.replies.map(m => h("div", m.by ? "" : "user", h("div", "said", [m.stand && (m.by ? "" : T("定了：")) + m.stand, m.body].filter(Boolean).join(T("。"))), h("div", "stamp", m.by && [face(m.by), m.by, T("，")], clock(m.at))))
@@ -956,6 +968,7 @@ function draw(d, now) {
   filter(p);
   wires.disconnect();
   $("project").replaceChildren(...p ? project(p, d.now) : []);
+  strung();
   choices(d, p);
   if (at) refocus(at);
 }
@@ -1094,7 +1107,7 @@ const quoted = s => /^[\w@%+=:,./-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\
 const unfolded = new Set();
 function filled(text, folder, who) {
   const tool = quoted(words.folder + "/band");
-  const all = { tool, folder: quoted(words.folder), version: words.version, who, aim: $("aim").value.trim() || T("（在这里写）"), band: folder ? tool + " -C " + quoted(folder) : null };
+  const all = { folder: quoted(words.folder), who, aim: $("aim").value.trim() || T("（在这里写）"), band: folder ? tool + " -C " + quoted(folder) : null };
   const lacks = [...text.matchAll(/\{([^{}]+)\}/g)].map(m => m[1]).find(k => k in all && !all[k]);
   return { lacks: { band: T("先在上面写项目文件夹"), who: $("whoever").hidden ? T("这个项目里还没有 AI") : T("先在上面选接替谁") }[lacks], text: text.replace(/\{([^{}]+)\}/g, (m, k) => all[k] || m) };
 }
@@ -1111,25 +1124,53 @@ function options(box, all, on) {
   if (JSON.stringify(all) !== box.dataset.all) { box.dataset.all = JSON.stringify(all); box.replaceChildren(...all.map(([v, name]) => { const o = h("option", "", name); o.value = v; return o; })); }
   box.value = all.some(([v]) => v === on) ? on : all.length ? all[0][0] : "";
 }
+const HOW = { new: T("贴进新聊天"), send: T("贴进它的聊天"), all: T("贴进它们的聊天"), chat: T("贴进它的聊天"), terminal: T("贴进终端") };
+const place = () => { const p = last.projects.find(p => p.path === $("where").value); return [p, p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1")]; };
+function text(t, key, plain) {
+  const [p, folder] = place(), { text: said, lacks } = filled(t.text, folder.startsWith("/") ? folder : "", $("who").value), from = ["send", "all"].includes(t.how) && p && p.agents.length;
+  const all = h("pre", "", said), told = h("span", "small", lacks || ""), take = button(T("复制"), () => copy(said, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "chevron", t.name), h("span", "small", t.when)), all);
+  take.disabled = !!lacks; more.open = unfolded.has(key); more.addEventListener("toggle", () => more.open ? unfolded.add(key) : unfolded.delete(key));
+  return h("div", "words", more, h("div", "foot", told, from ? button(t.how === "all" ? T("发给全体…") : T("发给一个…"), () => put(p, said, t.how === "all"), "bare", "put" + key) : t.how && !plain ? h("span", "tag", HOW[t.how]) : null, take));
+}
+// ---- who does what. Where each role stands (column, row, how many rows), and what goes from one to the other
+const PLACES = { you: [1, 1, 4], design: [2, 1, 2], research: [2, 3, 2], build: [3, 1, 4], review: [4, 1, 1], test: [4, 2, 1], docs: [4, 3, 1], release: [4, 4, 1], sims: ["1 / -1", 5, 1] };
+const TIES = [["you", "design", T("还没想好")], ["you", "research", T("要先查清")], ["you", "build", T("要什么很清楚")], ["design", "build", T("任务")], ["research", "build", T("结论")],
+  ["build", "review", T("改到通过"), true], ["build", "test", T("试出问题"), true], ["build", "docs", T("做好的功能")], ["build", "release", T("审过的版本")]];
+const ties = key => TIES.filter(t => t.slice(0, 2).includes(key)).map(([from, to, what, both]) => [both ? "⇄" : from === key ? "→" : "←", words.team.texts.find(r => r.how === (from === key ? to : from)), what]);
+const open = r => show({ project: "#prompts", role: r.how });
+function team() {
+  const box = picture("map team"), at = {}, on = shown && shown.role;
+  for (const r of words.team.texts) {
+    const [column, row, n] = PLACES[r.how], e = at[r.how] = button([h("b", "", r.name), h("span", "small", r.when), h("span", "small ties", ties(r.how).filter(t => t[0] !== "←").map(([arrow, to, what]) => `${arrow}\u00a0${to.name}${T("：")}${what}`).join("　"))], () => open(r), "node" + (on === r.how ? " shown" : "") + (r.how === "sims" ? " nobody" : ""), "role" + r.how);
+    e.style.gridColumn = column; e.style.gridRow = `${row} / span ${n}`; box.append(e);
+  }
+  edges.set(box, TIES.map(([from, to, what, both]) => [at[from], at[to], [from, to].includes(on) ? "--blue" : "--faint", false, what, both]));
+  const all = fold("team", "", h("summary", "", h("h3", "chevron", words.team.name)), h("div", "", h("p", "small", words.team.about), box), !stored("folded", false));
+  all.addEventListener("toggle", () => keep("folded", !all.open));
+  return all;
+}
+function duty(r) {      // beside the page: what it does, with whom, and what to say to it
+  $("whose").replaceChildren(r.name);
+  const all = ties(r.how), say = words.groups.flatMap(g => g.texts.filter(t => t.roles.includes(r.how)));
+  return [h("p", "", r.text), all.length ? h("section", "", h("h3", "", T("和谁来往")), facts(all.map(([arrow, to, what]) => [[arrow + " ", button(to.name, () => open(to), "link")], what]))) : null,
+    h("section", "", h("h3", "", T("有关的话")), say.map(t => text(t, "side" + t.name)))];
+}
+let group = "";      // which of the texts: all, or one group
 async function prompts(d) {
   if (!words || words.models.priced !== (d.priced || 0)) try { words = await (await get("/prompts", 20000)).json(); } catch (e) { if (!words) return; }
   if (!TEXTS.includes(here)) return;
-  $("fill").hidden = here === "#models";
+  $("fill").hidden = here === "#models"; $("team").hidden = here !== "#prompts";
   if (here === "#models") return $("texts").priced === words.models.priced && $("texts").querySelector(".models") || ($("texts").priced = words.models.priced, $("texts").replaceChildren(models(words.models)));
   const verbs = here === "#commands";
   options($("where"), [...d.projects.map(p => [p.path, p.name]), ["", T("还没用过的项目…")]], wanted === null ? stored("tab", "") : wanted);
-  const p = d.projects.find(p => p.path === $("where").value), folder = p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1");
+  const [p] = place();
   const some = p ? [...(p.gone || []).map(n => [n, T`${n}（已交班）`]), ...p.agents.map(a => [a.name, a.roles.length ? T`${a.name}（${a.roles.join(T("、"))}）` : a.name])] : [];
   $("folder").hidden = !!p; $("whoever").hidden = verbs || !some.length; $("wish").hidden = verbs;
   options($("who"), some.length ? [["", T("选一个")], ...some] : [], $("who").value);      // never somebody else instead
-  const card = (g, t) => {
-    const { text, lacks } = filled(t.text, folder.startsWith("/") ? folder : "", $("who").value), key = g.name + t.name;
-    const all = h("pre", "", text), told = h("span", "small", lacks || ""), take = button(T("复制"), () => copy(text, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "chevron", t.name), h("span", "small", t.when)), all);
-    take.disabled = !!lacks; more.open = unfolded.has(key); more.addEventListener("toggle", () => more.open ? unfolded.add(key) : unfolded.delete(key));
-    return h("div", "words", more, h("div", "foot", told, t.how === "terminal" ? h("span", "tag", T("贴进终端，你自己运行")) : null, ["send", "all"].includes(t.how) && p && p.agents.length ? button(T("放进发信框"), () => put(p, text, t.how === "all"), "bare", "put" + key) : null, take));
-  };
-  const verb = (g, [name, what]) => g === words.commands[0] ? card(g, { name: "band " + name, when: what, text: "{band} " + name }) : h("div", "verb", h("code", "", name), h("span", "", what));
-  $("texts").replaceChildren(...(verbs ? words.commands : words.groups).map(g => h("section", "", h("h3", "", g.name), g.about ? h("p", "small", g.about) : null, verbs ? g.lines.map(l => verb(g, l)) : g.texts.map(t => card(g, t)))));
+  if (!verbs) $("team").replaceChildren(team()), strung();
+  const only = (name, k) => pill(name, group === k, () => { group = k; prompts(last); }, "group" + k);
+  const verb = (g, [name, what]) => g === words.commands[0] ? text({ name: "band " + name, when: what, text: "{band} " + name }, name) : h("div", "verb", h("code", "", name), h("span", "", what));
+  $("texts").replaceChildren(...verbs ? [] : [h("div", "pills kinds", only(T("全部"), ""), ...words.groups.map(g => only(g.name, g.name)))], ...(verbs ? words.commands : words.groups.filter(g => !group || g.name === group)).map(g => h("section", "", h("h3", "", g.name), g.about ? h("p", "small", g.about) : null, verbs ? g.lines.map(l => verb(g, l)) : g.texts.map(t => text(t, t.name, g.texts.every(x => x.how === t.how))))));
 }
 function models(m) {      // one row for each price, one column for each maker
   const at = (role, name, ...kids) => { const e = h("div", name, ...kids); e.setAttribute("role", role); return e; };
@@ -1147,12 +1188,13 @@ function models(m) {      // one row for each price, one column for each maker
 const NAMES = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
 function put(p, text, everyone) {      // there the user says to whom, looks at it, and sends it
   const box = $("body");
+  if (shown && shown.role) hide();
   if (everyone) p.agents.forEach(a => picked.add(keyOf(p, a)));
   location.hash = address(p); draw(last, true);
   box.value = [box.value.trim(), text].filter(Boolean).join("\n\n"); box.dispatchEvent(new Event("input"));
   draw(last, true); box.focus();
 }
-for (const [id, type] of [["where", "change"], ["who", "change"], ["folder", "input"], ["aim", "input"]]) $(id).addEventListener(type, () => { wanted = $("where").value; prompts(last); });
+for (const [id, type] of [["where", "change"], ["who", "change"], ["folder", "input"], ["aim", "input"]]) $(id).addEventListener(type, () => { wanted = $("where").value; prompts(last); side(); });
 // ---- the board: whoever uses ForgeBand may say what it is like, the user decides
 const heard = r => Math.max(r.at, ...r.replies.filter(m => m.by).map(m => m.at));      // when an AI last said something
 const news = r => r.replies.some(m => m.by && m.at > (read["#board" + r.id] || 0));

@@ -45,7 +45,7 @@ class Chosen(test_page.Script):
         self.js("""
             go("#/q"); pick("/q", 1); go("#prompts"); id("where").value = "/p"; id("where").fire("change"); settle();
             const card = id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === "问进度");
-            card.querySelectorAll("button").find(b => b.textContent === "放进发信框").click(); settle();
+            card.querySelectorAll("button").find(b => b.textContent === "发给一个…").click(); settle();
             same(location.hash, "#/p"); go("#/q"); same(id("choose").textContent, "选了 1 个");""")
 
     def test_a_project_that_cannot_be_opened(self):

@@ -562,7 +562,8 @@ def icons():
 
 
 def prompts():
-    """What the user can copy into a chat, from prompts.md. The page fills in the {words}."""
+    """What the user can copy into a chat, from prompts.md. The page fills in the {words}.
+    First who does what: there `how` is the role."""
     out = []
     for part in ('\n' + base.page('prompts.md')).split('\n# ')[1:]:
         head, *some = part.split('\n## ')
@@ -570,11 +571,11 @@ def prompts():
         texts = []
         for one_ in some:
             title, when, text = one_.split('\n', 2)
-            title, _, how = title.partition(' | ')
+            title, how, whose = (title.split(' | ') + [''])[:3]
             texts.append({'name': title, 'how': how, 'when': re.split('：|: ', when, 1)[1],
-                          'text': text.strip()})
+                          'text': text.strip(), 'roles': whose.split()})
         out.append({'name': name, 'about': about.strip(), 'texts': texts})
-    return {'folder': base.door(), 'version': base.VERSION, 'groups': out,
+    return {'folder': base.door(), 'team': out[0], 'groups': out[1:],
             'commands': commands(), 'models': models()}
 
 

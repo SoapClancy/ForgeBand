@@ -15,7 +15,7 @@ from unittest import mock
 from test_panel import Panel
 from util import REPO, Case, until      # first: it says where the package is
 
-from forgeband import cli, panel, people
+from forgeband import base, cli, panel, people
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 PACKAGE = os.path.dirname(os.path.realpath(panel.__file__))
@@ -366,27 +366,66 @@ class Script(unittest.TestCase):
             set("who", "claude-weg"); same(says("接替另一个聊天").includes("--takeover claude-weg`"), true); refresh(); same(id("where").value, "/q");
             set("where", ""); same([id("folder").hidden, id("whoever").hidden, card("审查").querySelector("button").disabled], [false, true, true]);
             set("folder", "/Users/x/我的 项目/", "input"); same(says("审查").includes("-C '/Users/x/我的 项目' join"), true);
-            same([card("接替另一个聊天").querySelector("button").disabled, card("重开这个网页").querySelector("pre").textContent], [true, "/tool/band panel"]);
+            same([card("接替另一个聊天").querySelector("button").disabled, card("忘了规则").querySelector("pre").textContent.includes("`/tool/band -C '/Users/x/我的 项目' rules`")], [true, true]);
             same(card("重装 skill").querySelector("pre").textContent, SKILL);
-            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|tool|folder|version|aim)\\}/.test(c.textContent.replaceAll("{who} 的", ""))], [c.textContent, false]);""")
+            for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|folder|aim)\\}/.test(c.textContent.replaceAll("{who} 的", ""))], [c.textContent, false]);""")
 
     def test_words_go_to_the_box_and_the_user_sends_them(self):
         self.js("""
             go("#prompts");
             const card = id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === "问进度");
-            card.querySelectorAll("button").find(b => b.textContent === "放进发信框").click(); settle();
+            card.querySelectorAll("button").find(b => b.textContent === "发给一个…").click(); settle();
             same([posts, location.hash, id("write").hidden, id("body").value.startsWith("现在怎么样了"), id("choose").textContent], [[], "#/p", false, true, "选人"]);
             for (const name of ["同意合并", "同意推送", "重装 skill"]) { go("#prompts"); same(id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name).querySelectorAll("button").length, 1); }""")
 
     def test_words_for_everybody_choose_everybody(self):
         self.js("""
             go("#/q"); go("#prompts"); id("where").value = "/p"; id("where").fire("change"); settle();
-            const put = name => { id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name).querySelectorAll("button").find(b => b.textContent === "放进发信框").click(); settle(); };
-            put("换成新版 ForgeBand");
+            const put = (name, to) => { id("texts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === name).querySelectorAll("button").find(b => b.textContent === to).click(); settle(); };
+            put("今天先到这里", "发给全体…");
             same([posts, location.hash, id("choose").textContent], [[], "#/p", "选了 2 个"]);
-            same([id("body").value.includes("`/tool/band -C /p`"), id("body").value.includes("是不是 `/tool/band`（")], [true, true]);
+            same(id("body").value.startsWith("今天先到这里。"), true);
             send(id("body")); same(posts.map(x => x.to), [[{ project: "/p", agents: [1, 2] }]]);
-            pick("/p", 1); pick("/p", 2); go("#prompts"); put("问进度"); same(id("choose").textContent, "选人");      // the others leave it to the user""")
+            pick("/p", 1); pick("/p", 2); go("#prompts"); put("问进度", "发给一个…"); same(id("choose").textContent, "选人");      // the others leave it to the user""")
+
+    def test_who_does_what_and_what_to_say_to_them(self):
+        """The picture on top: each role opens beside the page, with the words that go with it."""
+        self.js("""
+            go("#prompts"); const role = name => id("team").querySelectorAll(".node").find(e => e.querySelector("b").textContent === name);
+            const names = () => id("facts").querySelectorAll(".words").map(c => c.querySelector("b").textContent), says = () => id("facts").querySelector("pre").textContent;
+            same(id("team").querySelectorAll(".node").length, 9); role("审查").click(); settle();
+            same([id("side").hidden, id("whose").textContent, id("talk").hidden, id("reply").hidden, role("审查").className], [false, "审查", true, true, "node shown"]);
+            same(names(), ["审查", "第二个审查", "卡住了，换个角度看", "再审一遍，省着点"]); same(says().includes("`/tool/band -C /p join --role 审查`"), true);
+            same([...measured].filter(e => e === id("team").querySelector(".map")).length, 1);      // else its lines are gone
+            id("facts").querySelectorAll("button").find(b => b.textContent === "开发").click(); settle(); same([id("whose").textContent, id("back").hidden], ["开发", false]);
+            id("aim").value = "修好门"; id("aim").fire("input"); settle(); same(says().endsWith("要做的事：修好门"), true);
+            id("facts").querySelectorAll(".words").find(c => c.querySelector("b").textContent === "直接做").querySelectorAll("button").find(b => b.textContent === "发给一个…").click(); settle();
+            same([location.hash, id("side").hidden, id("body").value.startsWith("做这件事：修好门")], ["#/p", true, true]);
+            for (const page of ["#commands", "#models"]) { go(page); same(id("team").hidden, true); }""")
+
+    def test_one_kind_of_words_at_a_time(self):
+        self.js("""
+            go("#prompts"); const heads = () => id("texts").querySelectorAll("h3").map(e => e.textContent), tap = name => { id("texts").querySelectorAll(".pill").find(b => b.textContent === name).click(); settle(); };
+            same(heads().length, WORDS.groups.length); tap("换人和退出"); same(heads(), ["换人和退出"]); refresh(data([p(), q], NOW + 60)); same(heads(), ["换人和退出"]);
+            same(id("texts").querySelectorAll(".tag").map(e => e.textContent), ["贴进它的聊天", "贴进新聊天", "贴进它的聊天"]);      // where they are not all the same
+            tap("加人"); same(id("texts").querySelectorAll(".tag").length, 0); tap("全部"); same(heads().length, WORDS.groups.length);
+            go("#commands"); same(id("texts").querySelectorAll(".pill").length, 0);""")
+
+    def test_every_role_is_in_the_picture(self):
+        """A role without a place there would break the page, one without words would open empty."""
+        cards, p = people.role_cards(), panel.prompts()
+        team = {t['how']: t['name'] for t in p['team']['texts']}
+        self.assertEqual({k: v for k, v in team.items() if k != 'you'},
+                         {k: title for k, (title, _) in cards.items()})
+        said = [r for g in p['groups'] for t in g['texts'] for r in t['roles']]
+        self.assertEqual(set(said), set(team))
+        self.assertEqual({t['how'] for g in p['groups'] for t in g['texts']},
+                         {'new', 'send', 'all', 'chat', 'terminal'})
+        page = base.read(os.path.join(REPO, 'forgeband', 'panel.html'))
+        places, ties = (re.search(r'const %s = (.*?);\n' % n, page, re.S).group(1)
+                        for n in ('PLACES', 'TIES'))
+        self.assertEqual(set(re.findall(r'(\w+): \[', places)), set(team))
+        self.assertEqual(set(re.findall(r'"([a-z]+)"', ties)), set(team) - {'sims'})
 
     def test_what_band_can_do(self):
         self.js("""
@@ -690,7 +729,7 @@ class Words(Case):
 def skill(tool):
     text = next(t['text'] for g in panel.prompts()['groups'] for t in g['texts'] if t['how'] == 'terminal'
                 and 'SKILL.md' in t['text'])
-    return text.replace('{tool}', shlex.quote(tool + '/band')).replace('{folder}', shlex.quote(tool))
+    return text.replace('{folder}', shlex.quote(tool))
 
 
 class Clicks(Panel):

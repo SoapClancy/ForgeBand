@@ -49,7 +49,8 @@ function build(spec, into) {
   }
 }
 globalThis.Event = class { constructor(type) { this.type = type; } };
-globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+globalThis.measured = new Set();      // what the page wants to know the size of
+globalThis.ResizeObserver = class { observe(e) { measured.add(e); } disconnect() { measured.clear(); } };
 globalThis.AbortSignal = { timeout: () => null };
 globalThis.URLSearchParams = class { constructor(o) { this.o = o; } toString() { return Object.entries(this.o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&"); } };
 globalThis.localStorage = { d: {}, getItem(k) { return k in this.d ? this.d[k] : null; }, setItem(k, v) { this.d[k] = String(v); } };
