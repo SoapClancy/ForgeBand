@@ -55,6 +55,7 @@
 "什么时候": "When",
 "今天": "today",
 "价格": "Price",
+"价格 {0}×": "price {0}×",
 "价格高的在前": "Dearest first",
 "任务": "tasks",
 "任务 {0}": "Task {0}",

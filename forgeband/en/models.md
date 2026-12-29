@@ -8,8 +8,9 @@ Go one row up when it is stuck, one row down for simple work.
 | Light: simple work, to save quota | | GPT-6.1 Terra $1 / $5 | Helium $1.5 / $7.5; Hydrogen $1.5 / $7.5 |
 | Lightest: errands such as summaries and sorting | Haiku 5.5 $0.1 / $0.5 > $0.5 / $2.5 | GPT-6 Luna $0.1 / $0.5 | |
 
-- The longer the bar, the faster the quota goes. Each is measured against the one of the same maker that says 1×.
-- “In” and “out” are the makers' own API prices, in dollars for a million tokens, and the numbers follow them. With a subscription you do not really pay this: use it to compare. A higher effort thinks more and uses more, too.
+- The bar and its number are about the price, not about ability or speed. The longer the bar, the dearer it is, and the faster the quota goes. Each is measured against the one of the same maker that says 1×.
+- “In” and “out” are the makers' own API prices, in dollars for a million tokens, and the numbers follow them. With a subscription you do not really pay this: use it to compare.
+- The effort does not change the price of a token, only how many are used: a higher one thinks more and uses more. To see what each effort really used, open a task on its project page: it is noted there for each model and effort.
 - Haiku has two numbers because it costs five times as much once a chat is longer than 100,000 tokens, and coding often is. Those of ChatGPT cost more above 270,000, but all by the same share, so their numbers stay.
 - Compare within one maker only: each has a quota of its own. One row means a similar price, not the same ability.
 - Antigravity offers Claude models as well. They have a quota of their own, and you change over by hand in the chat.

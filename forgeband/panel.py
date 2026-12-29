@@ -61,7 +61,7 @@ def mood(v):
     if v['held']:
         return 'wait', tr('额度用完，预计 %s 回来') % base.clock(v['held'])
     if v['waiting']:
-        return 'wait', tr('在等：') + view.short(v['waiting'], 40)
+        return 'wait', tr('在等：') + view.short(v['waiting'], 90)
     if v['busy']:
         return 'busy', tr('在干活')
     if v['busy'] is None:

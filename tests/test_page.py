@@ -451,7 +451,7 @@ class Script(unittest.TestCase):
             go("#models"); const table = id("texts").querySelector(".models"), of = name => table.querySelectorAll(".model").find(e => e.querySelector("b").textContent === name);
             same([id("prompts").hidden, id("fill").hidden, id("answer").textContent], [false, true, "该选哪个模型？"]);
             same(table.querySelectorAll(".tag").length, 0);
-            same(["Opus 5.6", "GPT-6.2 Sol", "Neon"].map(n => of(n).querySelector(".rate").textContent), ["1×", "1×", "1×"]); same(of("Haiku 5.5").querySelector(".rate").textContent, "1/40 – 1/8×");
+            same(["Opus 5.6", "GPT-6.2 Sol", "Neon"].map(n => of(n).querySelector(".rate").textContent), ["价格 1×", "价格 1×", "价格 1×"]); same(of("Haiku 5.5").querySelector(".rate").textContent, "价格 1/40 – 1/8×");
             refresh(data([p(), q], NOW + 60)); same(id("texts").querySelector(".models") === table, true);
             go("#commands"); same([id("fill").hidden, !!id("texts").querySelector(".models"), id("texts").querySelectorAll(".verb").length > 0], [false, false, true]);
             go("#models"); same(id("texts").querySelectorAll(".models").length, 1);""")

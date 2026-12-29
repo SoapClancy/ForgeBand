@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from util import Case
-from forgeband import base, panel
+from forgeband import base, panel, people
 
 
 class Clicked(Case):
@@ -47,6 +47,60 @@ class Clicked(Case):
             self.later(3601)
             for chat in chats:
                 chat.run('who')
+
+
+class Asked(Clicked):
+    """a stopped because it needs an answer. Its letter says so, whether or not it does."""
+
+    def setUp(self):
+        super().setUp()
+        self.works(self.a)
+        self.a.run('send', '--task', 1, '--to', self.x.name, '蓝色行不行')
+
+    def stops(self, *chats):
+        for chat in chats or (self.a,):
+            with contextlib.closing(base.open_box(self.project)) as db, base.tx(db):
+                people.says(db, people.find(db, chat.name)['id'], 'free')
+        self.later(1500)
+
+    def test_the_one_who_waits_is_not_blamed(self):
+        self.stops()
+        self.assertEqual(self.words(self.a), '在等：%s 回信' % self.x.name)
+        self.assertNotIn(self.a.name, self.needs())
+
+    def test_when_the_other_is_back(self):
+        self.works(self.x, '写字')
+        self.x.run('send', '--task', 2, '--to', self.b.name, '多大')
+        self.b.run('usage', '5h:100:%d' % (self.t + 9000))
+        self.stops(self.a, self.x)
+        self.assertRegex(self.words(self.x), self.b.name + '（额度用完，预计 .+ 恢复） 回信')
+        self.assertNotIn('手上的事没做完', self.needs())
+
+    def test_who_read_it_and_went_silent_is_named_instead(self):
+        self.x.run('inbox')
+        self.stops(self.a, self.x)
+        self.assertIn(self.x.name, self.needs())
+        self.assertNotIn(self.a.name, self.needs())
+
+    def test_something_else_could_go_on(self):
+        self.works(self.a, '写字')
+        self.stops()
+        self.assertIn(self.a.name, self.needs())
+
+    def test_it_has_its_answer(self):
+        """The first letter is still open: the other one answered a later one."""
+        self.a.run('send', '--task', 1, '--to', self.x.name, '还是绿色')
+        self.x.run('inbox')
+        self.x.run('send', '--re', self.one('SELECT max(id) FROM messages')[0], '绿色')
+        self.a.run('inbox')
+        self.a.run('done', self.one('SELECT max(id) FROM messages')[0])
+        self.stops()
+        self.assertIn(self.a.name, self.needs())
+
+    def test_nobody_is_there_to_answer(self):
+        self.x.run('leave', '满了')
+        self.stops()
+        self.assertIn(self.a.name, self.needs())
 
 
 class Lost(Clicked):

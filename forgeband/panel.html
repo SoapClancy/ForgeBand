@@ -1177,7 +1177,7 @@ function models(m) {      // one row for each price, one column for each maker
   const one = x => {
     const bar = h("i"), said = x.times.map(t => t >= 1 ? +t.toFixed(1) : "1/" + Math.round(1 / t));
     bar.style.width = Math.max(x.times[1] / 4 * 100, 3) + "%";
-    const e = h("div", "model", h("b", "", x.name), h("div", "rate", h("span", "meter", bar), h("span", "", [...new Set(said)].join(" – ") + "×")), h("div", "small", T`读 $${x.price[0]}　写 $${x.price[1]}`));
+    const e = h("div", "model", h("b", "", x.name), h("div", "rate", h("span", "meter", bar), h("span", "", T`价格 ${[...new Set(said)].join(" – ")}×`)), h("div", "small", T`读 $${x.price[0]}　写 $${x.price[1]}`));
     return e;
   };
   const table = at("table", "models", at("row", "", at("columnheader", ""), ...m.makers.map(n => at("columnheader", "", face(n), NAMES[n], m.at[n] ? h("div", "small", T`${clock(m.at[n])} 查的`) : null))),

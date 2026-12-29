@@ -18,6 +18,25 @@ def short(text, size=60):
     return text if len(text) <= size else text[:size - 1] + '…'
 
 
+def answers(db, a, doing):
+    """Whose answers hold up all that it has in hand, in words. Its own letters say so, so this is
+    no guess. A task that it asked nobody about could go on: then it does not only wait."""
+    asked = rows(db, """SELECT m.task, o.* FROM mailbox m JOIN agents o ON o.id = m.recipient WHERE
+        m.sender = ? AND m.kind = 'ask' AND m.open AND o.left_at IS NULL AND NOT EXISTS (SELECT 1
+        FROM mailbox r WHERE r.sender = o.id AND r.recipient = m.sender AND r.task = m.task AND
+        r.id > m.id) ORDER BY o.id""", a['id'])
+    if not doing or {t['id'] for t in doing} - {o['task'] for o in asked}:
+        return None
+    out = {}
+    for o in asked:
+        until = quota.until(db, o)
+        if o['task'] in {t['id'] for t in doing}:
+            out[o['name']] = o['name'] + (
+                tr('（额度用完，预计 %s 恢复）') % base.clock(until) if until else
+                tr('（你让它停着）') if mail.paused(db, o) else '')
+    return tr('%s 回信') % tr('、').join(out.values())
+
+
 def agent_view(db, a):
     quiet = people.idle(db, a)
     doing = rows(db, "SELECT id, title, claimed FROM tasks WHERE owner = ? AND state = 'doing'",
@@ -25,15 +44,17 @@ def agent_view(db, a):
     owes = one(db, "SELECT count(*) FROM mailbox WHERE recipient = ? AND state = 'read' AND kind"
                    " IN ('ask', 'user')", a['id'])[0]
     busy, since = people.turn(db, a)
+    waiting = a['waiting'] if people.expected(a) else (
+        answers(db, a, doing) if busy is False and not owes else None)
     return {'agent': a, 'quiet': quiet, 'doing': doing, 'owes': owes, 'busy': busy, 'since': since,
             'proven': bool(a['wake_ok']), 'alone': people.apart(db, a['id']),
             'roles': [people.role_cards()[r][0] for r in people.roles_of(db, a['id'])
                       if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
-            'reach': mail.reachable(db, a), 'waiting': a['waiting'] if people.expected(a) else None,
+            'reach': mail.reachable(db, a), 'waiting': waiting,
             'paused': mail.paused(db, a), 'held': quota.until(db, a),
             'pass': quota.going(db, a), 'quota': quota.known(db, a),
             'tight': bool(quota.advice(db, a, remind=False)),
-            'stuck': bool((doing or owes) and quiet >= people.IDLE and not people.expected(a))}
+            'stuck': bool((doing or owes) and quiet >= people.IDLE and not waiting)}
 
 
 def needs_user(db, team, ago=ago):
