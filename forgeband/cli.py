@@ -196,7 +196,7 @@ def guide(name):
     """A longer text on one subject, which a role card names and nobody needs all the time."""
     there = {}
     for tongue in base.LANGUAGES:
-        for f in ('languages.md', 'wording.md'):
+        for f in ('languages.md', 'wording.md', 'launch.md'):
             text = base.page(os.path.join('guides', f), tongue)
             there[text.split('\n')[0].strip('# ')] = f
     if name.lower() not in there:
@@ -588,7 +588,7 @@ def parser():
     cmd('who', tr('谁在'))
     cmd('state', tr('现在怎么样，一页'))
     cmd('rules', tr('规则全文'), ('part', {'nargs': '?', 'help': tr(
-        '第几段，太长才分段；或专门说明的名字：多语言、定文案')}))
+        '第几段，太长才分段；或专门说明的名字：多语言、定文案、上架')}))
     cmd('inbox', tr('收信；写编号就再看那封的全文'), ('id', dict(num, nargs='?')))
     cmd('send', tr('发信'), ('body', text), ('--to', {}), ('--re', num), ('--task', num),
         ('--info', dict(flag, help=tr('只是知会，不叫醒对方'))))

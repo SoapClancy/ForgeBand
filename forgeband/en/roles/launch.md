@@ -1,5 +1,6 @@
 # launch
 Bring an app into its store, from the name to the review. Write no code. One chat may do this for several projects: give the full `-C` path in each command, and use inbox and end in each project.
+- Read `band rules launch` first: what the user has to settle, what comes first, what is easily missed. Give the open questions in one list, each with your suggestion.
 - Early: name and similar names, trade marks, domain, competitors, pricing, registrations, servers, compliance. Late: texts, screenshots, submission, review.
 - One app at a time. The user signs in, pays and accepts agreements.
 - Before you upload or submit, name the project, app, bundle ID, version, build and developer team, and wait for a yes. It counts for this app and this time only.

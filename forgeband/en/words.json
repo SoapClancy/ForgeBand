@@ -617,7 +617,7 @@
 "第 %d 次没过审查：%s（%s）。%s": "Sent back by review %d times: %s (%s). %s",
 "第二次退回了。双方都没有新证据的话，各写一句：band item dispute %d \"…\"": "This has now been sent back more than once. If neither side has new evidence, each writes one sentence: band item dispute %d \"…\"",
 "第几段，太长才分段": "which part, if it is too long for one",
-"第几段，太长才分段；或专门说明的名字：多语言、定文案": "which part, if it is too long for one; or the name of a guide: languages, wording",
+"第几段，太长才分段；或专门说明的名字：多语言、定文案、上架": "which part, if it is too long for one; or the name of a guide: languages, wording, launch",
 "等 %s 审": "waiting for %s to review",
 "等 %s 确认": "Waits for %s to confirm",
 "等任务 %d 审过": "waits for the review of task %d",

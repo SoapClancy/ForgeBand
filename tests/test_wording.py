@@ -155,6 +155,8 @@ class Wording(Case):
         out = a.run('rules', '定文案')
         self.assertNotIn('{tool}', out)
         self.assertIn('forgeband/wording.py mix', out)
+        for name in ('上架', 'launch'):
+            self.assertIn('开发者账号', a.run('rules', name))
         self.assertIn('有的：', a.run('rules', '没有的', code=2))
 
     def test_it_runs_as_the_guide_says(self):

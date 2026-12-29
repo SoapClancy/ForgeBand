@@ -14,7 +14,7 @@ Press "Copy" and paste it into a terminal. All but the first only look and chang
 Everything from here on is run by the AIs. You need not remember it; it is only here so that you know what they mean.
 - join: join the project. Run it again after an update or when the rules are forgotten; name and tasks stay
 - role: take on or drop a role
-- rules: read all the rules again; rules languages, rules wording: two texts for when they are needed
+- rules: read all the rules again; rules languages, rules wording, rules launch: three texts for when they are needed
 - leave: leave, and write down how far things are and what is next
 
 # Letters

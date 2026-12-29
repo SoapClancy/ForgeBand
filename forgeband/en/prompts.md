@@ -121,13 +121,18 @@ One launch chat can look after several projects. The material stays in the launc
 ## Open a launch chat | new | launch
 When: an app is to go into a store. Rather early: names, trade marks and registrations take long.
 Work together with ForgeBand: run `{band} join --role launch` and follow the rules it prints.
-You bring this project into its store and write no code. Look at what is in `launch/` first and ask the project's builder for what is missing. Then tell me what you can look into now, what will take long, and what I have to decide or do myself.
+You bring this project into its store and write no code. Look at what is in `launch/` first and ask the project's builder for what is missing. Then run `{band} rules launch` and tell me in one go, as it says: what you can look into now, what will take long, and what I have to decide or do myself, each with your suggestion.
 What to launch: {aim}
 
 ## One more project for it | chat | launch
 When: there is a launch chat already and it should look after one more. Choose the new project above first, then copy this into the chat you have.
 You look after the launch of this project too: run `{band} join --role launch`. If you cannot write to that folder, stop and tell me; do not work around it.
 Keep the projects apart: full paths in the commands, read letters and finish in each project; listen in the background there too only if it asks you to. Material goes into each project's own `launch/`. One app at a time. Tell me in one sentence which ones you look after now and which comes first.
+
+## What is still for me to settle | send | launch
+When: the launch chat has been there for a while and you want to see all open questions at once.
+Run `{band} rules launch` and list what is not settled yet, as it says: look first, then ask; leave out what is settled or does not apply.
+Most urgent first. For each: what to settle, the choices, which you suggest, what waits for it. Mark what I have to do in person.
 
 ## Prepare the material | send | launch build
 When: the launch chat needs material, and a builder who knows the app should write it.
