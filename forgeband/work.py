@@ -352,6 +352,10 @@ def ask(db, i, first=None):
     return who
 
 
+FOCUS = '两个人审，各审各的。开审前先运行 band task note %d "主攻：…"，只写查哪里，不写结论；再用 band task show %d ' \
+        '看另一位写了没有，撞上了就换一处。别处也照样看。'
+
+
 def since_review(db, me_id, candidate):
     """For who is asked: the version it saw last, what changed since, what it has to confirm."""
     i, version = candidate['task'], candidate['version']
@@ -363,7 +367,7 @@ def since_review(db, me_id, candidate):
                   ' WHERE c.task = ? AND r.reviewer = ? AND c.id < ? ORDER BY r.id DESC LIMIT 1',
               i, me_id, candidate['id'])
     if not old or not old[0]:
-        return '\n'.join(pending)
+        return '\n'.join(pending + [tr(FOCUS) % (i, i)] * (task(db, i)['risk'] == 'high'))
     out, code = [tr('你上次审的是 ') + old[0]], 1
     with contextlib.suppress(Stop):
         if version and not db.in_transaction:
@@ -697,7 +701,8 @@ def item(db, n):
     if not row:
         raise Stop(tr('没有条目 #%s') % n)
     if row['state'] == 'closed':
-        raise Stop(tr('#%s 已经关闭') % n)
+        raise Stop(tr('#%s 已经被 #%s 取代') % (n, row['replaced_by']) if row['replaced_by'] else tr(
+            '#%s 已经关闭') % n)
     return row
 
 
@@ -794,18 +799,25 @@ def _close(db, me, n, why, by_user=False):
     return row['task']
 
 
-def replace_item(db, me, n, title):
-    """Items are never edited: a new one takes the place of the old."""
+def replace_item(db, me, n, title, body=None, by=None, by_user=False):
+    """Items are never edited: a new one takes the place of the old, or for a decision one that is
+    there already. What the user decided gives way only to what the user said later."""
+    if bool(title) == bool(by):
+        raise Stop(tr('写上新的说法；新的那条已经记过了，就只写 --by 它的编号'))
     with tx(db):
-        row = item(db, n)
-        severity, title = parse_issue(title) if row['kind'] == 'issue' else (None, title)
+        row, new = item(db, n), by
+        severity, title = parse_issue(title) if row['kind'] == 'issue' and title else (None, title)
         if severity:
             confirm(db, me, row)
-        if row['by_user']:
-            raise Stop(tr('#%s 是用户的决定，不能替用户改写') % n)
-        new = _item(db, me, row['kind'], title, row['body'], row['task'], severity)
+        if row['by_user'] and not (by_user and (by or body)):
+            raise Stop(tr('#%s 是用户的决定，不能替用户改写。用户自己改了主意，才加 --user，用 --body 写他的原话') % n)
+        if by and (by <= n or not item(db, by)['kind'] == row['kind'] == 'decision'
+                   or item(db, by)['by_user'] < row['by_user']):
+            raise Stop(tr('#%s 不能取代 #%s：两条都得是决定，新的记得更晚，用户定的只能由用户定的取代') % (by, n))
+        new = by or _item(db, me, row['kind'], title, body or row['body'], row['task'], severity,
+                          by_user or row['by_user'])
         db.execute("UPDATE items SET state = 'closed', closed = ?, replaced_by = ? WHERE id = ?",
                    (now(), new, n))
         if row['task']:
             settle(db, me, row['task'])
-    return new
+    return new, row

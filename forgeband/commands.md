@@ -46,7 +46,7 @@
 - item bounce：看过了，没修好，退回去
 - item dispute：谈不拢，两边各写一句理由
 - item decide：两边都写过了，由负责人定
-- item replace：换个写法，旧的那条作废
+- item replace：用新的取代旧的，旧的原文留着；你定的只有你改主意才能换
 - item close：关掉一条
 
 # 几个项目共用的设备

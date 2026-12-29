@@ -853,6 +853,7 @@ function side() {
   if (a.said > (read[key] || 0)) { read[key] = a.said; keep("read", read); }
 }
 const facts = rows => h("dl", "", rows.filter(r => r[1] && r[1].length !== 0).map(([k, v]) => [h("dt", "", k), h("dd", "", v)]));
+const those = (p, all) => all.map(i => h("div", "", button(i.title, () => show({ project: p.path, item: i.id }), "link"), h("span", "small", "　" + i.stand)));
 const link = (p, t, since) => h("div", "", button(t.title, () => show({ project: p.path, task: t.id }), "link"), h("span", "small", "　" + [t.stand, since && span(since)].filter(Boolean).join(T("，"))));
 function agent(p, a) {
   $("whose").replaceChildren(face(a.name), a.name);
@@ -879,7 +880,7 @@ function item(p, i) {
   $("whose").textContent = i.title;
   $("line").placeholder = T("哪里没做好？写给做它的 AI");
   return [h("div", "now", mark(i.mood), i.stand), i.body ? h("section", "", h("div", "said", i.body)) : null,
-    facts([[T("哪一类"), i.kind], [T("谁记的"), [face(i.who), i.who, i.user && T("，你亲口定的")]], [T("记下"), clock(i.at)], [T("做完"), i.closed && clock(i.closed)], [T("谁来做"), i.by && link(p, i.by)], [T("花了多少"), took(i.took).join(" · ")], [T("记在"), i.task && link(p, i.task)]]),
+    facts([[T("现在是"), those(p, i.swaps[0])], [T("取代了"), those(p, i.swaps[1])], [T("哪一类"), i.kind], [T("谁记的"), [face(i.who), i.who, i.user && T("，你亲口定的")]], [T("记下"), clock(i.at)], [i.swaps[0].length ? T("被取代") : T("做完"), i.closed && clock(i.closed)], [T("谁来做"), i.by && link(p, i.by)], [T("花了多少"), took(i.took).join(" · ")], [T("记在"), i.task && link(p, i.task)]]),
     i.says.length ? h("section", "", h("h3", "", T("后来")), i.says.map((s, n) => event("item" + p.path + i.at + "/" + n, "note", s.who, "", clock(s.at), s.body)).reverse()) : null];
 }
 function cost(t, who) {      // a line for each model at each strength; whose it is stands above its first
@@ -905,7 +906,7 @@ function task(p, t) {
   const story = t.story.map((e, i) => event(at + i, SIGNS[e.sign] || "note", e.what, e.who, clock(e.at), e.body)).reverse();
   return [h("div", "now", mark(t.mood), [t.stand, t.main].filter(Boolean).join(T("，"))),
     facts([[t.stand === T("已关闭") ? T("谁做的") : T("负责人"), t.owner && who(t.owner)], [T("在等谁"), t.waits.map(w => h("div", "", who(w)))], [T("风险"), t.risk === T("一般") ? "" : t.risk],
-      [T("属于"), t.near.filter(n => n.whole).map(n => link(p, n))], [T("分成了"), t.near.filter(n => !n.whole).map(n => link(p, n))], [T("要做的"), t.does.map(i => h("div", "", button(i.title, () => show({ project: p.path, item: i.id }), "link"), h("span", "small", "　" + i.stand)))]]),
+      [T("属于"), t.near.filter(n => n.whole).map(n => link(p, n))], [T("分成了"), t.near.filter(n => !n.whole).map(n => link(p, n))], [T("要做的"), those(p, t.does)]]),
     t.body ? h("section", "", h("h3", "", T("要求")), t.body.length < 160 ? h("div", "said", t.body)
       : fold(at + "body", "", h("summary", "", h("div", "peek chevron", h("span", "cut", t.body.split("\n")[0]))), h("div", "said", t.body), false)) : null,
     left.length ? h("section", "", h("h3", "", T("没解决的")), left.map(issue)) : null,

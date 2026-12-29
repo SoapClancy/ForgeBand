@@ -530,11 +530,21 @@ class Script(unittest.TestCase):
             T.hide(); card(3).click(); settle(); same([id("whose").textContent.includes(A.name), id("talk").hidden], [true, false]);      // its talk has it in full
             T.hide(); all.sent[0].to.pop(); refresh(data([p(all)])); same([card(3).className, card(3).tag], ["card", "div"]);      // nobody there who has it""")
 
+    def test_from_what_was_replaced_to_what_stands(self):
+        self.js("""
+            refresh(data([p({})]));
+            let n = 20;
+            const see = swaps => { globalThis.item = { title: "用蓝色", body: "", stand: "已经被新的取代", mood: "note", kind: "决定", who: "claude-a", user: true, state: "closed", at: NOW, closed: NOW, task: null, by: null, says: [], swaps }; T.show({ project: "/p", item: n++ }); settle(); return id("facts").querySelectorAll("dt").map(x => x.textContent).filter(x => ["现在是", "取代了", "被取代", "做完"].includes(x)); };
+            same(see([[], []]), ["做完"]); same(see([[], [{ id: 4, title: "用黄色", stand: "" }]]), ["取代了", "做完"]);
+            same(see([[{ id: 9, title: "用红色", stand: "" }], []]), ["现在是", "被取代"]);
+            id("facts").querySelectorAll("button").find(b => b.textContent === "用红色").click(); settle();
+            same(globalThis.asked.split("item=")[1], "9");""")
+
     def test_the_user_says_whether_it_is_done(self):
         self.js("""
             const all = { kept: { "等确认": [{ id: 5, title: "换门", wait: "等你确认", at: NOW }, { id: 6, title: "擦窗", wait: "等 claude-a 确认", at: NOW }] } };
             refresh(data([p(all)]));
-            const it = more => ({ title: "换门", body: "", stand: "等你确认", mood: "wait", kind: "待办", who: "claude-a", user: true, state: "fixed", at: NOW, closed: null, task: null, by: { id: 7, title: "打扫", stand: "已关闭" }, says: [], ...more });
+            const it = more => ({ title: "换门", body: "", stand: "等你确认", mood: "wait", kind: "待办", who: "claude-a", user: true, state: "fixed", at: NOW, closed: null, task: null, by: { id: 7, title: "打扫", stand: "已关闭" }, says: [], swaps: [[], []], ...more });
             const see = (i, more) => { globalThis.item = it(more); T.show({ project: "/p", item: i }); settle(); return ["reply", "done", "undone", "talk"].map(x => id(x).hidden); };
             const sends = () => id("reply").querySelector(".go").hidden;
             same(see(6, { user: false }), [true, true, true, true]); same(see(6, { state: "open" }), [true, true, true, true]);

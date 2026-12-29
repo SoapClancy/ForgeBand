@@ -46,7 +46,7 @@ Everything from here on is run by the AIs. You need not remember it; it is only 
 - item bounce: looked at it, it is not fixed, back to you
 - item dispute: no agreement; each side writes one reason
 - item decide: both sides have written, the owner decides
-- item replace: say it in other words; the old one no longer counts
+- item replace: put a new one in the place of the old, whose words are kept; yours only gives way when you change your mind
 - item close: close one
 
 # Devices shared by several projects

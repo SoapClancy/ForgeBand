@@ -30,7 +30,9 @@ class Remarks(Case):
         self.assertEqual([lines[0], lines[2], lines[4], lines[7]], [
             '没修好的（1）', '等确认的（1）', '待办（2）', '决定（1）'])
         self.assertEqual([lines[1], lines[5], lines[6], lines[8]], ['门卡住', '加窗', '加门铃', '用蓝色'])
-        self.assertIn('没关闭的条目：没修好的 1、等确认的 1、待办 2、决定 1（5）\n- #3', self.b.run('state'))
+        page = self.b.run('state')      # what was decided has a place of its own
+        self.assertIn('没关闭的条目：没修好的 1、等确认的 1、待办 2（4）\n- #3', page)
+        self.assertRegex(page, '现在有效的决定 1 条.*\n- #1 ')
         self.assertNotIn('没修好的', self.b.run('item', 'list', '--all'))
 
     def test_a_letter_is_printed_whole_only_once(self):

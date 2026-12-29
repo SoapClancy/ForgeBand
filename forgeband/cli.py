@@ -26,7 +26,7 @@ def notes(agent, as_name, root):
 
 def pages(agent, text):
     """Some apps leave out the middle of what a command prints: then it comes in pieces."""
-    most, out = people.adapter(agent).MOST, ['']
+    most, out = agent and people.adapter(agent).MOST, ['']
     for line in text.split('\n'):
         if most and out[-1] and len((out[-1] + line).encode()) > most:
             out.append('')
@@ -480,6 +480,13 @@ def c_review(db, c):
 
 def c_item(db, c):
     a, do = c.a, c.a.do
+    if do == 'list' and a.kind:
+        some = pages(c.me, '\n'.join(view.items(
+            db, c.me, "SELECT * FROM items WHERE kind = ? AND (? OR state != 'closed') ORDER BY id"
+            ' DESC', work.key(work.KIND, a.kind, tr('类别')), a.all, whole=True)) or tr('没有条目'))
+        n = min(max(a.part or 1, 1), len(some))
+        return print(some[n - 1].strip('\n') + (n < len(some)) * (tr(
+            '\n还没完，接着看：band item list %s %d') % (a.kind, n + 1) + ' --all' * a.all))
     if do == 'list':
         some = [('', view.items(db, c.me, 'SELECT * FROM items ORDER BY id'))] if a.all else [
             (tr('%s（%d）') % (h, len(x)) + '\n', x) for h, x in view.heaps(db, c.me)]
@@ -490,12 +497,17 @@ def c_item(db, c):
         if i and view.secret(db, c.me, i):
             raise Stop(tr(view.SECRET))
         print('\n'.join((view.item_line(db, i), i['title'], i['body'] or '')) if i else tr('没有这条'))
+        old = ['#%d' % r[0] for r in rows(db, 'SELECT id FROM items WHERE replaced_by = ?', a.id)]
+        if old:
+            print(tr('取代了 %s') % tr('、').join(old))
         for s in rows(db, 'SELECT * FROM says WHERE item = ? ORDER BY id', a.id):
             print(tr('%s：%s') % (people.name_of(db, s['agent']), s['body']))
         return
     if do == 'add':
         n = work.add_item(db, c.me, a.kind, a.title, text_of(a.body), a.task, a.user)
         print(tr('#%d 记下了') % n)
+        if a.user and work.item(db, n)['kind'] == 'decision':
+            print(tr('用户这是改了以前定的？旧的那条就运行：band item replace 旧编号 --by %d --user') % n)
     elif do == 'do':
         work.take_on(db, c.me, a.id, a.task)
         print(tr('接上了。任务 %d 审过关掉，它们跟着算做完') % a.task)
@@ -519,7 +531,11 @@ def c_item(db, c):
         work.close_item(db, c.me, a.id, a.text, a.user)
         print(tr('#%d 关闭了') % a.id)
     elif do == 'replace':
-        print(tr('#%d 由 #%d 替代') % (a.id, work.replace_item(db, c.me, a.id, a.text)))
+        n, old = work.replace_item(db, c.me, a.id, a.text, text_of(a.body), a.by, a.user)
+        print(tr('#%d 由 #%d 替代') % (a.id, n))
+        if a.user:
+            print(tr('旧的写的是：%s\n里面还有效的，#%d 都写进去了吗？漏了就再换一次，写全。') % (
+                '\n'.join(filter(None, (old['title'], old['body']))), n))
 
 
 READING = {'state': 1, 'who': 1, ('task', 'list'): 1, ('task', 'show'): 1, ('item', 'list'): 1,
@@ -599,16 +615,20 @@ def parser():
     cmd('drop', tr('不做这个任务了'), ('id', num), ('summary', text), under=t)
     i = cmd('item', tr('问题、待办、功能、路线图、决定')).add_subparsers(
         dest='do', metavar=tr('做什么'), required=True)
-    cmd('list', tr('没关闭的'), ('--all', flag), under=i)
+    cmd('list', tr('没关闭的'), ('kind', {'nargs': '?', 'help': tr('只看一类，例如 决定：标题写全，新的在前')}),
+        ('part', dict(num, nargs='?', help=tr('第几段，太长才分段'))), ('--all', flag), under=i)
     cmd('show', tr('看一条'), ('id', num), under=i)
     cmd('add', tr('记一条'), ('kind', {}), ('title', {}), ('--body', text), ('--task', num),
         ('--user', dict(flag, help=tr('用户亲口定的'))), under=i)
     cmd('do', tr('说明由哪个任务做'), ('id', dict(num, nargs='+')), ('--task', dict(num, required=True)),
         under=i)
     for name, about in (('undo', tr('这次没做，放回去')), ('fixed', tr('修好了')), ('bounce', tr('没修好')),
-                        ('replace', tr('换个写法')), ('dispute', tr('谈不拢，写一句')),
+                        ('dispute', tr('谈不拢，写一句')),
                         ('decide', tr('双方写过以后，负责人定'))):
         cmd(name, about, ('id', num), ('text', {}), under=i)
+    cmd('replace', tr('换个写法'), ('id', num), ('text', {'nargs': '?'}), ('--body', text),
+        ('--by', dict(num, help=tr('已经记过的新决定'))),
+        ('--user', dict(flag, help=tr('用户自己改了主意'))), under=i)
     cmd('close', tr('关闭'), ('id', num), ('text', {}), ('--user', flag), under=i)
     return p
 

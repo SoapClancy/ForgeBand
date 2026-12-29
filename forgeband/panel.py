@@ -203,10 +203,14 @@ def noted(db, i):
     t, by = one(db, 'SELECT * FROM tasks WHERE id = ?', i['task']), work.doer(db, i['id'])
     wait = waits(db, i)
     return dict({k: i[k] for k in ('title', 'body', 'closed', 'state')}, at=i['created'], stand=(
-        tr('换了个写法') if i['replaced_by'] else tr('做完了') if i['state'] == 'closed' else wait or (
+        tr('已经被新的取代') if i['replaced_by'] else tr('做完了') if i['state'] == 'closed' else wait or (
             tr('定下来的，一直有效') if i['kind'] == 'decision' else tr('还没做'))), mood={
-        'closed': 'ok', 'fixed': 'wait'}.get(i['state'], 'busy' if wait else 'note'),
-        user=bool(i['by_user']), kind=work.label(work.KIND, i['kind']),
+        'closed': 'note' if i['replaced_by'] else 'ok', 'fixed': 'wait'}.get(
+            i['state'], 'busy' if wait else 'note'),
+        user=bool(i['by_user']), kind=work.label(work.KIND, i['kind']), swaps=[[
+            {'id': r['id'], 'title': r['title'], 'stand': ''} for r in rows(
+                db, 'SELECT * FROM items WHERE %s = ?' % key, n)] for key, n in (
+                    ('id', i['replaced_by']), ('replaced_by', i['id']))],
         who=people.name_of(db, i['raiser']), task=t and job(db, t), by=by and job(db, by),
         says=[
             {'who': people.name_of(db, s['agent']), 'at': s['created'], 'body': s['body']}

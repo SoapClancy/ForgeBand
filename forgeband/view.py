@@ -130,9 +130,9 @@ def secret(db, me, i):
                 and work.hidden(db, me, work.task(db, i['task'])))
 
 
-def items(db, me, sql, *args):
-    return ['#%d %s' % (i['id'], tr(SECRET)) if secret(db, me, i) else item_line(db, i)
-            for i in rows(db, sql, *args)]
+def items(db, me, sql, *args, whole=False):
+    return ['#%d %s' % (i['id'], tr(SECRET)) if secret(db, me, i) else item_line(
+        db, dict(i, body=None) if whole else i, whole) for i in rows(db, sql, *args)]
 
 
 def item_line(db, i, whole=False):
@@ -145,6 +145,7 @@ def item_line(db, i, whole=False):
     tail += [tr('等提出的人确认')] if i['state'] == 'fixed' else []
     tail += [tr('有分歧')] if i['disputed'] else []
     tail += [tr('用户定的')] if i['by_user'] else []
+    tail += [tr('已经被 #%d 取代') % i['replaced_by']] if i['replaced_by'] else []
     return tr('#%d %s｜%s') % (i['id'], kind, tr('｜').join(
         [i['title'] if whole else short(i['title'])] + tail)) + (
             '\n' + i['body'] if whole and i['body'] else '')
@@ -153,7 +154,7 @@ def item_line(db, i, whole=False):
 HEAPS = '没修好的', '等确认的', '待办', '决定'
 ITEMS = "SELECT *, CASE WHEN state = 'fixed' THEN 1 WHEN kind = 'issue' THEN 0 WHEN kind =" \
         " 'decision' THEN 3 ELSE 2 END AS heap FROM items WHERE state != 'closed' ORDER BY heap," \
-        " severity IS NOT 'block', disputed DESC, id"
+        " severity IS NOT 'block', disputed DESC, CASE kind WHEN 'decision' THEN -id ELSE id END"
 TASKS = "SELECT * FROM tasks WHERE state NOT IN ('closed', 'dropped')" \
         ' ORDER BY coalesce(parent, id), id'
 
@@ -177,12 +178,15 @@ def page(db, root, me=None, after=''):
     events = [tr('%s %s：%s') % (
         base.clock(e['at']), people.name_of(db, e['agent']), short(e['body']))
               for e in rows(db, 'SELECT * FROM events ORDER BY id DESC LIMIT 6')]
-    open_ = heaps(db, me)
+    open_ = dict(heaps(db, me))
+    said = open_.pop(tr('决定'), [])      # the latest are always there, however long the rest is
     parts = [(tr('需要用户'), needs_user(db, team), 'band state'),
              (tr('谁在'), [team_line(v) for v in team], 'band who'),
              (tr('没关闭的任务'), tasks, 'band task list'),
-             (tr('没关闭的条目：') + tr('、').join('%s %d' % (h, len(x)) for h, x in open_),
-              sum((x for _, x in open_), []), 'band item list'),
+             (tr('现在有效的决定 %d 条，新的在前。这里没列全、你又没看过的，先看一遍：band item list 决定') % len(
+                 said), said[:8], None),
+             (tr('没关闭的条目：') + tr('、').join('%s %d' % (h, len(x)) for h, x in open_.items()),
+              sum(open_.values(), []), 'band item list'),
              (tr('你发出的，还没做完'), mine, None), (tr('最近'), events, None)]
     size = 40
     while True:
