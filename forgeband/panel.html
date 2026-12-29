@@ -220,7 +220,7 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 #ways p { margin: 0 4px 10px; } #ways .small { display: block; }
 #fill { display: flex; flex-wrap: wrap; gap: 12px 28px; } #fill label { display: flex; align-items: center; gap: 12px; max-width: 100%; white-space: nowrap; } #wish { flex: 1 1 100%; }
 #fill:has(#wish[hidden]):has(#folder[hidden]) { width: fit-content; }      /* no wider than what is in it */
-#fill select { min-width: 0; max-width: 260px; text-overflow: ellipsis; } #folder { flex: 1 1 320px; } #aim { flex: 1; }
+#fill select { min-width: 0; max-width: 260px; text-overflow: ellipsis; } #folder { flex: 1 1 320px; } #aim { flex: 1; resize: vertical; max-height: 60vh; }
 #fill select, #folder, #aim { min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: var(--ink); padding: 8px 12px; font: inherit; }
 .words { border-top: 1px solid var(--line); padding: 12px 0; display: flex; gap: 12px; align-items: flex-start; } .words details { flex: 1; min-width: 0; } .words .foot { flex: none; max-width: 100%; margin: 0; }
 .words summary { cursor: pointer; } .words summary .small { display: block; } .words summary .small::first-letter { text-transform: uppercase; } #texts section { margin-top: 32px; } #texts h3 { font-size: 16px; color: var(--ink); }
@@ -322,7 +322,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     <div class="box" id="fill">
       <label>哪个项目 <select id="where"></select></label><input id="folder" aria-label="项目文件夹" placeholder="项目文件夹的完整路径，例如 /Users/…/我的项目" autocomplete="off" spellcheck="false" hidden>
       <label id="whoever">接替谁 <select id="who"></select></label>
-      <label id="wish">要做什么 <textarea id="aim" rows="1" placeholder="会自动填进下面的话里"></textarea></label>
+      <label id="wish">要做什么 <textarea id="aim" rows="2" placeholder="会自动填进下面的话里"></textarea></label>
     </div>
     <div id="texts"></div>
   </div>
