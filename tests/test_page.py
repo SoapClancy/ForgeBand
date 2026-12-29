@@ -654,6 +654,13 @@ class Script(unittest.TestCase):
             down(2, 10, 90); held(); to("pointermove", 10, 10); to("keydown"); same(names(), "chatgpt,claude,gemini");
             cards()[0].fire("keydown", { key: "ArrowRight", altKey: true }); same(names(), "claude,chatgpt,gemini");
             cards()[2].fire("keydown", { key: "ArrowUp", altKey: true }); same(names(), "claude,gemini,chatgpt");
+            same([cards()[0].tabIndex, !!cards()[0].dataset.key], [0, true]);
+            const tall = () => { const h = { claude: 140, chatgpt: 60, gemini: 40 }; let y = 0; cards().forEach(c => { const b = { left: 0, right: 380, top: y, bottom: y + h[c.dataset.account], height: h[c.dataset.account] }; y = b.bottom + 14; c.getBoundingClientRect = () => b; }); };
+            go("#/p"); show(X, Y, Z); tall(); cards()[0].fire("pointerdown", { button: 0, clientX: 20, clientY: 20, target: cards()[0] }); held();
+            const seen = []; for (let y = 20; y <= 240; y += 10) { to("pointermove", 20, y); seen.push(names()); }
+            to("pointerup", 20, 240); settle();
+            const swaps = seen.filter((s, i) => i && s !== seen[i - 1]).length;
+            same([swaps <= 2, names()], [true, "gemini,chatgpt,claude"]);
             go("#/q"); same(names(), "claude,chatgpt");""")
 
     def test_several_at_once_are_done(self):

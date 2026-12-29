@@ -483,7 +483,7 @@ function accounts(p, now) {      // what the chats of this project use up
         return gauge(windowName(w.minutes), over ? null : w.used, w.warn, w.full, words, (gone < 0 ? "" : T`竖线是时间：过了 ${gone}%。`) + T`预计 ${words}`, gone);
       }) : h("div", "gauge none", T("未知")));
     const save = () => { keep("accountOrder", { ...stored("accountOrder", {}), [p.path]: [...el.parentElement.children].map(c => c.dataset.account) }); draw(last, true); };
-    el.dataset.account = name;
+    el.dataset.account = name; el.tabIndex = 0; el.dataset.key = "account" + p.path + name;
     el.addEventListener("pointerdown", e => { if (!e.button && ![...el.querySelectorAll("button")].some(b => b.contains(e.target))) hold(el, e.clientX, e.clientY, save, true); });
     el.addEventListener("keydown", e => { const n = e.altKey && { ArrowUp: "previousElementSibling", ArrowLeft: "previousElementSibling", ArrowDown: "nextElementSibling", ArrowRight: "nextElementSibling" }[e.key]; if (n && el[n]) { e.preventDefault(); el[n][n === "previousElementSibling" ? "before" : "after"](el); save(); } });
     return el;
@@ -628,13 +628,13 @@ function arrange(p, tr) {      // those that a role hides stay where they are
 }
 function hold(el, fromX, fromY, save, twoD) {      // a click stays a click, and a quick pull marks text: it has to be held first
   const place = () => el.getBoundingClientRect(), middle = r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; };
-  let x = fromX, y = fromY, gx = 0, gy = 0;
+  let x = fromX, y = fromY, gx = 0, gy = 0, slots = [];
   const follow = () => {
     const h0 = place().height;
     el.style.transform = "";
     if (twoD) {
-      const kids = [...el.parentElement.children], at = kids.indexOf(el), hit = kids.find(r => { if (r === el) return false; const b = r.getBoundingClientRect(); return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom; });
-      if (hit) hit[at < kids.indexOf(hit) ? "after" : "before"](el);
+      const at = slots.findIndex(b => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom), rest = [...el.parentElement.children].filter(r => r !== el);
+      if (at >= 0) rest[at] ? rest[at].before(el) : el.parentElement.append(el);
       const b = place(); el.style.transform = `translate(${x - gx - b.left}px, ${y - gy - b.top}px)`;
     } else {
       const top = y - gy, end = top + h0;      // its own edge counts: a tall one would hide a low one
@@ -645,7 +645,8 @@ function hold(el, fromX, fromY, save, twoD) {      // a click stays a click, and
   };
   const wait = setTimeout(() => {
     if (!el.isConnected || !getSelection().isCollapsed) return done();
-    const b = place(); inHand = el; gx = fromX - b.left; gy = fromY - b.top; el.classList.toggle("held", true); document.body.classList.toggle("dragging", true); follow();
+    const b = place(); slots = twoD ? [...el.parentElement.children].map(c => c.getBoundingClientRect()) : [];
+    inHand = el; gx = fromX - b.left; gy = fromY - b.top; el.classList.toggle("held", true); document.body.classList.toggle("dragging", true); follow();
   }, 300);
   const move = e => { x = e.clientX ?? fromX; y = e.clientY ?? fromY; if (!inHand) { if (Math.hypot(x - fromX, y - fromY) > 5) done(); } else if (el.isConnected) follow(); else done(); };
   const drop = () => {
