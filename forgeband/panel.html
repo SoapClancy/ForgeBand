@@ -790,7 +790,7 @@ function cards(p, title, all) {      // each card opens in full
   const wait = all.filter(r => r.mine);
   const flip = button(open ? T("收起") : T("展开"), more(open ? 0 : 30), "", key);
   flip.setAttribute("aria-expanded", open);
-  return h("section", "kept", h("div", "head", h("h3", "", title), h("span", "small", all.length), wait.length > 1 ? button(T("这几条都做好了"), () => settled(p.path, wait), "", key + "/all") : null, all.length > 1 ? h("label", "small", T("排序"), pick) : null, all.length > 3 ? flip : null),
+  return h("section", "kept", h("div", "head", h("h3", "", title), h("span", "small", all.length), all.length > 1 ? h("label", "small", T("排序"), pick) : null, wait.length > 1 ? button(T("这几条都做好了"), () => settled(p.path, wait), "", key + "/all") : null, all.length > 3 ? flip : null),
     h("ul", "", few.map(r => card(p, r))), open && few.length < all.length ? button(T`显示更多，还有 ${all.length - few.length} 条`, more(many + 30), "bare", key + "/more") : null);
 }
 function kept(p, now) {
