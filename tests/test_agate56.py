@@ -16,7 +16,7 @@ class Edges(old.OwnFixes):
     def test_reclaim(self):
         a,b=self.begin('甲'),self.begin('乙')
         i=self.note(self.a,'待办','修甲')
-        self.a.run('item','fixed',i,'已修')
+        self.a.run('item','fixed',i,'已修','--task',a)
         self.later(10)
         self.a.run('task','release',a,'稍后接着做')
         self.a.run('task','claim',a)

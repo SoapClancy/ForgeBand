@@ -541,33 +541,15 @@ def close(db, me, i, summary, drop=False):
         elif whole:
             settle(db, me, whole['id'])
         done, left = ([], []) if drop else finish(db, me, i)
-        return done + own_fixes(db, me), left
+        tell_raisers(db, me, rows(db, "SELECT * FROM items WHERE state = 'fixed' AND ? IN (task, "
+                                  + DOES + ')', i))
+        return done, left
 
 
 def approved(db, i, since):
     """Was a version that was delivered after that approved, and is it the one that counts?"""
     return bool(one(db, "SELECT 1 FROM candidates c JOIN reviews r ON r.candidate = c.id WHERE"
                         " verdict = 'ok' AND task = ? AND live AND c.created >= ?", i, since))
-
-
-def own_fixes(db, me):
-    """What one raised and fixed itself needs nobody to confirm it once it was seen to be reviewed:
-    each task it had in hand when it said so, from its first claim on, is closed with an approval
-    of a version delivered after that. Without that proof it waits, as does what the user wants."""
-    out = []
-    for i in rows(db, 'SELECT items.id, raiser, s.created FROM items JOIN says s ON s.id = (SELECT'
-                      ' max(id) FROM says WHERE item = items.id) AND s.agent = raiser WHERE state ='
-                      " 'fixed' AND NOT by_user AND NOT disputed AND " + DOES + ' IS NULL AND NOT'
-                      ' EXISTS (SELECT 1 FROM tasks t WHERE t.id = items.task AND t.state NOT IN'
-                      " ('closed', 'dropped'))"):
-        had = rows(db, 'SELECT id, state FROM tasks JOIN authors ON task = id WHERE agent = ?1 AND'
-                       ' at <= ?2 AND (closed IS NULL OR closed >= ?2)', i['raiser'], i['created'])
-        if had and all(t['state'] == 'closed' and approved(db, t['id'], i['created']) for t in had):
-            db.execute("UPDATE items SET state = 'closed', closed = ? WHERE id = ?",
-                       (now(), i['id']))
-            tell(db, me, i['id'], tr('自己提、自己修的，当时手上的任务都审完关了，跟着关'), 'item')
-            out.append(i['id'])
-    return out
 
 
 # ---- which task does an item: a note on both says so, and the last one counts
@@ -628,9 +610,12 @@ def finish(db, me, i):
         n = row['id']
         if row['state'] == 'closed' or row['disputed']:
             continue
-        seen = approved(db, i, one(db, 'SELECT max(created) FROM says WHERE item = ?', n)[0])
+        last = one(db, 'SELECT * FROM says WHERE item = ? ORDER BY id DESC', n)
+        # who said that it is fixed named the task: so it is in what was delivered there
+        seen = approved(db, i, 0 if row['state'] == 'fixed' else last['created'])
         try:
-            other = seen and _close(db, me, n, tr('任务 %d 做完了，也审过了') % i)
+            other = seen and _close(db, me, n, tr('任务 %d 做完了，也审过了') % i,
+                                    own=last['agent'] == row['raiser'])
         except Stop:
             seen = False
         if seen:
@@ -650,7 +635,7 @@ def answered(db, n, good, text):
     goes to who did it, and no task does it until one says so again."""
     user, row = {'id': None}, item(db, n)
     if row['state'] != 'fixed' or not row['by_user']:
-        raise Stop(tr('这条现在不是在等你确认，刷新看看'))
+        raise Stop(tr('#%d 现在不是在等你确认，刷新看看') % n)
     if good:
         other = _close(db, user, n, tr('：').join(x for x in (tr('看过了，做好了'), text) if x), True)
         if other:
@@ -706,12 +691,64 @@ def item(db, n):
     return row
 
 
-def fixed(db, me, n, text):
+def fixed(db, me, n, text, i=None):
+    """Says in which task it was fixed, so that it is closed with that one. Returns the task, and
+    whether it is closed already. Nobody works that out from what was in hand at the time."""
     with tx(db):
-        if item(db, n)['state'] != 'open':
+        row = item(db, n)
+        if row['state'] != 'open':
             raise Stop(tr('#%s 已经标成修好了，等提出的人确认') % n)
+        mine = [t['id'] for t in rows(db, "SELECT id FROM tasks WHERE owner = ? AND state IN"
+                                          " ('doing', 'delivered')", me['id'])]
+        t = task(db, i) if i else doer(db, n)
+        if t and (t['state'] == 'dropped' or i and not wrote(db, me['id'], i)):
+            raise Stop(tr('任务 %d 不是你做的，或者没做成') % t['id'])
+        named, its = i, row['task'] and task(db, row['task'])
+        i = t['id'] if t else row['task'] if row['task'] in mine else mine[0] if len(
+            mine) == 1 and (not its or its['state'] in ('closed', 'dropped')) else None
+        c = i and task(db, i)['state'] == 'delivered' and live(db, i)
+        if c and not named and not any(r['verdict'] == 'change' for r in verdicts(db, c)):
+            raise Stop(tr('任务 %d 已经交付了 %s：里面已经有它，就加 --task %d；还没有，就先交付新的') % (
+                i, (c['version'] or '')[:7], i))
+        if not i and not row['by_user'] and len(mine) > 1:
+            raise Stop(tr('你手上有任务 %s：写明在哪个里改好的，加 --task 编号') % tr('、').join(
+                map(str, mine)))
         db.execute("UPDATE items SET state = 'fixed' WHERE id = ?", (n,))
-        tell(db, me, n, tr('修好了：%s') % text, 'item')
+        db.execute('INSERT INTO says (item, task, agent, body, created) VALUES (?, ?, ?, ?, ?)',
+                   (n, i, me['id'], tr('修好了：%s') % text, now()))
+        if i and task(db, i)['state'] == 'closed':
+            finish(db, me, i)
+        row = one(db, 'SELECT * FROM items WHERE id = ?', n)
+        tell_raisers(db, me, [row])
+        return i, row['state'] == 'closed', i and (live(db, i) or {'version': None})['version']
+
+
+def tell_raisers(db, me, found):
+    """Once no review will show it to them any more: one letter each."""
+    some = {}
+    for row in found:
+        by = {row['task'], (doer(db, row['id']) or {'id': None})['id']} - {None}
+        who = confirmer(db, row)
+        if row['state'] == 'fixed' and not row['by_user'] and who and who != me['id'] and all(
+                task(db, i)['state'] in ('closed', 'dropped') for i in by):
+            some.setdefault(who, []).append(row)
+    for who, found in some.items():
+        said = [one(db, 'SELECT body FROM says WHERE item = ? ORDER BY id DESC', r['id'])[0]
+                for r in found]
+        mail.post(db, me['id'], [who], 'ask', tr(
+            '你提的，说是修好了，看一眼：\n%s\n对就 band item close 编号 "怎么核对的"，不对就 band item'
+            ' bounce 编号 "还差什么"') % '\n'.join('#%d %s\n%s' % (
+                r['id'], r['title'], x) for r, x in zip(found, said)))
+
+
+def to_check(db, me):
+    """What waits for this one to say that it is done, and what no task will close any more."""
+    def its(r):
+        who = confirmer(db, r)
+        return who == me['id'] or who is None and (
+            not r['task'] or may_review(db, me['id'], r['task']))
+    return [r['id'] for r in rows(db, "SELECT * FROM items WHERE state = 'fixed' AND NOT by_user"
+                                      ' AND NOT disputed AND NOT ' + RUNS) if its(r)]
 
 
 def confirmer(db, row):
@@ -785,12 +822,12 @@ def close_item(db, me, n, why, by_user=False):
             settle(db, me, i)
 
 
-def _close(db, me, n, why, by_user=False):
+def _close(db, me, n, why, by_user=False, own=False):
     """Whoever raised an issue confirms it is gone; a user's decision only ends by the user."""
     row = item(db, n)
     if row['by_user'] and not by_user:
         raise Stop(tr('#%s 是用户的决定，只有用户说了才能关（加 --user）') % n)
-    if row['kind'] == 'issue' and not by_user:
+    if row['kind'] == 'issue' and not by_user and not own:
         confirm(db, me, row)
     db.execute("UPDATE items SET state = 'closed', closed = ?, by_user = ? WHERE id = ?",
                (now(), by_user, n))

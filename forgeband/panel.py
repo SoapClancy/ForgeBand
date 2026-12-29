@@ -160,6 +160,9 @@ KEPT = {'等确认': "state = 'fixed'",      # in the order the page shows them
 
 def waits(db, i):
     """Who is at it, or has yet to say that it is done."""
+    t = i['state'] == 'fixed' and not i['by_user'] and work.doer(db, i['id'])
+    if t and t['state'] in ('doing', 'delivered'):
+        return tr('等任务 %d 审过') % t['id']
     if i['state'] == 'fixed':
         return tr('等你确认') if i['by_user'] else tr('等 %s 确认') % people.name_of(
             db, people.heir(db, i['raiser']))
@@ -505,7 +508,8 @@ def act(do, to, body):
                     if do == 'name' and every:
                         retitle(db, root, roots, body)
                     elif do in ('done', 'undone'):
-                        work.answered(db, to['item'], do == 'done', body)
+                        for n in to.get('items') or [to['item']]:      # all or none
+                            work.answered(db, n, do == 'done', body)
                     elif not ids and (do != 'continue' or not every):
                         continue
                     elif do == 'pass':
@@ -721,12 +725,15 @@ class Page(http.server.BaseHTTPRequestHandler):
             if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass', 'unsend',
                                  'done', 'undone'):
                 raise ValueError(ask['do'])
-            own = 'item' in to and 'agents' not in to
-            one_of = {'done': own, 'undone': own, 'name': len(to.get('agents', 'x')) == 1,
+            own = 'item' in to and 'agents' not in to and 'items' not in to
+            some = to.get('items')
+            many = isinstance(some, list) and some and all(type(n) is int for n in some) and not (
+                {'item', 'agents'} & set(to))
+            one_of = {'done': own or many, 'undone': own, 'name': len(to.get('agents', 'x')) == 1,
                       'unsend': len(to.get('agents', '')) == 1 and 'letter' in to}
-            if set(to) - {'project', 'agents', 'account', 'known', 'letter', 'item'} or not to.get(
-                    'project') and (ask['do'] != 'back' or 'agents' in to) or not one_of.get(
-                        ask['do'], True):
+            known = {'project', 'agents', 'account', 'known', 'letter', 'item', 'items'}
+            if set(to) - known or not to.get('project') and (
+                    ask['do'] != 'back' or 'agents' in to) or not one_of.get(ask['do'], True):
                 raise ValueError(tr('没说清是哪个项目的谁'))
             if not body and (ask['do'] in ('send', 'undone') or
                              ask['do'] == 'name' and 'agents' in to):

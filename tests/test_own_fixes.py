@@ -43,38 +43,61 @@ class OwnFixes(Case):
         self.assertIn('也跟着关了：#%d、#%d' % (own, todo), out)
         self.assertEqual(self.states(own, todo, other, user, still),
                          ['closed', 'closed', 'fixed', 'fixed', 'open'])
-        self.assertIn('跟着关', self.a.run('item', 'show', own))
+        self.assertIn('做完了，也审过了', self.a.run('item', 'show', own))
         self.b.run('item', 'close', other, '看过了')      # as before
 
-    def test_all_it_had_in_hand_must_be_done(self):
-        """Nobody can tell in which of them it was fixed."""
-        self.a.run('task', 'drop', self.begin('算了'), '不做了')      # long before
-        self.later(60)
-        early = self.begin('找毛病')
-        i = self.note(self.a, '问题', '一般：灯不亮', '--task', early)
-        self.end(early)
-        self.later(60)
-        one, two = self.begin('甲'), self.begin('乙')
-        self.a.run('item', 'fixed', i, '修了')
-        self.later(60)
-        late = self.begin('丙')      # that one it did not have yet
-        self.assertNotIn('跟着关了', self.end(one))
-        self.assertIn('跟着关了：#%d' % i, self.end(two))
-        self.assertEqual(self.states(i), ['closed'])
-        self.end(late)
-
-    def test_what_was_given_up_was_never_reviewed(self):
+    def test_it_says_in_which_task(self):
+        """Nobody works that out from what it had in hand: one that was dropped left it open."""
         one, two = self.begin('甲'), self.begin('乙')
         i = self.note(self.a, '问题', '一般：灯不亮')
-        self.a.run('item', 'fixed', i, '修了')
+        self.assertIn('--task', self.a.run('item', 'fixed', i, '修了', code=2))
+        self.assertEqual(self.states(i), ['open'])
+        self.assertIn('接下来交付的', self.a.run('item', 'fixed', i, '修了', '--task', two))
         self.a.run('task', 'drop', one, '不做了')
-        self.end(two)
-        self.assertEqual(self.states(i), ['fixed'])
+        self.assertIn('跟着关了：#%d' % i, self.end(two))
+
+    def test_said_only_after_the_task_was_closed(self):
+        t = self.begin('甲')
+        i, theirs = self.note(self.a, '待办', '擦窗'), self.note(self.b, '问题', '小：灯暗', '--task', t)
+        self.end(t)
+        self.b.run('inbox')
+        self.assertIn('#%d 关闭了' % i, self.a.run('item', 'fixed', i, '修了', '--task', t))
+        self.a.run('item', 'fixed', theirs, '亮了', '--task', t)
+        self.assertEqual(self.states(i, theirs), ['closed', 'fixed'])
+        out = self.b.run('inbox')      # nobody would have told it
+        self.assertIn('你提的，说是修好了', out)
+        self.assertIn('亮了', out)
+        self.b.run('item', 'close', theirs, '看过了')
+
+    def test_one_letter_for_all_that_a_closed_task_left(self):
+        t = self.begin('甲')
+        some = [self.note(self.b, '问题', '小：灯 %d 暗' % n, '--task', t) for n in range(3)]
+        for i in some:
+            self.a.run('item', 'fixed', i, '亮了')
+        self.end(t)
+        had = [r[0] for r in self.db().execute("SELECT body FROM messages WHERE body LIKE '你提的%'")]
+        self.assertEqual([[('#%d ' % i) in x for i in some] for x in had], [[True] * 3])
+
+    def test_only_who_worked_on_it_may_name_a_task(self):
+        t = self.begin('甲')
+        i = self.note(self.b, '待办', '擦窗')
+        self.b.run('item', 'fixed', i, '修了', '--task', t, code=2)
+        self.a.run('task', 'drop', t, '不做了')
+        self.a.run('item', 'fixed', i, '修了', '--task', t, code=2)
+
+    def test_end_names_what_waits_for_it(self):
+        i = self.note(self.a, '待办', '擦窗')
+        self.assertIn('等你核对', self.a.run('item', 'fixed', i, '修了'))
+        self.a.run('end')
+        self.assertIn('等你核对的 #%d' % i, self.a.run('end'))
+        self.assertNotIn('等你核对', self.b.run('end') + self.b.run('end'))
+        self.a.run('item', 'close', i, '看过了')
+        self.assertNotIn('等你核对', self.a.run('end'))
 
     def test_what_another_goes_on_with_is_waited_for(self):
         one, two = self.begin('甲'), self.begin('乙')
         i = self.note(self.a, '问题', '一般：灯不亮')
-        self.a.run('item', 'fixed', i, '修了')
+        self.a.run('item', 'fixed', i, '修了', '--task', one)
         self.a.run('task', 'release', one, '做到一半')
         self.end(two)
         self.assertEqual(self.states(i), ['fixed'])
@@ -109,7 +132,7 @@ class OwnFixes(Case):
         self.a.run('task', 'add', '改数据', '--risk', '高')
         self.a.run('task', 'claim', 1)
         t, i, v = self.begin('甲'), self.note(self.a, '待办', '擦窗'), self.commit('一')
-        self.a.run('item', 'fixed', i, '修了')
+        self.a.run('item', 'fixed', i, '修了', '--task', 1)
         self.a.run('deliver', 1, '--commit', v, '--to', self.b.name, '--note', '好了')
         self.b.run('review', 1, '--commit', v, '--ok', '--angle', '数据')      # one more is needed
         self.end(t)
@@ -127,11 +150,12 @@ class OwnFixes(Case):
         t, v = self.begin('甲'), self.commit('一')
         i = self.note(self.a, '待办', '擦窗')
         self.a.run('deliver', t, '--commit', v, '--note', '好了')
-        self.later(60)
-        self.a.run('item', 'fixed', i, '修了')
-        self.b.run('review', t, '--commit', v, '--ok')      # has not seen it
+        out = self.a.run('item', 'fixed', i, '修了', code=2)      # is it in there or not yet?
+        self.assertIn('已经交付了 %s' % v[:7], out)
+        self.assertIn(v[:7], self.a.run('item', 'fixed', i, '修了', '--task', t))
+        self.b.run('review', t, '--commit', v, '--ok')
         self.a.run('task', 'close', t, '好了')
-        self.assertEqual(self.states(i), ['fixed'])
+        self.assertEqual(self.states(i), ['closed'])
 
     def test_with_nothing_in_hand_it_waits(self):
         i = self.note(self.a, '问题', '一般：灯不亮')

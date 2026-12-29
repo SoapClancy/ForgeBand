@@ -282,6 +282,9 @@ def c_end(db, c):
     roles = set(people.roles_of(db, c.me['id']))
     more = work.spare(db, c.me, not roles or bool(roles - {'review', 'research'})) if go else []
     left += [tr('没人接的任务 %d 个（band task next）') % len(more)] * bool(more)
+    check = work.to_check(db, c.me)
+    left += [tr('说是修好了、等你核对的 %s（对就 band item close 编号 "怎么核对的"，不对就 band item bounce）')
+             % tr('、').join('#%d' % n for n in check)] * bool(check)
     print(tr('收工了，结束这一轮。') + (tr('没办完的：') + tr('、').join(left)) * bool(left) + (
         tr('。卡住的只停那一件：有哪件不用等人，就别停，接着做。') * bool(left and go)) + (
         held and tr('还占着 %s：用完了就先关掉、band device release，再结束；下一轮还要用就不用管。') % tr('、').join(
@@ -532,8 +535,13 @@ def c_item(db, c):
         work.put_back(db, c.me, a.id, a.text)
         print(tr('#%d 放回去了') % a.id)
     elif do == 'fixed':
-        work.fixed(db, c.me, a.id, a.text)
-        print(tr('#%d 等提出的人确认') % a.id)
+        i, over, version = work.fixed(db, c.me, a.id, a.text, a.task)
+        if i:
+            print(tr('算在任务 %d 里，看的是%s') % (i, tr('最后交付的 %s') % version[:7] if version else tr(
+                '接下来交付的版本')))
+        print((tr('#%d 关闭了') if over else tr('#%d 等你核对：对就 band item close') if not i and a.id
+               in work.to_check(db, c.me) else tr('#%d 等用户确认') if work.item(
+                   db, a.id)['by_user'] else tr('#%d 等任务审过关掉，或等提出的人确认')) % a.id)
     elif do == 'bounce':
         if work.bounce(db, c.me, a.id, a.text) >= 2:
             print(tr('第二次退回了。双方都没有新证据的话，各写一句：band item dispute %d "…"') % a.id)
@@ -640,7 +648,9 @@ def parser():
         ('--user', dict(flag, help=tr('用户亲口定的'))), under=i)
     cmd('do', tr('说明由哪个任务做'), ('id', dict(num, nargs='+')), ('--task', dict(num, required=True)),
         under=i)
-    for name, about in (('undo', tr('这次没做，放回去')), ('fixed', tr('修好了')), ('bounce', tr('没修好')),
+    cmd('fixed', tr('修好了'), ('id', num), ('text', {}), ('--task', dict(num, help=tr(
+        '在哪个任务里改好的：交付的版本里已经有它'))), under=i)
+    for name, about in (('undo', tr('这次没做，放回去')), ('bounce', tr('没修好')),
                         ('dispute', tr('谈不拢，写一句')),
                         ('decide', tr('双方写过以后，负责人定'))):
         cmd(name, about, ('id', num), ('text', {}), under=i)

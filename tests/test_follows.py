@@ -103,7 +103,7 @@ class Follows(Panel):
         self.deliver(1)
         self.later(60)
         self.link(1, late)      # nobody reviewed that
-        self.a.run('item', 'fixed', back, '换了')
+        self.a.run('item', 'fixed', back, '换了', '--task', 1)
         self.a.run('item', 'bounce', back, '还是旧的')
         self.a.run('task', 'close', 1, '好了')
         self.assertEqual(self.states(late, back), ['fixed', 'fixed'])

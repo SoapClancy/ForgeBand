@@ -217,7 +217,7 @@ dialog .end { display: flex; justify-content: flex-end; gap: 6px; }
 dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 #ways { max-height: 50vh; overflow: auto; margin-bottom: 14px; }
 #ways button { display: block; width: 100%; text-align: left; border-radius: 16px; padding: 10px 16px; margin-bottom: 8px; } #ways button::first-letter { text-transform: uppercase; }
-#ways p { margin: 0 4px 10px; } #ways .small { display: block; }
+#ways p { margin: 0 4px 10px; } #ways .small { display: block; } #ways label { display: flex; gap: 10px; align-items: baseline; padding: 7px 4px; } #ways label input { flex: none; }
 #fill { display: flex; flex-wrap: wrap; gap: 12px 28px; } #fill label { display: flex; align-items: center; gap: 12px; max-width: 100%; white-space: nowrap; } #wish { flex: 1 1 100%; }
 #fill:has(#wish[hidden]):has(#folder[hidden]) { width: fit-content; }      /* no wider than what is in it */
 #fill select { min-width: 0; max-width: 260px; text-overflow: ellipsis; } #folder { flex: 1 1 320px; } #aim { flex: 1; resize: vertical; max-height: 60vh; }
@@ -236,7 +236,7 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
   .models > div > div + div { border-left: 0; display: grid; grid-template-columns: 9em minmax(0, 1fr); padding-top: 0; } .models .of { display: inline; grid-row: 1 / 9; color: var(--soft); } .models [role="rowheader"] { padding-bottom: 10px; }
 }
 @media (max-width: 640px) { .words { flex-wrap: wrap; } .words details { flex-basis: 100%; } .words .foot { margin-left: auto; } }
-#sure { background: var(--bad); border-color: var(--bad); color: var(--page); }
+#sure { background: var(--bad); border-color: var(--bad); color: var(--page); } #sure.good { background: var(--ink); border-color: var(--ink); }
 #naming input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 999px; background: var(--page); padding: 8px 16px; }
 #naming p { margin: 8px 4px 16px; }
 #facts { padding: 10px 24px 18px; font-size: 14px; }
@@ -357,7 +357,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   <p class="small" id="refused" role="status"></p>
   <div class="end"><button type="button" class="bare" id="keep">取消</button><button type="submit">改好了</button></div>
 </form></dialog>
-<dialog id="asking" aria-labelledby="question"><h2 id="question"></h2><div id="ways"></div>
+<dialog id="asking" aria-labelledby="question"><h2 id="question"></h2><div id="ways"></div><p class="small" id="settling" role="status"></p>
   <div class="end"><button type="button" class="bare" id="never">取消</button><button type="button" id="sure">确认停下</button></div></dialog>
 <script nonce="{{KEY}}">
 "use strict";
@@ -722,9 +722,10 @@ function cards(p, title, all) {      // each card opens in full
   ["pointerdown", "keydown"].forEach(how => pick.addEventListener(how, () => { choosing = Date.now(); }));
   pick.addEventListener("blur", () => { choosing = 0; });
   pick.addEventListener("change", () => { choosing = 0; keep("sorts", { ...stored("sorts", {}), [title]: pick.value }); draw(last, true); });
+  const wait = all.filter(r => r.mine);
   const flip = button(open ? T("收起") : T("展开"), more(open ? 0 : 30), "", key);
   flip.setAttribute("aria-expanded", open);
-  return h("section", "kept", h("div", "head", h("h3", "", title), h("span", "small", all.length), all.length > 1 ? h("label", "small", T("排序"), pick) : null, all.length > 3 ? flip : null),
+  return h("section", "kept", h("div", "head", h("h3", "", title), h("span", "small", all.length), wait.length > 1 ? button(T("这几条都做好了"), () => settled(p.path, wait), "", key + "/all") : null, all.length > 1 ? h("label", "small", T("排序"), pick) : null, all.length > 3 ? flip : null),
     h("ul", "", few.map(r => card(p, r))), open && few.length < all.length ? button(T`显示更多，还有 ${all.length - few.length} 条`, more(many + 30), "bare", key + "/more") : null);
 }
 function kept(p, now) {
@@ -1032,7 +1033,7 @@ function ways(what) {      // only what would change something, and only in the 
 let warned = null;      // whom the user was told of: nobody else is stopped with them
 const count = way => (busy => busy ? T`${way.who.length} 个 AI，${busy} 个在干活` : T`${way.who.length} 个 AI`)(way.who.filter(a => a.mood === "busy").length);
 function question(words, ...kids) {
-  $("question").textContent = words; $("ways").replaceChildren(...kids); $("sure").hidden = !warned; $("sure").textContent = warned && warned.quit ? T("关掉") : T("确认停下");
+  $("question").textContent = words; $("settling").textContent = ""; $("ways").replaceChildren(...kids); $("sure").hidden = !warned; $("sure").disabled = false; $("sure").className = warned && warned.items ? "good" : ""; $("sure").textContent = warned && warned.quit ? T("关掉") : warned && warned.items ? T("都做好了") : T("确认停下");
   if (!$("asking").open) $("asking").showModal();
 }
 function warn(way, news) {
@@ -1041,6 +1042,17 @@ function warn(way, news) {
     ...way.who.map(a => h("p", "", face(a.name), a.name, a.mood === "busy" ? h("span", "small", T("在干活")) : null)),
     h("p", "small", T("只停这个项目里的。正在干的那一步做完才会停。之后你点「继续」，它们才会接着做。")));
   $("never").focus();      // a second Enter must not do it
+}
+function settled(project, some) {      // only what is listed here, whatever comes in meanwhile
+  const items = new Set(some.map(r => r.id));
+  warned = { project, items };
+  question(T`这 ${some.length} 条都做好了？`, h("p", "small", T("还没做好的去掉勾，它们留在「等确认」里。")), h("div", "checks", some.map(r => {
+    const tick = h("input");
+    tick.type = "checkbox"; tick.checked = true;
+    tick.addEventListener("change", () => { items[tick.checked ? "add" : "delete"](r.id); $("sure").disabled = !items.size; });
+    return h("label", "", tick, h("span", "", `#${r.id} ${r.title}`));
+  })));
+  $("never").focus();
 }
 function ask(what) {
   const some = ways(what), take = way => what === "stop" ? warn(way) : ($("asking").close(), act(what, way.to, "", $("said")));
@@ -1053,6 +1065,7 @@ for (const what of ["stop", "continue"]) $(what).addEventListener("click", () =>
 $("never").addEventListener("click", () => $("asking").close());
 $("sure").addEventListener("click", () => {
   if (warned.quit) return $("asking").close(), act("quit", {}, "", $("closing"));
+  if (warned.items) return act("done", { project: warned.project, items: [...warned.items] }, "", $("settling")).then(ok => ok && $("asking").close());
   const way = ways("stop").find(w => w.id === warned.id && w.to.project === warned.to.project), known = warned.who.map(a => a.id);
   if (way && !way.who.every(a => known.includes(a.id))) return warn(way, T("刚刚名单变了，再看一眼。"));
   $("asking").close();

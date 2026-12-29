@@ -612,6 +612,23 @@ class Script(unittest.TestCase):
             same(see(5)[0], false); id("facts").querySelectorAll("button").find(b => b.textContent === "任务 7 打扫").click(); settle();
             same([id("whose").textContent, id("reply").hidden], ["任务 1 T", true]);""")
 
+    def test_several_at_once_are_done(self):
+        """What is listed counts: one can be left out, and what comes in meanwhile is not in it."""
+        self.js("""
+            const row = (i, mine) => ({ id: i, title: "事" + i, wait: "", kind: "待办", at: NOW - i, mine }), show = (...some) => refresh(data([p({ kept: { 等确认: some } })]));
+            const all = () => document.querySelectorAll("button").find(b => b.textContent === "这几条都做好了"), ticks = () => id("ways").querySelectorAll("input");
+            show(row(1, true), row(2, false)); same(!!all(), false);      // one of them opens and has its own button
+            show(row(1, true), row(2, false), row(3, true), row(4, true)); all().click(); settle();
+            same([id("asking").open, id("question").textContent, ticks().length, id("sure").textContent], [true, "这 3 条都做好了？", 3, "都做好了"]);
+            const flip = (n, on) => { ticks()[n].checked = on; ticks()[n].fire("change", {}); };
+            [0, 1, 2].forEach(n => flip(n, false)); same(id("sure").disabled, true);
+            flip(0, true); flip(2, true); same([id("sure").disabled, posts], [false, []]);
+            show(row(1, true), row(3, true), row(4, true), row(5, true));
+            click("sure"); same(posts.map(x => [x.do, x.to.project, [...x.to.items].sort()]), [["done", "/p", [1, 4]]]);
+            settle(); same(id("asking").open, false);
+            all().click(); settle(); click("never"); same([id("asking").open, posts.length], [false, 1]);
+            click("stop"); same([id("sure").textContent, id("sure").disabled], ["确认停下", false]);""")
+
     def test_what_has_a_number_starts_with_it(self):
         """A task and a noted item may have the same one: they never look alike."""
         self.js("""
