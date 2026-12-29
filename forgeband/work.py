@@ -802,6 +802,7 @@ def _close(db, me, n, why, by_user=False):
 def replace_item(db, me, n, title, body=None, by=None, by_user=False):
     """Items are never edited: a new one takes the place of the old, or for a decision one that is
     there already. What the user decided gives way only to what the user said later."""
+    title, body = ((x or '').strip() for x in (title, body))      # blanks are no words
     if bool(title) == bool(by):
         raise Stop(tr('写上新的说法；新的那条已经记过了，就只写 --by 它的编号'))
     with tx(db):

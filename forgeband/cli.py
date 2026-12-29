@@ -531,7 +531,7 @@ def c_item(db, c):
         work.close_item(db, c.me, a.id, a.text, a.user)
         print(tr('#%d 关闭了') % a.id)
     elif do == 'replace':
-        n, old = work.replace_item(db, c.me, a.id, a.text, text_of(a.body), a.by, a.user)
+        n, old = work.replace_item(db, c.me, a.id, text_of(a.text), text_of(a.body), a.by, a.user)
         print(tr('#%d 由 #%d 替代') % (a.id, n))
         if a.user:
             print(tr('旧的写的是：%s\n里面还有效的，#%d 都写进去了吗？漏了就再换一次，写全。') % (

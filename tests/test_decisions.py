@@ -30,7 +30,8 @@ class Decisions(Case):
 
     def test_only_the_words_of_the_user_replace_what_the_user_decided(self):
         old = self.decide('名字叫甲', '--body', '用户：「就叫甲」')
-        for more in ((), ('--user',), ('--body', '我觉得乙好'), ('--user', '--body', '')):
+        for more in ((), ('--user',), ('--body', '我觉得乙好'), ('--user', '--body', ''),
+                     ('--user', '--body', ' \n\t\u3000')):
             said = self.b.run('item', 'replace', old, '名字叫乙', *more, code=2)
             self.assertIn('不能替用户改写', said)
             self.assertIn('--user', said)
@@ -70,6 +71,8 @@ class Decisions(Case):
         self.a.run('item', 'replace', old, '用黄色', '--by', new, '--user', code=2)
         self.a.run('item', 'replace', old, '--user', '--body', '「换」', code=2)
         self.a.run('item', 'replace', old, code=2)
+        self.a.run('item', 'replace', old, ' \u3000', '--user', '--body', '「换」', code=2)
+        self.a.run('item', 'replace', old, '-', '--user', '--body', '「换」', code=2, stdin=' \n')
         self.assertEqual(self.one("SELECT count(*), sum(state = 'open') FROM items")[:], (4, 4))
 
     def test_what_the_chats_agreed_on_gives_way_to_the_user(self):
