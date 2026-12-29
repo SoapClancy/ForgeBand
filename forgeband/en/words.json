@@ -55,7 +55,6 @@
 "%s 写过这个任务，不能审它。": "%s worked on this task and cannot review it.",
 "%s 刚刚又动了，先不接。": "%s has just moved again, so do not take over yet.",
 "%s 到点没续，后来又被别人打开了，可能是用户自己：它不再归你，别用也别关": "The time for %s was up, and later somebody else turned it on, perhaps the user: it is no longer yours, so do not use it and do not turn it off",
-"%s 回信": "an answer from %s",
 "%s 在两个文件夹里不是同一个提交：\n%s\n写完整的提交号。": "%s is not the same commit in the two folders:\n%s\nGive the full commit hash.",
 "%s 在做": "%s is on it",
 "%s 已用 %d%%": "%s: %d%% used",

@@ -198,6 +198,16 @@ class Script(unittest.TestCase):
             T.hide(); row("a").querySelector(".name").click(); settle(); same([now()[1], id("side").hidden], [["a"], false]);
             T.hide(); row("b").click(); refresh(data([proj("p", [both()[0]], work)])); same(now(), first);      // it left""")
 
+    def test_whose_answer_it_waits_for_is_in_the_picture(self):
+        self.js("""
+            const wrote = (letter, task, who) => ({ letter, task, who, text: "信" + letter });
+            const todo = (id, more) => Object.assign({ id, title: "任务" + id, parent: null, mood: "off", owner: "a", stand: "做到一半", waits: [] }, more);
+            refresh(data([proj("p", [agent(1, "a", { asked: [wrote(7, 1, "b"), wrote(8, null, "b"), wrote(8, null, "c"), wrote(9, 2, "b")] }), agent(2, "b"), agent(3, "c")],
+              { tasks: [todo(1), todo(2, { mood: "ok", stand: "通过了，等收尾" })] })]));
+            same(document.querySelectorAll(".job").map(j => [j.title, j.textContent.includes("等回信")]), [["任务1", true], ["任务2", false], ["信8", true], ["信9", true]]);
+            same(document.querySelectorAll(".node").length, 3);      // a, b once, and c
+            same(document.querySelectorAll("tr").find(r => r.querySelector(".name")).querySelector(".now").textContent.includes("手上 2 件"), true);""")
+
     def test_what_it_is_doing(self):
         self.js("""
             const hand = (text, more) => Object.assign({ job: null, text, who: "a", task: null, do: "在办来信", at: NOW }, more);

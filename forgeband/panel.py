@@ -262,7 +262,9 @@ def snapshot(db, root):
                 full=quota.line(quota.FULL, r['minutes']), **{
                     'pass': quota.passed(db, a, r)}) for r in v['quota']],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
-                      for t in v['doing']], 'hands': hands(db, v, colour == 'busy')})
+                      for t in v['doing']], 'hands': hands(db, v, colour == 'busy'),
+            'asked': [{'letter': o['letter'], 'task': o['task'], 'who': o['name'],
+                       'text': view.short(o['body'], 1500)} for o in v['asked']]})
     moods = {a['id']: a['mood'] for a in agents}
     disputes = [{'id': i['id'], 'title': i['title'], 'at': i['created'], 'says': [
         {'who': people.name_of(db, s['agent']), 'body': s['body']} for s in rows(

@@ -584,7 +584,7 @@ function row(p, a) {
   box.type = "checkbox"; box.checked = picked.has(key); box.dataset.key = "row" + key;
   box.setAttribute("aria-label", T`选 ${a.name}`);
   box.addEventListener("change", () => toggle([key]));
-  const first = h("td", "", box), it = a.hands.find(x => x.at), many = things(p, a).length;
+  const first = h("td", "", box), it = a.hands.find(x => x.at), many = things(p, a).filter(x => !x.sent).length;
   first.addEventListener("click", e => { e.stopPropagation(); if (e.target === first) toggle([key]); });
   const tr = h("tr", (box.checked ? "picked " : "") + (a === front(p) ? "shown" : ""), first,
     h("td", "", h("div", "named", face(a.name), button(a.name, e => { e.stopPropagation(); talkTo(p, a); }, "link name", "agent" + key))),
@@ -636,7 +636,7 @@ function picture(cls) {      // with a sheet behind it for the lines
 const chosen = {};      // whose picture the user wants to see, in each project: one at a time
 function front(p) {      // else whoever has a task, or at least something to do
   const team = p.agents.filter(seen), has = f => team.find(f);
-  return has(a => a.id === chosen[p.path]) || has(a => p.tasks.some(t => t.owner === a.name)) || has(a => a.hands.length || p.tasks.some(t => t.waits.includes(a.name)));
+  return has(a => a.id === chosen[p.path]) || has(a => p.tasks.some(t => t.owner === a.name)) || has(a => a.hands.length || (a.asked || []).length || p.tasks.some(t => t.waits.includes(a.name)));
 }
 function turnTo(p, a) {      // an open talk goes along
   chosen[p.path] = a.id;
@@ -647,9 +647,12 @@ function things(p, a) {      // what the row counts, and the picture shows
   const how = x => !x || !x.at ? "open" : a.mood === "busy" ? "busy" : "wait", its = t => a.hands.find(x => x.job === "review" && x.task === t.id);
   const task = (t, stand, on, mine) => ({ mood: mine ? t.mood : how(its(t)), text: t.title, no: t.id, took: took(t.took).join(" · "), stand, on, mine, part: t.parent, id: t.id, click: () => show({ project: p.path, task: t.id }) });
   const own = p.tasks.filter(t => t.owner === a.name), asked = p.tasks.filter(t => t.owner !== a.name && t.waits.includes(a.name));
-  return [...own.map(t => task(t, t.waits.length ? T("等审查") : t.stand, t.waits.length ? t.waits : t.mood === "wait" && t.stand === T("还没人审") ? [t.stand] : [], true)),
+  const whom = f => [...new Set((a.asked || []).filter(f).map(x => x.who))], sent = (a.asked || []).filter((x, i, all) => !own.some(t => t.id === x.task && t.mood !== "ok") && all.findIndex(y => y.letter === x.letter) === i);
+  const reply = t => t.waits.length || t.mood === "ok" ? [] : whom(x => x.task === t.id);
+  return [...own.map(t => reply(t).length ? task(t, T("等回信"), reply(t), true) : task(t, t.waits.length ? T("等审查") : t.stand, t.waits.length ? t.waits : t.mood === "wait" && t.stand === T("还没人审") ? [t.stand] : [], true)),
     ...asked.map(t => task(t, (its(t) || { do: T("等它审") }).do, t.owner ? [t.owner] : [])),
-    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, no: x.job && x.task, stand: x.do, on: [x.who], whole: "letter" + p.path + x.letter, click: () => { if (x.job) return show({ project: p.path, task: x.task }); const k = "letter" + p.path + x.letter; opened[k] = !opened[k]; draw(last, true); } }))];
+    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, no: x.job && x.task, stand: x.do, on: [x.who], whole: "letter" + p.path + x.letter, click: () => { if (x.job) return show({ project: p.path, task: x.task }); const k = "letter" + p.path + x.letter; opened[k] = !opened[k]; draw(last, true); } })),
+    ...sent.map(x => { const k = "letter" + p.path + x.letter; return { mood: "wait", text: x.text, no: x.task, stand: T("等回信"), on: whom(y => y.letter === x.letter), mine: true, sent: true, whole: k, click: () => { opened[k] = !opened[k]; draw(last, true); } }; })];
 }
 function map(p) {
   const a = front(p);

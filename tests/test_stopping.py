@@ -65,7 +65,7 @@ class Asked(Clicked):
 
     def test_the_one_who_waits_is_not_blamed(self):
         self.stops()
-        self.assertEqual(self.words(self.a), '在等：%s 回信' % self.x.name)
+        self.assertEqual(self.words(self.a), '在等：' + self.x.name)
         self.assertNotIn(self.a.name, self.needs())
 
     def test_when_the_other_is_back(self):
@@ -73,7 +73,7 @@ class Asked(Clicked):
         self.x.run('send', '--task', 2, '--to', self.b.name, '多大')
         self.b.run('usage', '5h:100:%d' % (self.t + 9000))
         self.stops(self.a, self.x)
-        self.assertRegex(self.words(self.x), self.b.name + '（额度用完，预计 .+ 恢复） 回信')
+        self.assertRegex(self.words(self.x), self.b.name + '（额度用完，预计 .+ 恢复）')
         self.assertNotIn('手上的事没做完', self.needs())
 
     def test_who_read_it_and_went_silent_is_named_instead(self):
@@ -96,6 +96,23 @@ class Asked(Clicked):
         self.a.run('done', self.one('SELECT max(id) FROM messages')[0])
         self.stops()
         self.assertIn(self.a.name, self.needs())
+
+    def test_a_letter_about_no_task(self):
+        """It has nothing in hand, but it does wait."""
+        self.a.run('task', 'drop', 1, '不做了')
+        self.a.run('send', '--to', self.x.name, '这个名字行不行')
+        self.stops()
+        self.assertEqual(self.words(self.a), '在等：' + self.x.name)
+        sent = {a['name']: a['asked'] for a in self.page()['agents']}[self.a.name][-1]
+        self.assertEqual([sent[k] for k in ('who', 'task', 'text')],
+                         [self.x.name, None, '这个名字行不行'])
+
+    def test_a_task_that_somebody_has_to_review(self):
+        self.x.run('inbox')
+        self.x.run('done', self.one('SELECT max(id) FROM messages')[0])
+        self.a.run('deliver', 1, '--commit', self.commit('x'), '--to', self.x.name, '--note', '好了')
+        self.stops()
+        self.assertEqual(self.words(self.a), '在等：' + self.x.name)
 
     def test_nobody_is_there_to_answer(self):
         self.x.run('leave', '满了')
