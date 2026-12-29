@@ -229,7 +229,7 @@ dialog h2 { margin: 2px 4px 14px; font-size: 17px; }
 .models > div { display: grid; grid-template-columns: 1.25fr repeat(3, minmax(0, 1fr)); } .models > div + div { border-top: 1px solid var(--line); }
 .models > div > div { padding: 14px 16px; } .models > div > div + div { border-left: 1px solid var(--line); } .models > :first-child { background: var(--hover); font-weight: 500; }
 .models .small { font-weight: 400; } .models [role="rowheader"] .small { display: block; margin-top: 2px; } .models .none { color: var(--faint); } .models .of { display: none; }
-.model + .model { margin-top: 12px; } .model b { font-weight: 500; } .model .rate { display: flex; align-items: center; gap: 9px; margin-top: 5px; color: var(--soft); font-size: 13px; } .model .meter { flex: 0 1 96px; }
+.model + .model { margin-top: 12px; } .model b { font-weight: 500; } .model .rate { display: flex; align-items: center; gap: 9px; margin-top: 5px; color: var(--soft); font-size: 13px; } .model .rate span { white-space: nowrap; } .model .meter { flex: 0 1 96px; }
 .words pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0 0; }
 @media (max-width: 820px) {
   .models > div { grid-template-columns: minmax(0, 1fr); } .models > :first-child, .models .none { display: none; } .models > div > div { padding: 10px 16px; }
