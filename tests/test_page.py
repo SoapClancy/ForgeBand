@@ -522,7 +522,7 @@ class Script(unittest.TestCase):
             refresh(data([p(all)]));
             same(document.querySelectorAll(".kept").map(x => x.querySelector("h3").textContent), ["有分歧", "等确认", "Requirements", "你最近发的"]);
             same([below(0), below(1)[0], below(2)[0].startsWith("决定，"), below(3)[0].includes("走了 看到了、")], [["甲：我", "乙：我"], "等你确认", true, true]);
-            globalThis.item = { title: "用蓝色", body: "和海一样", stand: "定下来的，一直有效", mood: "note", kind: "决定", who: "claude-a", user: true, at: NOW, closed: null, task: null, says: [{ who: "claude-b", at: NOW, body: "照做" }] };
+            globalThis.item = { title: "用蓝色", body: "和海一样", stand: "定下来的，一直有效", mood: "note", kind: "决定", who: "claude-a", user: true, at: NOW, closed: null, task: null, swaps: [[], []], says: [{ who: "claude-b", at: NOW, body: "照做" }] };
             card(2).click(); settle(); const said = id("facts").textContent;
             same(["和海一样", "一直有效", "claude-a，你亲口定的", "照做"].filter(x => !said.includes(x)), []);
             same([id("whose").textContent, id("talk").hidden, id("reply").hidden, said.includes("做完"), card(2).className], ["用蓝色", true, true, false, "card shown"]);
