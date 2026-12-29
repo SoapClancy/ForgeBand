@@ -203,10 +203,18 @@ class Script(unittest.TestCase):
             const wrote = (letter, task, who) => ({ letter, task, who, text: "信" + letter });
             const todo = (id, more) => Object.assign({ id, title: "任务" + id, parent: null, mood: "off", owner: "a", stand: "做到一半", waits: [] }, more);
             refresh(data([proj("p", [agent(1, "a", { asked: [wrote(7, 1, "b"), wrote(8, null, "b"), wrote(8, null, "c"), wrote(9, 2, "b")] }), agent(2, "b"), agent(3, "c")],
-              { tasks: [todo(1), todo(2, { mood: "ok", stand: "通过了，等收尾" })] })]));
+              { tasks: [todo(1), todo(2, { mood: "ok", stand: "审过了，等它自己收尾" })] })]));
             same(document.querySelectorAll(".job").map(j => [j.title, j.textContent.includes("等回信")]), [["任务1", true], ["任务2", false], ["信8", true], ["信9", true]]);
             same(document.querySelectorAll(".node").length, 3);      // a, b once, and c
             same(document.querySelectorAll("tr").find(r => r.querySelector(".name")).querySelector(".now").textContent.includes("手上 2 件"), true);""")
+
+    def test_approved_and_not_closed_waits_for_itself(self):
+        self.js("""
+            const one = more => { refresh(data([proj("p", [agent(1, "a", { mood: "wait", words: "在等：真机测试" }), agent(2, "b")], { tasks: [{ id: 5, title: "擦窗", parent: null, mood: "ok", owner: "a", stand: "审过了，等它自己收尾", waits: [], since: NOW - 720, why: null, ...more }] })])); return [document.querySelector(".job").textContent, document.querySelectorAll(".node").map(n => n.textContent)]; };
+            let [job, nodes] = one(); same([job.includes("12 分钟前审过"), job.includes("它说"), nodes], [true, false, ["a", "它自己在等：真机测试"]]);
+            [job] = one({ why: "等用户试过" }); same(job.includes("它说：等用户试过"), true);
+            globalThis.job = { owner: "a", stand: "审过了，等它自己收尾", mood: "ok", since: NOW - 720, why: "等用户试过" }; T.show({ project: "/p", task: 5 }); settle();
+            same(id("facts").textContent.includes("只差它自己收尾它说：等用户试过"), true);""")
 
     def test_what_it_is_doing(self):
         self.js("""

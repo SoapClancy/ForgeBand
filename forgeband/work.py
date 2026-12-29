@@ -64,6 +64,20 @@ def tell(db, me, i, text, about='task'):
                (i, me['id'], text, now()))
 
 
+def ripe(db, i):
+    """Tasks of this one that wait for nothing but its own closing: (task, since, why not yet).
+    Why is what it noted on the task after the last approval."""
+    out = []
+    for t in rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'delivered' ORDER BY id", i):
+        if not missing(db, t):
+            c = live(db, t['id'])
+            since = max([r['created'] for r in verdicts(db, c)] + [c['created']])
+            why = one(db, 'SELECT body FROM says WHERE task = ? AND item IS NULL AND agent = ? AND'
+                          ' created >= ? ORDER BY id DESC', t['id'], i, since)
+            out.append((t['id'], since, why and why[0]))
+    return out
+
+
 def settle(db, me, i):
     """The last obstacle may just have gone: then the owner has to hear that it can finish."""
     t = task(db, i)

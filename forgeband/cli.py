@@ -282,6 +282,7 @@ def c_end(db, c):
     roles = set(people.roles_of(db, c.me['id']))
     more = work.spare(db, c.me, not roles or bool(roles - {'review', 'research'})) if go else []
     left += [tr('没人接的任务 %d 个（band task next）') % len(more)] * bool(more)
+    left += unclosed(db, c)
     check = work.to_check(db, c.me)
     left += [tr('说是修好了、等你核对的 %s（对就 band item close 编号 "怎么核对的"，不对就 band item bounce）')
              % tr('、').join('#%d' % n for n in check)] * bool(check)
@@ -330,10 +331,16 @@ def c_done(db, c):
     print(tr('已处理'))
 
 
+def unclosed(db, c):
+    return [tr('审过了没收尾的任务 %d（现在就 band task close；还得等什么，就写明：band task note %d "在等…"）')
+            % (i, i) for i, _, why in work.ripe(db, c.me['id']) if not why]
+
+
 def c_wait(db, c):
     db.execute('UPDATE agents SET waiting = ?, waiting_until = ? WHERE id = ?',
                (c.a.what, now() + c.a.minutes * 60, c.me['id']))
     print(tr('记下了：在等「%s」，%d 分钟内不算你卡住。') % (c.a.what, c.a.minutes) if c.a.minutes else tr('好，不等了'))
+    print(*unclosed(db, c), sep='\n', end='\n' * bool(unclosed(db, c)))
 
 
 def c_watch(db, c):

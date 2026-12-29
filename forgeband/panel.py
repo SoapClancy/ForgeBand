@@ -134,13 +134,17 @@ def stand(db, t, moods=None):
             return mark, words, []
     if any(b['state'] == 'open' for b in stuck):
         return 'fix', tr('有问题没解决'), []
-    return ('ok', tr('通过了，等收尾'), []) if not left else (
+    return ('ok', tr('审过了，等它自己收尾'), []) if not left else (
         'wait', tr('等 %s 审') % tr('、').join(who) if who else tr('还没人审'), who)
 
 
 def job(db, t, moods=None):
     mark, words, waits = stand(db, t, moods)
-    return {'id': t['id'], 'title': t['title'], 'parent': t['parent'], 'mood': mark,
+    ripe = t['state'] == 'delivered' and mark == 'ok' and [
+        dict(since=at, why=why and view.short(why, 200))
+        for i, at, why in work.ripe(db, t['owner']) if i == t['id']]
+    return {**(ripe[0] if ripe else {}),
+            'id': t['id'], 'title': t['title'], 'parent': t['parent'], 'mood': mark,
             'owner': t['owner'] and people.name_of(db, t['owner']), 'stand': words, 'waits': waits}
 
 

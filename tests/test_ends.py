@@ -418,7 +418,14 @@ class Shown(Panel):
         self.x.run('review', 1, '--commit', self.first, '--ok')
         self.assertEqual(stand(), '有问题没解决')
         b.run('item', 'close', 1, '看错了')
-        self.assertEqual(stand(), '通过了，等收尾')
+        self.assertEqual(stand(), '审过了，等它自己收尾')
+        t = self.project_data()['tasks'][0]
+        self.assertEqual((t['waits'], t['why'], t['since'] > 0), ([], None, True))      # nobody else
+        self.assertIn('没收尾的任务 1', self.a.run('wait', '真机测试', 60))
+        self.assertIn('没收尾的任务 1', self.a.run('end') + self.a.run('end'))
+        self.a.run('task', 'note', 1, '在等真机测试')
+        self.assertEqual(self.project_data()['tasks'][0]['why'], '在等真机测试')
+        self.assertNotIn('没收尾', self.a.run('wait', '完了', 0) + self.a.run('end') + self.a.run('end'))
         b.run('task', 'add', '深色模式')
         b.run('task', 'drop', 2, '不要了')
         self.assertEqual(self.project_data()['steps'][0]['who'], b.name)
