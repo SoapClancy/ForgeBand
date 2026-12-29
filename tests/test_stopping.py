@@ -2,11 +2,12 @@
 import contextlib
 import os
 import re
+import sqlite3
 import unittest
 from unittest.mock import patch
 
 from util import Case
-from forgeband import base, panel, people
+from forgeband import base, mail, panel, people
 
 
 class Clicked(Case):
@@ -150,6 +151,31 @@ class Back(Clicked):
             db.execute('UPDATE agents SET wake_error = NULL')
         self.later(700)
         self.assertIn('看一下 ' + self.b.name, self.needs())
+
+
+class Lies(Clicked):
+    """The app took the call and did nothing with it: that is known, and only the user can help."""
+
+    def test_the_user_is_told_to_open_the_app(self):
+        self.x.run('end')
+        self.b.run('send', '--to', self.x.name, '看看')
+        with patch.object(people, 'lying', lambda a: self.t - 100 if a['name'] == self.x.name else None):
+            self.assertNotIn('打开一下', self.needs())      # it may only just begin
+        with patch.object(people, 'lying', lambda a: self.t - 200 if a['name'] == self.x.name else None):
+            self.assertEqual(self.needs(), '打开一下 %s 的应用：叫过它了，消息还排在应用里没取' % self.x.name)
+            self.assertEqual(self.words(self.x), '叫过了，它的应用还没取信')
+            with contextlib.closing(base.open_box(self.project)) as db:
+                self.assertFalse(mail.due(db, people.find(db, self.x.name)))      # not once more
+
+    def test_what_the_app_wrote_down(self):
+        from forgeband.adapters import chatgpt
+        with patch.object(chatgpt, 'HOME', self.folder('app')):
+            with contextlib.closing(sqlite3.connect(os.path.join(chatgpt.HOME, 'queue_1.sqlite'))) as db, db:
+                db.execute('CREATE TABLE queued_items (thread_id TEXT, created_at_ms INTEGER)')
+                db.execute("INSERT INTO queued_items VALUES ('s', 5000), ('s', 9000)")
+            self.assertEqual([chatgpt.lying('s'), chatgpt.lying('t')], [5, None])
+            os.remove(os.path.join(chatgpt.HOME, 'queue_1.sqlite'))
+            self.assertIsNone(people.adapters()['chatgpt'].ask('lying', 's'))      # nobody can tell
 
 
 class Lost(Clicked):

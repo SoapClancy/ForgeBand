@@ -14,6 +14,7 @@ from .adapters import generic
 from .base import Stop, note, now, one, rows, tr, tx
 
 IDLE = 600       # nothing moved for this long: the turn has probably died
+LIES = 180       # a call that its app has not handed on for this long needs the user
 GONE = 3600      # nothing for this long: work around this agent
 LISTEN = 60      # a listener that has not reported for this long is not there
 
@@ -305,6 +306,11 @@ def turn(db, agent):
     if busy and idle(db, agent) >= IDLE and not expected(agent):
         busy = None
     return busy, at if busy is not None else moved(agent)
+
+
+def lying(agent):
+    """Since when a call to it lies with its app, or None."""
+    return agent['session'] and adapter(agent).ask('lying', agent['session'].split(':', 1)[1])
 
 
 def changed(db, me):

@@ -123,6 +123,11 @@ def quota(session):
     return None
 
 
+def lying(session):
+    """Since when a call lies with its app that did not hand it on, or None."""
+    return None
+
+
 def cut(session):
     """Did its last turn die at a limit? Only if its own record says so."""
     return False

@@ -230,6 +230,8 @@ def due(db, agent):
     if agent['wake_claim'] and 0 <= now() - agent['wake_claim'] < CLAIM \
             or quota.until(db, agent):
         return False
+    if people.lying(agent):      # one more would only cost a turn more
+        return False
     if unread(db, agent['id']):
         if not agent['wake_sent']:      # not while it works, if somebody can still do it later
             return not people.turn(db, agent)[0] or not reachable(db, agent)

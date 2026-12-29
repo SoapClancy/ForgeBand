@@ -61,8 +61,10 @@ def agent_view(db, a):
     rang = not a['wake_error'] and now() - (a['wake_sent'] or 0) < people.IDLE
     fresh = tr('额度恢复了，等它接着做') if now() - quota.back(db, a) < quota.TURN + people.IDLE \
         else tr('刚叫过它，等它接着做') if rang else None
-    return {'agent': a, 'quiet': quiet, 'doing': doing, 'owes': owes, 'busy': busy, 'since': since,
-            'asked': letters, 'fresh': fresh, 'proven': bool(a['wake_ok']),
+    lies = busy is not True and people.lying(a)
+    lies = lies and now() - lies >= people.LIES
+    return {'agent': a, 'lies': lies, 'quiet': quiet, 'doing': doing, 'owes': owes, 'busy': busy,
+            'since': since, 'asked': letters, 'fresh': fresh, 'proven': bool(a['wake_ok']),
             'alone': people.apart(db, a['id']),
             'roles': [people.role_cards()[r][0] for r in people.roles_of(db, a['id'])
                       if r in people.role_cards()], 'unread': mail.unread(db, a['id']),
@@ -88,14 +90,20 @@ def needs_user(db, team, ago=ago):
         out.append((tr('点一下 %s：有信没读，但它收不到') if len(deaf) == 1 else
                     tr('点一下 %s：有信没读，但它们收不到')) % tr('、').join(
                         v['agent']['name'] for v in deaf))
-    tried = [v for v in busy if v['unread'] and v['agent']['wake_count'] >= mail.TRIES]
+    lies = [v for v in team if v['lies'] and not v['held'] and not v['paused']]
+    if lies:
+        out.append(tr('打开一下 %s 的应用：叫过它了，消息还排在应用里没取') % tr('、').join(
+            v['agent']['name'] for v in lies))
+    deaf = [v for v in deaf if v not in lies]
+    tried = [v for v in busy if v['unread'] and v['agent']['wake_count'] >= mail.TRIES
+             and v not in lies]
     if tried:
         out.append(tr('点一下 ') + tr('；').join(tr('%s：叫了 %d 次没反应%s') % (
             a['name'], a['wake_count'],
             a['wake_error'] and tr('（%s）') % short(a['wake_error']) or '')
             for a in (v['agent'] for v in tried)))
     for over, words in ((True, tr('停下 %s了，手上的事没做完')), (False, tr('%s没动静，可能在等你点允许'))):
-        idle = [v for v in busy if v['stuck'] and v not in deaf + tried and
+        idle = [v for v in busy if v['stuck'] and v not in deaf + tried + lies and
                 (v['busy'] is False) == over]
         if idle:
             out.append(tr('看一下 %s：') % tr('、').join(v['agent']['name'] for v in idle)

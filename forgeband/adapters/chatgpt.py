@@ -4,6 +4,7 @@ import functools
 import glob
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 
@@ -52,6 +53,15 @@ def wake(session, text):
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, str(e)[:200]
     return r.returncode == 0, r.stdout.decode('utf-8', 'replace').strip()[-200:]
+
+
+def lying(session):
+    """Since when a call lies in the app's queue. For a chat that it put away it takes none out."""
+    path = max(glob.glob(os.path.join(HOME, 'queue_*.sqlite')), key=os.path.getmtime)
+    with contextlib.closing(sqlite3.connect('file:%s?mode=ro' % path, uri=True, timeout=1)) as db:
+        at = db.execute('SELECT min(created_at_ms) FROM queued_items WHERE thread_id = ?',
+                        (session,)).fetchone()[0]
+    return at / 1000 if at else None
 
 
 def records(pattern):

@@ -60,6 +60,8 @@ def mood(v):
             v['busy'], ('lost', tr('不确定停没停')))
     if v['held']:
         return 'wait', tr('额度用完，预计 %s 回来') % base.clock(v['held'])
+    if v['lies']:
+        return 'bad', tr('叫过了，它的应用还没取信')
     if v['waiting']:
         return 'wait', tr('在等：') + view.short(v['waiting'], 90)
     if v['busy']:
