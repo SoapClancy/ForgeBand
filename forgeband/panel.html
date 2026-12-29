@@ -73,6 +73,8 @@ header { position: relative; display: flex; align-items: flex-start; gap: 6px; b
 /* how much is used: every column keeps its width, whatever the numbers are */
 #accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 14px 40px; margin-top: 18px; }
 .gauges h3 { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+#accounts .gauges { cursor: grab; border-radius: 14px; }
+#accounts .gauges.held { position: relative; z-index: 1; background: var(--page); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgb(0 0 0 / .16); }
 .gauges h3 button { padding: 0 9px; font-size: 13px; }
 .gauge { display: grid; grid-template-columns: 3.4em minmax(24px, 120px) 2.8em minmax(12.2em, 1fr); gap: 10px; align-items: center; min-height: 24px; color: var(--soft); font-size: 13px; }
 .gauge .meter { width: auto; }
@@ -466,19 +468,25 @@ function accounts(p, now) {      // what the chats of this project use up
     windowsOf(a.account);
     for (const w of a.quota) { const all = windowsOf(w.account), old = all.get(w.minutes); if (!old || w.at > old.at) all.set(w.minutes, w); }
   }
-  return [...found].map(([name, all]) => {      // under the name of a chat: the limit of its model alone, in this project
+  const own = stored("accountOrder", {})[p.path] || [], rank = name => own.indexOf(name) + 1 || 1e9;
+  return [...found].sort((a, b) => rank(a[0]) - rank(b[0])).map(([name, all]) => {      // under the name of a chat: the limit of its model alone, in this project
     const windows = [...all.values()].sort((a, b) => a.minutes - b.minutes), title = h("span", "cut", face(name), name);
     const to = p.agents.some(a => a.name === name) ? { account: name, project: p.path } : { account: name };
     title.title = name;
     const own = p.agents.filter(a => a.account === name || a.name === name), held = own.filter(a => near(a.quota.filter(w => w.account === name), now)), let_on = own.some(a => a.pass);
     const old = windows.filter(w => w.old).sort((a, b) => a.at - b.at)[0];      // the oldest speaks for all
-    return h("section", "gauges", h("h3", "", title, old ? h("span", "", old.old) : null, windows.some(w => w.resets > now && w.used >= w.full) ? button(T("已经恢复了"), () => act("back", to, "", $("said"))) : null,
+    const el = h("section", "gauges", h("h3", "", title, old ? h("span", "", old.old) : null, windows.some(w => w.resets > now && w.used >= w.full) ? button(T("已经恢复了"), () => act("back", to, "", $("said"))) : null,
       held.length ? passing(() => act("pass", { project: p.path, agents: held.map(a => a.id) }, "", $("said"))) : let_on ? h("span", "", T("已放行")) : null),
       windows.length ? windows.map(w => {
         const over = w.resets && w.resets <= now, words = !w.resets ? T("恢复时间未知") : over ? T("已过恢复时间") : T`${day(w.resets)} 恢复`;
         const gone = !w.resets || over ? -1 : Math.max(0, Math.round(100 - (w.resets - now) / w.minutes / 0.6));      // how much of its time
         return gauge(windowName(w.minutes), over ? null : w.used, w.warn, w.full, words, (gone < 0 ? "" : T`竖线是时间：过了 ${gone}%。`) + T`预计 ${words}`, gone);
       }) : h("div", "gauge none", T("未知")));
+    const save = () => { keep("accountOrder", { ...stored("accountOrder", {}), [p.path]: [...el.parentElement.children].map(c => c.dataset.account) }); draw(last, true); };
+    el.dataset.account = name;
+    el.addEventListener("pointerdown", e => { if (!e.button && ![...el.querySelectorAll("button")].some(b => b.contains(e.target))) hold(el, e.clientX, e.clientY, save, true); });
+    el.addEventListener("keydown", e => { const n = e.altKey && { ArrowUp: "previousElementSibling", ArrowLeft: "previousElementSibling", ArrowDown: "nextElementSibling", ArrowRight: "nextElementSibling" }[e.key]; if (n && el[n]) { e.preventDefault(); el[n][n === "previousElementSibling" ? "before" : "after"](el); save(); } });
+    return el;
   });
 }
 
@@ -597,7 +605,7 @@ function row(p, a) {
       it ? h("span", "small short doing", a.mood === "busy" || it.job !== "own" ? T`${it.do}：${""}` : "", it.job && it.task ? called("task", it.task, it.text) : it.text) : a.mood === "busy" ? h("span", "small short doing", a.away && a.away.length ? T`手上有 ${a.away.join(T("、"))} 的事` : T("没登记在做什么")) : null))));
   tr.title = T("点这一行，下面换成它的图；点名字，和它说话；按住再拖，换顺序");
   tr.dataset.id = a.id;
-  tr.addEventListener("pointerdown", e => { if (!e.button && !box.contains(e.target)) hold(p, tr, e.clientY); });
+  tr.addEventListener("pointerdown", e => { if (!e.button && !box.contains(e.target)) hold(tr, e.clientX ?? 0, e.clientY, () => arrange(p, tr)); });
   tr.addEventListener("keydown", e => {      // the same without a mouse
     const next = e.altKey && { ArrowUp: "previousElementSibling", ArrowDown: "nextElementSibling" }[e.key];
     if (!next) return;
@@ -618,26 +626,33 @@ function arrange(p, tr) {      // those that a role hides stay where they are
   keep("order", { ...stored("order", {}), [p.path]: all.map(id => id || shown.shift()) });
   draw(last, true);
 }
-function hold(p, tr, from) {      // a click stays a click, and a quick pull marks text: it has to be held first
-  const place = () => tr.getBoundingClientRect(), middle = r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; };
-  let y = from, grip = 0;
+function hold(el, fromX, fromY, save, twoD) {      // a click stays a click, and a quick pull marks text: it has to be held first
+  const place = () => el.getBoundingClientRect(), middle = r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; };
+  let x = fromX, y = fromY, gx = 0, gy = 0;
   const follow = () => {
-    const top = y - grip, end = top + place().height;      // its own edge counts: a tall one would hide a low one
-    tr.style.transform = "";
-    for (let r; (r = tr.previousElementSibling) && top < middle(r);) r.before(tr);
-    for (let r; (r = tr.nextElementSibling) && end > middle(r);) r.after(tr);
-    tr.style.transform = `translateY(${top - place().top}px)`;
+    const h0 = place().height;
+    el.style.transform = "";
+    if (twoD) {
+      const kids = [...el.parentElement.children], at = kids.indexOf(el), hit = kids.find(r => { if (r === el) return false; const b = r.getBoundingClientRect(); return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom; });
+      if (hit) hit[at < kids.indexOf(hit) ? "after" : "before"](el);
+      const b = place(); el.style.transform = `translate(${x - gx - b.left}px, ${y - gy - b.top}px)`;
+    } else {
+      const top = y - gy, end = top + h0;      // its own edge counts: a tall one would hide a low one
+      for (let r; (r = el.previousElementSibling) && top < middle(r);) r.before(el);
+      for (let r; (r = el.nextElementSibling) && end > middle(r);) r.after(el);
+      el.style.transform = `translateY(${top - place().top}px)`;
+    }
   };
   const wait = setTimeout(() => {
-    if (!tr.isConnected || !getSelection().isCollapsed) return done();
-    inHand = tr; grip = from - place().top; tr.classList.toggle("held", true); document.body.classList.toggle("dragging", true); follow();
+    if (!el.isConnected || !getSelection().isCollapsed) return done();
+    const b = place(); inHand = el; gx = fromX - b.left; gy = fromY - b.top; el.classList.toggle("held", true); document.body.classList.toggle("dragging", true); follow();
   }, 300);
-  const move = e => { y = e.clientY; if (!inHand) { if (Math.abs(y - from) > 5) done(); } else if (tr.isConnected) follow(); else done(); };
+  const move = e => { x = e.clientX ?? fromX; y = e.clientY ?? fromY; if (!inHand) { if (Math.hypot(x - fromX, y - fromY) > 5) done(); } else if (el.isConnected) follow(); else done(); };
   const drop = () => {
-    if (inHand && tr.isConnected) {
+    if (inHand && el.isConnected) {
       const no = e => { e.stopPropagation(); e.preventDefault(); };      // letting go is no click
       document.addEventListener("click", no, true); setTimeout(() => document.removeEventListener("click", no, true));
-      inHand = null; arrange(p, tr);
+      inHand = null; save();
     }
     done();
   };

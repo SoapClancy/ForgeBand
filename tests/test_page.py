@@ -636,6 +636,26 @@ class Script(unittest.TestCase):
             T.only.clear(); T.draw(world, true); same(names(), "abdc");      // b, not shown then, kept its place
             go("#/q"); same(names(), "ab");""")
 
+    def test_the_user_puts_the_accounts_in_order(self):
+        """Held for a moment, a quota card moves in the grid, and the page remembers it per project."""
+        self.js("""
+            let later = []; globalThis.setTimeout = (f, ms) => { later.push([f, ms]); return later.length; }; globalThis.clearTimeout = n => { if (n) later[n - 1] = null; };
+            const X = agent(1, "claude-a", { account: "claude" }), Y = agent(2, "chatgpt-b", { account: "chatgpt" }), Z = agent(3, "gemini-c", { account: "gemini" });
+            const show = (...a) => refresh(data([proj("p", a), proj("q", [X, Y])]));
+            const cards = () => id("accounts").querySelectorAll(".gauges"), names = () => cards().map(c => c.dataset.account).join(",");
+            const flat = () => cards().forEach(c => { c.getBoundingClientRect = () => { const i = c.parent.children.indexOf(c), col = i % 2, row = Math.floor(i / 2); return { left: col * 400, right: col * 400 + 380, top: row * 80, bottom: row * 80 + 70, height: 70 }; }; });
+            const down = (i, x, y, more) => { flat(); cards()[i].fire("pointerdown", { button: 0, clientX: x, clientY: y, target: cards()[i], ...more }); };
+            const held = () => { const all = later; later = []; all.forEach(x => x && x[1] && x[0]()); };
+            const to = (what, x, y) => document.on[what] && [...document.on[what]].forEach(f => f({ type: what, clientX: x, clientY: y, key: what === "keydown" ? "Escape" : undefined }));
+            document.removeEventListener = (t, f) => { document.on[t] = (document.on[t] || []).filter(x => x !== f); };
+            show(X, Y, Z); same(names(), "claude,chatgpt,gemini");
+            down(0, 10, 10); to("pointermove", 500, 10); held(); to("pointerup", 500, 10); same(names(), "claude,chatgpt,gemini");
+            down(0, 10, 10); held(); to("pointermove", 500, 10); to("pointerup", 500, 10); settle(); same(names(), "chatgpt,claude,gemini");
+            down(2, 10, 90); held(); to("pointermove", 10, 10); to("keydown"); same(names(), "chatgpt,claude,gemini");
+            cards()[0].fire("keydown", { key: "ArrowRight", altKey: true }); same(names(), "claude,chatgpt,gemini");
+            cards()[2].fire("keydown", { key: "ArrowUp", altKey: true }); same(names(), "claude,gemini,chatgpt");
+            go("#/q"); same(names(), "claude,chatgpt");""")
+
     def test_several_at_once_are_done(self):
         """What is listed counts: one can be left out, and what comes in meanwhile is not in it."""
         self.js("""
