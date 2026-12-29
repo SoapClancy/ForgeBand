@@ -323,8 +323,8 @@ def look(root, agent=None, task=None, item=None):
                     story=sorted((dict(s, what=tr(SIGNS[s['sign']])) for s in story),
                                  key=lambda s: s['at']), main=merged(db, root, t['id']),
                     issues=[
-                        {'title': i['title'], 'body': i['body'], 'who': people.name_of(
-                            db, i['raiser']), 'kind': work.label(work.KIND, i['kind']),
+                        {'who': people.name_of(db, i['raiser']), 'id': i['id'], 'title': i['title'],
+                         'body': i['body'], 'kind': work.label(work.KIND, i['kind']),
                          'real': i['kind'] == 'issue' and not i['replaced_by'],
                          'block': i['severity'] == 'block',
                          'over': i['state'] == 'closed', 'state': {
@@ -753,7 +753,8 @@ def pending(url):
             team = [view.agent_view(db, a) for a in people.team(db)]
             out[root] = title(db, name), url + '#' + urllib.parse.quote(root), [
                 *zip(view.needs_user(db, team, lambda s: ''), view.needs_user(db, team)),
-                *(('item %d, %d' % (i['id'], i['said']), tr('等你确认：') + view.short(i['title']))
+                *(('item %d, %d' % (i['id'], i['said']),
+                   tr('等你确认：') + '#%d %s' % (i['id'], view.short(i['title'])))
                   for i in rows(db, 'SELECT *, (SELECT count(*) FROM says WHERE item = items.id)'
                                 " said FROM items WHERE state = 'fixed' AND by_user"
                                 ' ORDER BY id DESC'))]

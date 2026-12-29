@@ -38,7 +38,7 @@ def agent_view(db, a):
 
 def needs_user(db, team, ago=ago):
     """Only what the user alone can do or decide."""
-    out = []
+    out, numbered = [], lambda t: tr('任务 %d') % t['id'] + ' ' + short(t['title'])
     since = min([now() - people.moved(v['agent']) for v in team] or [0])
     busy = [v for v in team if (v['stuck'] or v['unread']) and not v['held'] and not v['paused']]
     if since > 3 * 86400 and busy:      # one line for all: other projects need the room
@@ -65,7 +65,7 @@ def needs_user(db, team, ago=ago):
     for i in rows(db, "SELECT i.* FROM items i LEFT JOIN tasks t ON t.id = i.task WHERE"
                       " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"
                       " coalesce(t.risk, 'high') = 'high')"):
-        out.append(tr('定一下：%s（双方谈不拢）') % short(i['title']))
+        out.append(tr('定一下：%s（双方谈不拢）') % ('#%d %s' % (i['id'], short(i['title']))))
     for t in rows(db, "SELECT * FROM tasks WHERE state NOT IN ('closed', 'dropped')"):
         c = work.live(db, t['id'])      # until it passes, or there is another version
         bad = c and any(r['verdict'] == 'change' for r in work.verdicts(db, c))
@@ -73,11 +73,11 @@ def needs_user(db, team, ago=ago):
             said = one(db, 'SELECT body FROM says WHERE task = ? AND created >= (SELECT'
                        " min(created) FROM reviews WHERE candidate = ? AND verdict = 'change') AND"
                        ' %s ORDER BY id DESC' % base.begins(*work.FOR_USER), t['id'], c['id'])
-            out.append(tr('第 %d 次没过审查：%s（%s）。%s') % (n, short(t['title']), people.name_of(
+            out.append(tr('第 %d 次没过审查：%s（%s）。%s') % (n, numbered(t), people.name_of(
                 db, t['owner']), short(said[0], 400) if said else tr('它还没写卡在哪')))
     for t in rows(db, "SELECT * FROM tasks WHERE state = 'delivered'"):
         if work.lacking(db, t) > len(work.reviewers(db, t)) and not all(v['paused'] for v in team):
-            out.append(tr('再开一个聊天来审：%s（能审它的人不够）') % short(t['title']))
+            out.append(tr('再开一个聊天来审：%s（能审它的人不够）') % numbered(t))
     for m in rows(db, "SELECT m.body, a.name FROM mailbox m JOIN agents a ON a.id = m.recipient"
                       " WHERE m.kind = 'user' AND m.open AND a.successor IS NULL AND a.left_at > ?"
                       ' AND NOT EXISTS (SELECT 1 FROM letters l JOIN agents o ON o.id = recipient'

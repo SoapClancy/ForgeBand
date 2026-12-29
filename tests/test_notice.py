@@ -128,7 +128,7 @@ class Waiting(test_panel.Panel):
         for n in ('1', '2'):
             self.a.run('item', 'fixed', n, '做了')
         (key, words), = self.waits()[self.project][2]
-        self.assertEqual(words, '等你确认：擦窗')
+        self.assertEqual(words, '等你确认：#1 擦窗')
         self.a.run('item', 'bounce', '1', '还有灰')      # done once more: that is news
         self.assertEqual(self.waits()[self.project][2], [])
         self.a.run('item', 'fixed', '1', '又擦了')

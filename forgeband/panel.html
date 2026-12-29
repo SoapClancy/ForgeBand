@@ -160,11 +160,12 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--hover); white-space: normal; text-align: left; overflow-wrap: anywhere; } button.card:hover { background: var(--quiet); } .card.shown { border-color: var(--blue); background: var(--pick); }
 .card .short { min-height: 3em; margin-bottom: auto; line-height: 1.5; } .card .short + * { margin-top: 6px; } .card .state { display: flex; align-items: center; gap: 8px; } .card b { font-size: 16px; font-weight: 500; white-space: nowrap; }
 .card .state .small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .card .tag { margin: 0 0 0 auto; } .card .often { color: var(--warn); } .kept > .bare { margin-top: 8px; }
+.no { margin-right: .2em; color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* the board: how many are for and against it, what it says, who signed */
 .remark { display: grid; grid-template-columns: 3.4em minmax(0, 1fr) auto; gap: 0 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 10px 8px; border: 0; border-radius: 10px; white-space: normal; text-align: left; }
 .remark.shown { box-shadow: inset 3px 0 var(--blue); }
-.remark span > span { display: block; overflow-wrap: anywhere; }
+.remark span > span { display: block; overflow-wrap: anywhere; } .remark .name span { display: inline; }
 .remark .votes { color: var(--soft); font-size: 13px; } .remark .votes > :first-child, .sim h3 { line-height: 23px; }
 .remark .tag { margin: 0; }
 /* the simulators: all together, then each */
@@ -365,6 +366,8 @@ function h(tag, cls, ...kids) {          // text always goes in as text, never a
 const LANG = document.documentElement.lang === "en" ? "en" : "zh-CN", WORDS = JSON.parse(document.documentElement.dataset.words || "{}");
 // Chinese is the original; what has no English yet stays. Blanks are {0}, {1}; {0|s} is an s unless there is just one
 const T = (s, ...v) => { const k = typeof s === "string" ? s : s.reduce((all, x, i) => all + "{" + (i - 1) + "}" + x); return (WORDS[k] || k).replace(/\{(\d)(?:\|(.*?))?\}/g, (_, i, s) => s === undefined ? v[i] : +v[i] === 1 ? "" : s); };
+// what has a number is called by it, as the AIs do: tasks, what was noted down and remarks each have their own
+const called = (kind, id, text) => h("span", "", h("span", "no", { task: T`任务 ${id}`, item: "#" + id }[kind] || T`第 ${id} 条`), " ", text);
 const ICONS = JSON.parse(document.documentElement.dataset.icons || "{}");
 function face(name) {      // "name（project）" too. Who is no longer there is known by the name it was given
   name = (name || "").split(/（| \(/)[0];
@@ -584,7 +587,7 @@ function row(p, a) {
     h("td", "", h("div", "now", mark(a.mood), h("span", "", a.words, a.unread && !a.reach ? h("span", "small", T`　${a.unread} 封信没读`) : null,
       full ? h("span", "tag", T`上下文 ${a.about.context}%`) : null, a.said > (read[key] || 0) ? h("span", "tag news", T("回你话了")) : null,
       many > 1 ? h("span", "small", T`　手上 ${many} 件`) : null,
-      it ? h("span", "small short doing", a.mood === "busy" || it.job !== "own" ? T`${it.do}：${it.text}` : it.text) : a.mood === "busy" ? h("span", "small short doing", T("没登记在做什么")) : null))));
+      it ? h("span", "small short doing", a.mood === "busy" || it.job !== "own" ? T`${it.do}：${""}` : "", it.job && it.task ? called("task", it.task, it.text) : it.text) : a.mood === "busy" ? h("span", "small short doing", T("没登记在做什么")) : null))));
   tr.title = T("点这一行，下面换成它的图；点名字，和它说话");
   tr.addEventListener("click", () => { if (getSelection().isCollapsed) turnTo(p, a); });
   return tr;
@@ -628,11 +631,11 @@ function turnTo(p, a) {      // an open talk goes along
 const talkTo = (p, a) => { chosen[p.path] = a.id; show({ project: p.path, agent: a.id }); draw(last, true); };
 function things(p, a) {      // what the row counts, and the picture shows
   const how = x => !x || !x.at ? "open" : a.mood === "busy" ? "busy" : "wait", its = t => a.hands.find(x => x.job === "review" && x.task === t.id);
-  const task = (t, stand, on, mine) => ({ mood: mine ? t.mood : how(its(t)), text: t.title, took: took(t.took).join(" · "), stand, on, mine, part: t.parent, id: t.id, click: () => show({ project: p.path, task: t.id }) });
+  const task = (t, stand, on, mine) => ({ mood: mine ? t.mood : how(its(t)), text: t.title, no: t.id, took: took(t.took).join(" · "), stand, on, mine, part: t.parent, id: t.id, click: () => show({ project: p.path, task: t.id }) });
   const own = p.tasks.filter(t => t.owner === a.name), asked = p.tasks.filter(t => t.owner !== a.name && t.waits.includes(a.name));
   return [...own.map(t => task(t, t.waits.length ? T("等审查") : t.stand, t.waits.length ? t.waits : t.mood === "wait" && t.stand === T("还没人审") ? [t.stand] : [], true)),
     ...asked.map(t => task(t, (its(t) || { do: T("等它审") }).do, t.owner ? [t.owner] : [])),
-    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, stand: x.do, on: [x.who], whole: "letter" + p.path + x.letter, click: () => { if (x.job) return show({ project: p.path, task: x.task }); const k = "letter" + p.path + x.letter; opened[k] = !opened[k]; draw(last, true); } }))];
+    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, no: x.job && x.task, stand: x.do, on: [x.who], whole: "letter" + p.path + x.letter, click: () => { if (x.job) return show({ project: p.path, task: x.task }); const k = "letter" + p.path + x.letter; opened[k] = !opened[k]; draw(last, true); } }))];
 }
 function map(p) {
   const a = front(p);
@@ -653,7 +656,7 @@ function map(p) {
   if (!few.length) put(h("div", "job nobody", T("手上没有登记着的事")), 2, 2, 1);
   few.forEach((x, i) => {
     const near = i && x.part && [few[i - 1].id, few[i - 1].part].includes(x.part);
-    const e = put(button([mark(x.mood), h("span", "text", h("span", opened[x.whole] ? "whole" : "short", x.text), x.took ? h("span", "small", x.took) : null), h("span", "small", x.stand), h("span", "small who", [x.mine ? "" : x.on[0], x.stand].filter(Boolean).join(T("，")))],
+    const e = put(button([mark(x.mood), h("span", "text", h("span", opened[x.whole] ? "whole" : "short", x.no ? called("task", x.no, x.text) : x.text), x.took ? h("span", "small", x.took) : null), h("span", "small", x.stand), h("span", "small who", [x.mine ? "" : x.on[0], x.stand].filter(Boolean).join(T("，")))],
       x.click, "job" + (near ? " part" : "") + (x.id && isShown(p, "task", x.id) ? " shown" : ""), x.whole || "task" + p.path + x.id), 2, i + 2, 1);
     e.title = x.text;
     lines.push([left, e, { busy: "--good", fix: "--warn" }[x.mood] || "--faint", false]);
@@ -671,12 +674,12 @@ function map(p) {
 }
 function free(p) {      // what nobody here has
   const all = only.size ? [] : p.tasks.filter(t => !p.agents.some(a => a.name === t.owner)), key = "free" + p.path, few = opened[key] || all.length < 7 ? all : all.slice(0, 5);
-  return all.length ? h("section", "", h("h3", "", T`还没人接的任务 ${all.length}`), few.map(t => button([mark(t.mood), h("span", "cut title-of", t.title), h("span", "faint small", t.owner ? T`${t.owner} 走了` : "")], () => show({ project: p.path, task: t.id }), "step", "task" + p.path + t.id)),
+  return all.length ? h("section", "", h("h3", "", T`还没人接的任务 ${all.length}`), few.map(t => button([mark(t.mood), h("span", "cut title-of", called("task", t.id, t.title)), h("span", "faint small", t.owner ? T`${t.owner} 走了` : "")], () => show({ project: p.path, task: t.id }), "step", "task" + p.path + t.id)),
     all.length > few.length ? button(T`还有 ${all.length - few.length} 个任务`, () => { opened[key] = true; draw(last, true); }, "bare") : null) : null;
 }
 const SIGNS = { closed: "ok", ok: "ok", change: "fix", delivered: "up", took: "busy" };
 function step(p, e, now) {
-  return button([mark(SIGNS[e.sign] || "note"), h("span", "what", e.what), h("span", "cut title-of", e.title), h("span", "faint small who", face(e.who), [e.who, e.main].filter(Boolean).join(T("，"))), h("span", "faint chevron", ago(now - e.at) + " ")],
+  return button([mark(SIGNS[e.sign] || "note"), h("span", "what", e.what), h("span", "cut title-of", called("task", e.id, e.title)), h("span", "faint small who", face(e.who), [e.who, e.main].filter(Boolean).join(T("，"))), h("span", "faint chevron", ago(now - e.at) + " ")],
     () => show({ project: p.path, task: e.id }), "step");
 }
 const list = (title, rows) => h("section", "", h("h3", "", title), h("ul", "", rows.map(r => {
@@ -690,7 +693,7 @@ const SORTS = [["mine", T("等你的在前"), r => r.mine], ["new", T("新的在
 let choosing = 0;      // when one of the menus was opened: nothing is drawn anew under it
 function card(p, r) {
   const t = r.took, facts = took(t && { ...t, cost: 0, back: 0 }), state = r.wait || (facts.length ? clock(r.at) : ""), kind = ["item", "task"].find(k => r.show && r.show[k]);
-  const text = [h("div", "short", r.title), t && (t.cost || t.back) || state ? h("div", "state", t && t.cost ? h("b", "", price(t)) : null, h("span", "small", state), t && t.back ? h("span", "tag" + (t.back > 2 ? " often" : ""), T`打回 ${t.back} 次`) : null) : null,
+  const text = [h("div", "short", kind ? called(kind, r.id, r.title) : r.title), t && (t.cost || t.back) || state ? h("div", "state", t && t.cost ? h("b", "", price(t)) : null, h("span", "small", state), t && t.back ? h("span", "tag" + (t.back > 2 ? " often" : ""), T`打回 ${t.back} 次`) : null) : null,
     (r.more || [(facts.length ? facts : [r.kind, clock(r.at)]).filter(Boolean).join(T("，"))]).map(x => h("div", "small", x))];
   const key = (kind === "task" ? "rowtask" : kind || "sent") + p.path + r.id;
   return h("li", "", r.show ? button(text, () => { show({ project: p.path, ...r.show }); if (kind === "task") line.set(shown, key); }, "card" + (kind && isShown(p, kind, r.id) ? " shown" : ""), key) : h("div", "card", text));
@@ -853,8 +856,8 @@ function side() {
   if (a.said > (read[key] || 0)) { read[key] = a.said; keep("read", read); }
 }
 const facts = rows => h("dl", "", rows.filter(r => r[1] && r[1].length !== 0).map(([k, v]) => [h("dt", "", k), h("dd", "", v)]));
-const those = (p, all) => all.map(i => h("div", "", button(i.title, () => show({ project: p.path, item: i.id }), "link"), h("span", "small", "　" + i.stand)));
-const link = (p, t, since) => h("div", "", button(t.title, () => show({ project: p.path, task: t.id }), "link"), h("span", "small", "　" + [t.stand, since && span(since)].filter(Boolean).join(T("，"))));
+const those = (p, all) => all.map(i => h("div", "", button(called("item", i.id, i.title), () => show({ project: p.path, item: i.id }), "link"), h("span", "small", "　" + i.stand)));
+const link = (p, t, since) => h("div", "", button(called("task", t.id, t.title), () => show({ project: p.path, task: t.id }), "link"), h("span", "small", "　" + [t.stand, since && span(since)].filter(Boolean).join(T("，"))));
 function agent(p, a) {
   $("whose").replaceChildren(face(a.name), a.name);
   $("line").placeholder = T`写给 ${a.name}…　⌘ + 回车发送`;
@@ -866,7 +869,7 @@ function agent(p, a) {
 }
 const STANDS = { open: "open", yes: "wait", part: "wait", no: "off", done: "ok" };
 function remark(r) {
-  $("whose").textContent = r.body;
+  $("whose").replaceChildren(called("remark", r.id, r.body));
   $("line").placeholder = T("回一句（⌘ + 回车发送），或者直接定：做、不做…");
   const names = all => all.map(x => h("div", "", signed(x)));
   return [h("div", "now", mark(STANDS[r.state]), r.stand), facts([[T("谁说的"), signed(r.by)], [T("什么时候"), clock(r.at)], [T`${r.up.length} 个赞`, names(r.up)], [T`${r.down.length} 个踩`, names(r.down)]])];
@@ -877,7 +880,7 @@ function event(key, sign, what, who, when, text) {      // one line; the whole t
   return h("div", "event", mark(sign), fold(key, "", h("summary", "", h("div", "line", top), h("div", "small peek chevron", h("span", "cut", first))), h("div", "said", lines), false));
 }
 function item(p, i) {
-  $("whose").textContent = i.title;
+  $("whose").replaceChildren(called("item", shown.item, i.title));
   $("line").placeholder = T("哪里没做好？写给做它的 AI");
   return [h("div", "now", mark(i.mood), i.stand), i.body ? h("section", "", h("div", "said", i.body)) : null,
     facts([[T("现在是"), those(p, i.swaps[0])], [T("取代了"), those(p, i.swaps[1])], [T("哪一类"), i.kind], [T("谁记的"), [face(i.who), i.who, i.user && T("，你亲口定的")]], [T("记下"), clock(i.at)], [i.swaps[0].length ? T("被取代") : T("做完"), i.closed && clock(i.closed)], [T("谁来做"), i.by && link(p, i.by)], [T("花了多少"), took(i.took).join(" · ")], [T("记在"), i.task && link(p, i.task)]]),
@@ -899,10 +902,10 @@ function cost(t, who) {      // a line for each model at each strength; whose it
     known.length ? h("div", "small", t.mood === "busy" && !t.ended ? T("正在做的这一步还没算进表里。") : "", T("中间三列是 token。重读：每一步都要把前面的内容再读一遍，所以数字大。价格按官网的 API 价估，只是个大概，不是你会员真付的钱。时间只算它在干活的时候，停下来等的不算。手上同时有几件，就算在最后开始的那件里；中途和你说话也算。")) : null);
 }
 function task(p, t) {
-  $("whose").textContent = t.title;
+  $("whose").replaceChildren(called("task", t.id, t.title));
   const who = name => { const a = p.agents.find(a => a.name === name); return [face(name), a ? button(name, () => show({ project: p.path, agent: a.id }), "link") : name]; };
   const left = t.issues.filter(i => !i.over), gone = t.issues.filter(i => i.over), at = "of" + p.path + t.id + "/";
-  const issue = i => event(at + "i" + i.title, i.state ? "ok" : "bad", i.kind, [i.who, i.state].filter(Boolean).join(T("，")), "", [i.title, i.body].filter(Boolean).join("\n"));
+  const issue = i => event(at + "i" + i.title, i.state ? "ok" : "bad", i.kind, [i.who, i.state].filter(Boolean).join(T("，")), "", ["#" + i.id + " " + i.title, i.body].filter(Boolean).join("\n"));
   const story = t.story.map((e, i) => event(at + i, SIGNS[e.sign] || "note", e.what, e.who, clock(e.at), e.body)).reverse();
   return [h("div", "now", mark(t.mood), [t.stand, t.main].filter(Boolean).join(T("，"))),
     facts([[t.stand === T("已关闭") ? T("谁做的") : T("负责人"), t.owner && who(t.owner)], [T("在等谁"), t.waits.map(w => h("div", "", who(w)))], [T("风险"), t.risk === T("一般") ? "" : t.risk],
@@ -1156,7 +1159,7 @@ const news = r => r.replies.some(m => m.by && m.at > (read["#board" + r.id] || 0
 function board(all) {
   const by = (...states) => all.filter(r => states.includes(r.state)).sort((a, b) => b.up.length - b.down.length - a.up.length + a.down.length || b.at - a.at);
   const line = (r, over) => button([h("span", "votes", h("span", "", T`赞 ${r.up.length}`), h("span", "", T`踩 ${r.down.length}`)),
-    h("span", "", h("span", "name", r.body), h("span", "small", signed(r.by), T("，"), clock(r.at)), [[T("赞"), r.up], [T("踩"), r.down]].map(([k, who]) => who.length ? h("span", "small", T`${k}：${who.join(T("、"))}`) : null)),
+    h("span", "", h("span", "name", called("remark", r.id, r.body)), h("span", "small", signed(r.by), T("，"), clock(r.at)), [[T("赞"), r.up], [T("踩"), r.down]].map(([k, who]) => who.length ? h("span", "small", T`${k}：${who.join(T("、"))}`) : null)),
     h("span", "", news(r) ? h("span", "tag news", T("回你话了")) : null, over ? h("span", "tag", r.stand) : null)],
   () => show({ project: "#board", remark: r.id }), "remark" + (shown && shown.remark === r.id ? " shown" : ""), "remark" + r.id);
   const some = [[T("还没定的"), "open"], [T("要做的"), "yes", "part"]].map(([title, ...states]) => by(...states).length ? h("section", "", h("h3", "", title), by(...states).map(r => line(r, r.state === "part"))) : null);

@@ -357,7 +357,7 @@ class Obstacles(Rounds):
         self.a.run('item', 'dispute', 1, '不会崩')
         self.x.run('item', 'dispute', 1, '会崩')
         self.assertIn('要由用户定', self.a.run('item', 'decide', 1, '保持', code=2))
-        self.assertIn('定一下：会崩', self.a.run('state'))
+        self.assertIn('定一下：#1 会崩', self.a.run('state'))
 
     def test_two_reviewers_do_not_copy(self):
         self.blocked('--risk', '高')

@@ -113,7 +113,7 @@ class Ends(Rounds):
         self.a.run('task', 'release', 1, '写了一半，你接着')
         self.b.run('task', 'claim', 1)
         self.assertIn('审查的人不够', self.b.run('deliver', 1, '--commit', self.first))
-        self.needs('再开一个聊天来审：活')
+        self.needs('再开一个聊天来审：任务 1 活')
         c = self.chat('claude-3').join()
         self.assertIn('请审任务 1', c.run('inbox'))
         self.assertNotIn('需要用户', self.b.run('state'))
@@ -168,7 +168,7 @@ class Ends(Rounds):
         self.task(self.a)
         self.a.run('item', 'add', '决定', '用红色', '--task', 1, '--user')
         self.a.run('item', 'dispute', 1, '看不清')
-        self.needs('定一下：用红色')
+        self.needs('定一下：#1 用红色')
 
     def test_what_the_user_asked_of_a_chat_that_left(self):
         with contextlib.closing(self.db()) as db:

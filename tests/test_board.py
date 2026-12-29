@@ -210,7 +210,7 @@ class OnThePage(unittest.TestCase):
         self.js("""
             const remark = (n, more) => ({ id: n, at: NOW + n, body: "第" + n + "件", by: "甲（q）", state: "open", stand: "还没定", up: [], down: [], replies: [], ...more });
             const board = (...all) => refresh({ ...data([p(), q]), board: all });
-            const rows = () => id("board").querySelectorAll(".remark").map(r => r.querySelector(".name").textContent);
+            const rows = () => id("board").querySelectorAll(".remark").map(r => r.querySelector(".name").textContent.split(" 条 ")[1]);
             const look = n => { id("board").querySelectorAll(".remark").find(r => r.textContent.includes("第" + n + "件")).click(); settle(); };
             """ + test)
 
@@ -224,7 +224,7 @@ class OnThePage(unittest.TestCase):
 
     def test_answering_and_deciding(self):
         self.page("""
-            board(remark(1), remark(2)); go("#board"); look(1);
+            board(remark(1), remark(2)); go("#board"); look(1); same([id("whose").textContent, id("board").querySelector(".name").textContent], ["第 1 条 第1件", "第 2 条 第2件"]);
             same(["yes", "no", "hold", "resume", "rename", "reply"].map(x => id(x).hidden), [false, false, true, true, true, false]);
             id("line").value = "怎么改"; send(id("line")); same(posts.pop(), { do: "board", to: { remark: 1, state: null }, body: "怎么改" }); same(id("line").value, "");
             click("yes"); same(posts.pop(), { do: "board", to: { remark: 1, state: "yes" }, body: "" });

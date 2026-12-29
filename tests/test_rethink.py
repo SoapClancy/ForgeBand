@@ -63,7 +63,7 @@ class Rethink(Rounds):
 
     def test_the_third_time_the_user_is_told_in_plain_words(self):
         i = self.thrice()
-        self.assertEqual(self.told(), ['第 3 次没过审查：活（%s）。它还没写卡在哪' % self.a.name])
+        self.assertEqual(self.told(), ['第 3 次没过审查：任务 1 活（%s）。它还没写卡在哪' % self.a.name])
         self.a.run('task', 'note', i, '改到一半，在 tmp/1')      # how far it is, not for the user
         self.assertIn('它还没写卡在哪', self.told()[0])
         self.a.run('task', 'note', i, '接着在改，有空看一眼：空文件总是漏。先换个读法试试')
@@ -86,7 +86,7 @@ class Rethink(Rounds):
         self.assertEqual(self.told(), [])
         self.later(60)
         self.refuse(self.b, i, v)
-        self.assertEqual(self.told(), ['第 4 次没过审查：活（%s）。它还没写卡在哪' % self.a.name])
+        self.assertEqual(self.told(), ['第 4 次没过审查：任务 1 活（%s）。它还没写卡在哪' % self.a.name])
         self.b.run('review', i, '--commit', v, '--ok', *sum((['--close', n] for n in range(1, 5)), []))
         self.assertEqual(self.told(), [])      # looked at again, and it is fine
 

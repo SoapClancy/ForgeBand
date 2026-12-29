@@ -207,6 +207,7 @@ class Script(unittest.TestCase):
             same(said({}), "空闲，叫得醒");
             same(said({ ...busy, hands: [hand("看颜色")] }), "在干活在办来信：看颜色");
             same(said({ ...off, hands: [hand("画图", { job: "own", do: "做到一半" })] }), "歇着画图");      // the words before say how far
+            same(said({ ...busy, hands: [hand("画图", { job: "own", task: 7, do: "在做" })] }), "在干活在做：任务 7 画图");
             same(said({ ...off, hands: [hand("看颜色", { do: "看了，没办完" })] }), "歇着看了，没办完：看颜色");
             same(said({ ...busy, hands: [hand("没看过的", { at: null, do: "来信，还没看" })] }), "在干活没登记在做什么");
             same(said({ ...busy, hands: [hand("看颜色"), hand("没看过的", { at: null })] }), "在干活　手上 2 件在办来信：看颜色");
@@ -214,8 +215,8 @@ class Script(unittest.TestCase):
             said({}, [t]); same(document.querySelectorAll("tr").some(r => r.textContent.includes("负责人")), false);      // nobody leads the others
             // its task is not counted twice, and one that somebody else has is
             const fix = hand("T", { job: "fix", task: 1, do: "在改" }), jobs = () => document.querySelectorAll(".job").length;
-            same([said({ ...busy, hands: [fix] }, [t]), jobs()], ["在干活在改：T", 1]);
-            same([said({ ...busy, hands: [fix, hand("看颜色")] }, [{ ...t, owner: "别人" }]), jobs()], ["在干活　手上 2 件在改：T", 2]);
+            same([said({ ...busy, hands: [fix] }, [t]), jobs()], ["在干活在改：任务 1 T", 1]);
+            same([said({ ...busy, hands: [fix, hand("看颜色")] }, [{ ...t, owner: "别人" }]), jobs()], ["在干活　手上 2 件在改：任务 1 T", 2]);
             // a letter opens where it stands, one with work to do opens the task
             said({ ...busy, hands: [hand("很长的信", { letter: 7 }), hand("另一封", { letter: 8 })] });
             const whole = () => document.querySelectorAll(".job").map(j => !!j.querySelector(".whole")), tap = n => { document.querySelectorAll(".job")[n].click(); settle(); };
@@ -488,7 +489,7 @@ class Script(unittest.TestCase):
     def test_each_kind_is_sorted_and_opened_apart(self):
         self.js("""
             const n = (word, many, more) => Array.from({ length: many }, (_, i) => ({ id: i + 1, title: word + i, wait: "", kind: "待办", at: NOW - i, took: null, ...more && more(i) }));
-            const parts = () => document.querySelectorAll(".kept"), titles = i => parts()[i].querySelectorAll(".short").map(x => x.textContent), head = i => parts()[i].querySelector(".head");
+            const parts = () => document.querySelectorAll(".kept"), titles = i => parts()[i].querySelectorAll(".short").map(x => x.textContent.split(" ")[1]), head = i => parts()[i].querySelector(".head");
             const menu = i => head(i).querySelector("select"), flip = i => head(i).querySelector("button"), more = i => parts()[i].kids[2];
             const took = i => ({ took: { time: 60 * i, written: 0, cost: [5, 900, 0.004, 72][i], least: false, back: [0, 0, 3, 1][i], part: false } });
             const kept = { TODO: n("待", 70), Done: n("完", 4, took), Requirements: n("用", 1) };
@@ -507,7 +508,7 @@ class Script(unittest.TestCase):
 
     def test_nothing_moves_under_an_open_menu(self):
         self.js("""
-            const one = t => data([p({ kept: { TODO: [{ id: 1, title: t, wait: "", kind: "待办", at: NOW }, { id: 2, title: "乙", wait: "", kind: "待办", at: NOW - 9 }] } })]), menu = () => document.querySelector(".kept").querySelector("select"), first = () => document.querySelector(".kept").querySelector(".short").textContent;
+            const one = t => data([p({ kept: { TODO: [{ id: 1, title: t, wait: "", kind: "待办", at: NOW }, { id: 2, title: "乙", wait: "", kind: "待办", at: NOW - 9 }] } })]), menu = () => document.querySelector(".kept").querySelector("select"), first = () => document.querySelector(".kept").querySelector(".short").textContent.split(" ")[1];
             for (const how of ["pointerdown", "keydown"]) {
               refresh(one("甲")); menu().fire(how); refresh(one("丙")); same(first(), "甲");
               menu().fire("blur"); refresh(one("丙")); same(first(), "丙"); }
@@ -525,7 +526,7 @@ class Script(unittest.TestCase):
             globalThis.item = { title: "用蓝色", body: "和海一样", stand: "定下来的，一直有效", mood: "note", kind: "决定", who: "claude-a", user: true, at: NOW, closed: null, task: null, swaps: [[], []], says: [{ who: "claude-b", at: NOW, body: "照做" }] };
             card(2).click(); settle(); const said = id("facts").textContent;
             same(["和海一样", "一直有效", "claude-a，你亲口定的", "照做"].filter(x => !said.includes(x)), []);
-            same([id("whose").textContent, id("talk").hidden, id("reply").hidden, said.includes("做完"), card(2).className], ["用蓝色", true, true, false, "card shown"]);
+            same([id("whose").textContent, id("talk").hidden, id("reply").hidden, said.includes("做完"), card(2).className], ["#4 用蓝色", true, true, false, "card shown"]);
             for (const [i, item] of [[1, "5"], [0, "6"]]) { card(i).click(); settle(); same(globalThis.asked.split("item=")[1], item); }
             T.hide(); card(3).click(); settle(); same([id("whose").textContent.includes(A.name), id("talk").hidden], [true, false]);      // its talk has it in full
             T.hide(); all.sent[0].to.pop(); refresh(data([p(all)])); same([card(3).className, card(3).tag], ["card", "div"]);      // nobody there who has it""")
@@ -537,7 +538,7 @@ class Script(unittest.TestCase):
             const see = swaps => { globalThis.item = { title: "用蓝色", body: "", stand: "已经被新的取代", mood: "note", kind: "决定", who: "claude-a", user: true, state: "closed", at: NOW, closed: NOW, task: null, by: null, says: [], swaps }; T.show({ project: "/p", item: n++ }); settle(); return id("facts").querySelectorAll("dt").map(x => x.textContent).filter(x => ["现在是", "取代了", "被取代", "做完"].includes(x)); };
             same(see([[], []]), ["做完"]); same(see([[], [{ id: 4, title: "用黄色", stand: "" }]]), ["取代了", "做完"]);
             same(see([[{ id: 9, title: "用红色", stand: "" }], []]), ["现在是", "被取代"]);
-            id("facts").querySelectorAll("button").find(b => b.textContent === "用红色").click(); settle();
+            id("facts").querySelectorAll("button").find(b => b.textContent === "#9 用红色").click(); settle();
             same(globalThis.asked.split("item=")[1], "9");""")
 
     def test_the_user_says_whether_it_is_done(self):
@@ -558,8 +559,23 @@ class Script(unittest.TestCase):
             click("done"); same(posts[2], { do: "done", to: { project: "/p", item: 5 }, body: "" });
             id("line").value = "写了一半"; see(6, { user: false }); see(5); same(id("line").value, "写了一半");
             open("/p", 1); same([id("done").hidden, id("undone").hidden, sends(), id("line").value], [true, true, false, ""]);
-            same(see(5)[0], false); id("facts").querySelectorAll("button").find(b => b.textContent === "打扫").click(); settle();
-            same([id("whose").textContent, id("reply").hidden], ["T", true]);""")
+            same(see(5)[0], false); id("facts").querySelectorAll("button").find(b => b.textContent === "任务 7 打扫").click(); settle();
+            same([id("whose").textContent, id("reply").hidden], ["任务 1 T", true]);""")
+
+    def test_what_has_a_number_starts_with_it(self):
+        """A task and a noted item may have the same one: they never look alike."""
+        self.js("""
+            const at = NOW, job = { id: 5, title: "擦窗", parent: null, mood: "busy", owner: A.name, stand: "在做", waits: [B.name] }, free = { ...job, id: 6, title: "洗碗", owner: null, waits: [] };
+            const hands = [{ job: "own", task: 5, do: "在做", text: "擦窗", who: null, at }], letters = [{ job: "review", task: 9, do: "在审", text: "量尺寸", who: A.name, at, letter: 3 }, { job: null, task: 9, do: "来信，还没看", text: "来信的话", who: A.name, at: null, letter: 4 }];
+            const all = proj("p", [{ ...A, mood: "busy", hands }, { ...B, mood: "busy", hands: letters }], { tasks: [job, free], steps: [{ at, who: A.name, id: 8, title: "扫地", sign: "closed", what: "做完了", main: "" }],
+              disputes: [{ id: 5, title: "谁对", at, says: [] }], sent: [{ at, body: "快一点", to: [] }],
+              kept: { TODO: [{ id: 5, title: "换门", wait: "", kind: "待办", at }], Done: [{ id: 5, title: "擦窗", wait: "", at, task: true }] } });
+            refresh(data([all]));
+            const texts = (s, more) => document.querySelectorAll(s).map(x => (more ? x.querySelector(more) : x).textContent);
+            same(texts(".short"), ["在做：任务 5 擦窗", "在审：任务 9 量尺寸", "任务 5 擦窗", "#5 谁对", "#5 换门", "任务 5 擦窗", "快一点"]);
+            same(texts(".step", ".title-of"), ["任务 6 洗碗", "任务 8 扫地"]);
+            document.querySelectorAll("tr").find(r => r.querySelector(".name") && r.querySelector(".name").textContent === B.name).click(); settle(); same(texts(".job", ".text").map(x => x.split("　")[0]), ["任务 5 擦窗", "任务 9 量尺寸", "来信的话"]);      // a letter is no task
+            open("/p", 1); same(id("facts").querySelectorAll("button").map(b => b.textContent), ["任务 5 擦窗"]);""")
 
     def test_what_a_task_took(self):
         self.js("""
