@@ -543,7 +543,7 @@ def act(do, to, body):
                     elif do == 'unpass':
                         for a in people.team(db):
                             if a['id'] in ids:
-                                quota.revoke(db, a)
+                                quota.revoke(db, a, to.get('account'))
                     elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'unsend':      # reading takes the same lock: one of them is first

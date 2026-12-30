@@ -22,6 +22,19 @@ class Cancel(Case):
                 self.assertTrue(quota.until(db,first))
                 self.assertIsNone(quota.until(db,second))
                 self.assertFalse(first['paused'])
+    def test_account_cancel_keeps_independent_model_permission(self):
+        a=self.chat('claude-1').join('--role','开发')
+        a.run('usage','5h:96:%d'%(self.t+3600))
+        with patch.dict(os.environ,self.env),contextlib.closing(self.db()) as db,db:
+            agent=people.find(db,a.name)
+            db.execute("INSERT INTO readings VALUES(?,?,?,?,?)",(a.name,300,96,self.t+3600,self.t))
+            quota.let_pass(db,agent)
+        with patch.dict(os.environ,self.env):
+            self.assertFalse(panel.act('unpass',{'project':self.project,'agents':[1],'account':'claude'},'')[1])
+            with contextlib.closing(self.db()) as db:
+                agent=people.find(db,a.name)
+                flags={r['account']:quota.passed(db,agent,r) for r in quota.known(db,agent)}
+                self.assertEqual(flags,{'claude':False,a.name:True})
 class Button(unittest.TestCase):
     js=test_page.Script.js
     def test_cancel_button_at_account_and_chat(self):
@@ -29,7 +42,7 @@ class Button(unittest.TestCase):
             const w={account:"claude",minutes:300,used:96,resets:NOW+9000,at:NOW,warn:85,full:95,pass:true};
             refresh(data([proj("p",[agent(1,"a",{account:"claude",quota:[w],pass:true})])]));
             id("accounts").querySelectorAll("button").find(b=>b.textContent==="取消到线也继续").click();settle();
-            same(posts.map(x=>[x.do,x.to]),[["unpass",{project:"/p",agents:[1]}]]);
+            same(posts.map(x=>[x.do,x.to]),[["unpass",{project:"/p",agents:[1],account:"claude"}]]);
             open("/p",1);same([id("pass").hidden,id("pass").textContent],[false,"取消到线也继续"]);
             click("pass");same(posts[1].do,"unpass");
             refresh(data([proj("p",[agent(1,"a",{account:"claude",quota:[{...w,pass:false}],pass:false})])]));
