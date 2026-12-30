@@ -32,7 +32,7 @@ What the user has to settle before an app gets into other people's hands, and wh
 ## Check the version before it goes out
 The version is for people, the build tells packages apart, the commit says which code it is. Without all three nobody can tell whether the store has what was approved. https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/
 1. Ask the builder to write the full commit into the app when packaging (an entry in Info.plist, for example), and never to package with uncommitted changes. An older package without it is built again, not completed from memory.
-2. Read all three places and note them in `launch/log.md`: the approved commit; what the package says (`plutil -p` on Info.plist); the build chosen in the store. The store does not show the commit: match version and build to that package.
+2. Read all three places (the first two before the upload, the third before a test or submission) and note them in `launch/log.md`: the approved commit; what the package says (`plutil -p` on Info.plist); the build chosen in the store. The store does not show the commit: match version and build to that package.
 3. The app and the widgets or watch app inside it have the same version and build.
 4. If code, package or build change after the check, start again.
 5. Release and launch each do this and each note their own result. With one chat only, check once after packaging and once before submitting.
