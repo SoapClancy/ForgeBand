@@ -106,6 +106,16 @@ class Asked(Clicked):
         self.stops()
         self.assertRegex(self.needs(), '没写在等什么：.*任务 2 写字')
 
+    def test_two_never_wait_for_each_other(self):
+        for title in ('甲', '乙', '丙'):
+            self.works(self.a, title)
+        self.a.run('task', 'park', 2, '等乙', '--task', 3)
+        self.a.run('item', 'add', '待办', '小事')
+        self.a.run('item', 'do', 1, '--task', 2)
+        self.assertIn('谁都不会先动', self.a.run('task', 'park', 3, '等小事', '--item', 1, code=2))
+        self.a.run('task', 'park', 3, '等丙', '--task', 4)
+        self.assertIn('谁都不会先动', self.a.run('task', 'park', 4, '等甲', '--task', 2, code=2))
+
     def test_what_waits_for_the_user_asks_him_in_plain_words(self):
         self.works(self.a, '写字')
         self.a.run('task', 'park', 2, '能不能用你的手机试一次？', '--user')

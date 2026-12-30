@@ -86,6 +86,11 @@ def aside(db, t):
                 " IN ('closed', 'dropped')" % ('items' if n[1] else 'tasks'), n[2]))
 
 
+def _doer(db, n):
+    item(db, n)
+    return one(db, 'SELECT %s FROM items WHERE id = ?' % DOES, n)[0]
+
+
 def set_aside(db, me, i, why, on_task=None, on_item=None, on_user=False):
     if not why or bool(on_task) + bool(on_item) + bool(on_user) != 1:
         raise Stop(tr('写明在等什么，再选一个：--task 编号、--item 编号，要用户说话的用 --user'))
@@ -96,6 +101,13 @@ def set_aside(db, me, i, why, on_task=None, on_item=None, on_user=False):
         gone = (task(db, on_task) if on_task else item(db, on_item) if on_item else {'state': ''})
         if gone['state'] in ('closed', 'dropped'):
             raise Stop(tr('等的那件已经关了，接着做任务 %d') % i)
+        seen, at = [], on_task or on_item and _doer(db, on_item)
+        while at and at not in seen:      # two that wait for each other would wait for ever
+            what = aside(db, task(db, at))
+            seen, n = seen + [at], what and re.search(r'(#?)(\d+)', what[0])
+            at = n and (_doer(db, int(n[2])) if n[1] else int(n[2]))
+        if i in seen:
+            raise Stop(tr('不能放着：那件事自己也在等任务 %d，谁都不会先动。先做其中一件') % i)
         tell(db, me, i, tr(ASIDE) % (tr('你一句话') if on_user else tr('任务 %d') % on_task
                                      if on_task else ' #%d' % on_item, why))
 

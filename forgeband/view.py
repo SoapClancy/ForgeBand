@@ -50,8 +50,10 @@ def answers(db, a, doing, letters):
 
 def agent_view(db, a):
     quiet = people.idle(db, a)
-    doing = [t for t in rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", a['id'])
-             if (work.aside(db, t) or [0, 0, True])[2]]
+    doing = [(t, work.aside(db, t)) for t in rows(
+        db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", a['id'])]
+    aside = [(t, what) for t, what in doing if what and not what[2]]
+    doing = [t for t, what in doing if not what or what[2]]
     owes = one(db, "SELECT count(*) FROM mailbox WHERE recipient = ? AND state = 'read' AND kind"
                    " IN ('ask', 'user')", a['id'])[0]
     busy, since = people.turn(db, a)
@@ -63,7 +65,8 @@ def agent_view(db, a):
         else tr('刚叫过它，等它接着做') if rang else None
     lies = busy is not True and people.lying(a)
     lies = lies and now() - lies >= people.LIES
-    return {'agent': a, 'lies': lies, 'quiet': quiet, 'doing': doing, 'owes': owes, 'busy': busy,
+    return {'agent': a, 'lies': lies, 'quiet': quiet, 'doing': doing, 'aside': aside,
+            'owes': owes, 'busy': busy,
             'since': since, 'asked': letters, 'fresh': fresh, 'proven': bool(a['wake_ok']),
             'alone': people.apart(db, a['id']),
             'roles': [people.role_cards()[r][0] for r in people.roles_of(db, a['id'])
@@ -115,10 +118,8 @@ def needs_user(db, team, ago=ago):
                        + words % ago(now() - max(v['since'] for v in idle))
                        + tr('；').join(x for v in idle for x in unfinished(v) if over))
     for v in team:
-        for t in rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'",
-                      v['agent']['id']):
-            what = work.aside(db, t)
-            if what and not re.search(r'\d', what[0]) and not (v['busy'] or v['paused']):
+        for t, what in v.get('aside', ()):
+            if not (re.search(r'\d', what[0]) or v['busy'] or v['paused']):
                 out.append(tr('等你一句话：%s。%s') % (numbered(t), short(what[1], 200)))
     for i in rows(db, "SELECT i.* FROM items i LEFT JOIN tasks t ON t.id = i.task WHERE"
                       " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"

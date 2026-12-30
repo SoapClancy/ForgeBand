@@ -151,6 +151,7 @@
 "不确定停没停": "not sure whether it has stopped",
 "不能发给自己": "You cannot send a letter to yourself",
 "不能接替自己": "You cannot take over from yourself",
+"不能放着：那件事自己也在等任务 %d，谁都不会先动。先做其中一件": "Cannot be set aside: the other one waits for task %d itself, so neither would ever move. Do one of them first",
 "不行。用现有的，或先做别的。": "No. Use what is there, or do something else first.",
 "两个人审，各审各的。开审前先运行 band task note %d \"主攻：…\"，只写查哪里，不写结论；再用 band task show %d 看另一位写了没有，撞上了就换一处。别处也照样看。": "Two review this, each on their own. Before you begin run band task note %d \"I look hardest at: …\": only where you look, not what you found. Then see with band task show %d whether the other one wrote theirs; if it is the same place, take another. Look at the rest as well.",
 "为什么": "WHY",
