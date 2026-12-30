@@ -4,6 +4,8 @@ import collections
 import contextlib
 import fcntl
 import functools
+import glob
+import hashlib
 import html
 import http.client
 import http.server
@@ -27,6 +29,9 @@ from .base import Stop, ago, now, one, rows, tr, tx
 PORT = 4717
 NAMES = 'forgeband.localhost', '127.0.0.1', 'localhost'      # all of them are this computer
 KEY, RUN = secrets.token_urlsafe(24), secrets.token_hex(8)      # a page of an older RUN reloads
+# which copy of the tool runs: `git pull` changes the program, not its folder
+COPY = '%s (%s)' % (base.CODE, hashlib.sha256(b''.join(open(f, 'rb').read() for f in sorted(
+    glob.glob(glob.escape(base.HERE) + '/**/*.py', recursive=True)))).hexdigest()[:12])
 
 
 @functools.lru_cache(maxsize=300)
@@ -838,7 +843,7 @@ def start():
         with open(os.path.join(base.local(), 'panel.lock'), 'a+') as lock:
             there = running(lock)
         url, code, key = there or ('', '', '')
-        if url and (code == base.CODE or not key):      # before there was a third line, it stays
+        if url and (code == COPY or not key):      # before there was a third line, it stays
             return say(url + _notice.last())
         if url:
             with contextlib.suppress(OSError, http.client.HTTPException), contextlib.closing(
@@ -865,7 +870,7 @@ def serve():
     there = running(lock)
     if there:
         url, code, _ = there
-        say(tr('面板已经开着：%s%s') % (url, '' if code in ('', base.CODE) else
+        say(tr('面板已经开着：%s%s') % (url, '' if code in ('', COPY) else
                                tr('\n它是另一份工具开的：%s\n要换成这一份，先关掉它再运行一次。') % code))
         return
     try:
@@ -877,7 +882,7 @@ def serve():
         server = Server(('127.0.0.1', 0), Page)
     server.daemon_threads = True
     url, old = ('http://%s:%d/' % (h, server.server_port) for h in NAMES[:2])
-    lock.write('%s\n%s\n%s' % (url, base.CODE, KEY))
+    lock.write('%s\n%s\n%s' % (url, COPY, KEY))
     lock.flush()
     say(tr('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。') % (url, old))
     for each in (carry, count, ask_prices, functools.partial(warn, url)):

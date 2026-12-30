@@ -24,7 +24,7 @@ class Start(unittest.TestCase):
    panel.start()
   self.assertEqual(spawn.call_count,3)
  def test_same_code_no_spawn(self):
-  with patch.object(panel,'running',return_value=['http://127.0.0.1:9/',base.CODE,'k']),patch.object(panel.subprocess,'Popen',side_effect=AssertionError),patch.object(panel,'say') as say:
+  with patch.object(panel,'running',return_value=['http://127.0.0.1:9/',panel.COPY,'k']),patch.object(panel.subprocess,'Popen',side_effect=AssertionError),patch.object(panel,'say') as say:
    panel.start()
   say.assert_called_once_with('http://127.0.0.1:9/')
  def test_foreign_origin_and_missing_key(self):

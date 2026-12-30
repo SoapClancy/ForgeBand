@@ -61,11 +61,11 @@ class Alone(test_panel.Panel):
         self.assertEqual(self.start(), first)
         self.assertIn(first[0], self.a.run('panel'))      # the usual way sees it as well
 
-    def other(self, *key):
+    def other(self, *key, copy='/older/copy'):
         """As if the one that runs were of another copy of the tool."""
         url = self.said()[0]
         with open(os.path.join(self.local, 'panel.lock'), 'w', encoding='utf-8') as f:
-            f.write('\n'.join([url, '/older/copy', *key]))
+            f.write('\n'.join([url, copy, *key]))
 
     def test_one_of_another_copy_makes_way(self):
         _, old = self.start()
@@ -73,6 +73,15 @@ class Alone(test_panel.Panel):
         _, new = self.start()
         self.assertNotEqual(new, old)
         self.assertTrue(self.gone(old))
+
+    def test_after_an_update_in_the_same_folder_the_old_one_makes_way(self):
+        """It kept running after `git pull`, and the new page showed what it did not know wrongly."""
+        for copy in REPO, REPO + ' (000000000000)':      # the first is what it wrote until then
+            _, old = self.start()
+            self.other(self.said()[2], copy=copy)
+            _, new = self.start()
+            self.assertNotEqual(new, old)
+            self.assertTrue(self.gone(old))
 
     def test_one_that_does_not_say_which_it_is_stays(self):
         """From before this was there: it cannot be told to go."""
