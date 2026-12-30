@@ -15,6 +15,7 @@ SEVERITY = {'挡住': 'block', '一般': 'normal', '小': 'minor'}
 KIND = {'问题': 'issue', '待办': 'todo', '功能': 'feature', '路线图': 'roadmap', '决定': 'decision'}
 NEEDED = {'low': 0, 'normal': 1, 'high': 2}      # reviewers who did not write it
 STATE = {'open': '没人接', 'doing': '在做', 'delivered': '已交付', 'closed': '已关闭', 'dropped': '不做了'}
+ASIDE = '先放着（等%s）：%s'      # what a note says that sets a task aside
 FOR_USER = '等你定', '接着在改，有空看一眼'      # how a note for the user begins
 
 
@@ -72,6 +73,42 @@ def noted(db, t, i, since=0):
     said = one(db, 'SELECT body FROM says WHERE task = ? AND item IS NULL AND agent = ? AND'
                    ' created >= ? ORDER BY id DESC', t, i, since)
     return said and said[0]
+
+
+def aside(db, t):
+    """Its owner set it aside: (what it waits for, why, is that done?). Until its next note."""
+    note = t['owner'] and noted(db, t['id'], t['owner']) or ''
+    for form in (ASIDE, base.english().get(ASIDE, ASIDE)):
+        m = re.fullmatch(re.escape(form).replace('%s', '(.*?)'), note, re.S)
+        n = m and re.search(r'(#?)(\d+)', m[1])
+        if m:
+            return m[1].strip(), m[2], bool(n and one(db, "SELECT 1 FROM %s WHERE id = ? AND state"
+                " IN ('closed', 'dropped')" % ('items' if n[1] else 'tasks'), n[2]))
+
+
+def set_aside(db, me, i, why, on_task=None, on_item=None, on_user=False):
+    if not why or bool(on_task) + bool(on_item) + bool(on_user) != 1:
+        raise Stop(tr('写明在等什么，再选一个：--task 编号、--item 编号，要用户说话的用 --user'))
+    with tx(db):
+        _own(db, me, i)
+        if task(db, i)['state'] != 'doing' or on_task == i:
+            raise Stop(tr('任务 %d 不能先放着') % i)
+        gone = (task(db, on_task) if on_task else item(db, on_item) if on_item else {'state': ''})
+        if gone['state'] in ('closed', 'dropped'):
+            raise Stop(tr('等的那件已经关了，接着做任务 %d') % i)
+        tell(db, me, i, tr(ASIDE) % (tr('你一句话') if on_user else tr('任务 %d') % on_task
+                                     if on_task else ' #%d' % on_item, why))
+
+
+def go_on(db, me):
+    """What a task was set aside for may just have ended: then its owner hears that, once."""
+    for t in rows(db, "SELECT * FROM tasks WHERE state = 'doing' AND owner IS NOT NULL"):
+        what = aside(db, t)
+        text = what and what[2] and tr('%s 关了，接着做任务 %d。') % (what[0], t['id'])
+        if text and not one(db, 'SELECT 1 FROM messages WHERE task = ?1 AND body = ?2 AND created'
+                            ' >= (SELECT max(created) FROM says WHERE task = ?1 AND item IS NULL'
+                            ' AND agent = ?3)', t['id'], text, t['owner']):
+            tell_owner(db, me, t['id'], text)
 
 
 def ripe(db, i):
@@ -615,6 +652,7 @@ def close(db, me, i, summary, drop=False):
         done, left = ([], []) if drop else finish(db, me, i)
         tell_raisers(db, me, rows(db, "SELECT * FROM items WHERE state = 'fixed' AND ? IN (task, "
                                   + DOES + ')', i))
+        go_on(db, me)
         return done, left
 
 
@@ -905,6 +943,7 @@ def _close(db, me, n, why, by_user=False, own=False):
                (now(), by_user, n))
     if why:
         tell(db, me, n, why, 'item')
+    go_on(db, me)
     return row['task']
 
 
@@ -930,4 +969,5 @@ def replace_item(db, me, n, title, body=None, by=None, by_user=False):
                    (now(), new, n))
         if row['task']:
             settle(db, me, row['task'])
+        go_on(db, me)
     return new, row

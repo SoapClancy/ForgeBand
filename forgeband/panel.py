@@ -133,6 +133,9 @@ SIGNS = {'closed': '做完了', 'dropped': '不做了', 'delivered': '交付审�
 def stand(db, t, moods=None):
     """Where a task stands: a word for the mark, a few for the user, and whom it waits for."""
     if t['state'] == 'doing':
+        what = work.aside(db, t)
+        if what and not what[2]:
+            return 'wait', tr('先放着，等%s') % what[0], []
         if moods is None:
             moods = {a['id']: mood(view.agent_view(db, a))[0] for a in people.team(db)}
         if moods.get(t['owner']) != 'busy':

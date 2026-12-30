@@ -75,7 +75,7 @@ class Asked(Clicked):
         self.b.run('usage', '5h:100:%d' % (self.t + 9000))
         self.stops(self.a, self.x)
         self.assertRegex(self.words(self.x), self.b.name + '（额度用完，预计 .+ 恢复）')
-        self.assertNotIn('没做完的', self.needs())
+        self.assertNotIn('没做完', self.needs())
 
     def test_who_read_it_and_went_silent_is_named_instead(self):
         self.x.run('inbox')
@@ -88,15 +88,33 @@ class Asked(Clicked):
         self.stops()
         self.assertIn(self.a.name, self.needs())
 
-    def test_the_user_reads_which_things_and_why(self):
-        """He went to look at a chat that was not stuck: the line did not say what it was about."""
+    def test_what_is_set_aside_is_no_alarm(self):
+        """Two tasks that waited as the user had said called him for hours."""
         self.works(self.a, '写字')
-        self.assertIn('任务 2 停在这里', self.a.run('end'))
-        self.a.run('task', 'note', 2, '在等你同意真机测试')
-        self.assertNotIn('任务 2 停在这里', self.a.run('end'))
+        self.assertIn('band task park 2', self.a.run('end'))
+        self.b.run('task', 'add', '先做这件')
+        self.a.run('task', 'park', 2, '等备份做完', '--task', 3)
+        self.assertNotIn('task park', self.a.run('end'))
         self.stops()
-        self.assertRegex(self.needs(), '看一下 %s：停下 .+了，没做完的：任务 1 画图（没写为什么停）；'
-                                       '任务 2 写字（它最后记的：在等你同意真机测试）' % self.a.name)
+        self.assertNotIn(self.a.name, self.needs())
+        self.assertEqual({t['id']: t['stand'] for t in self.page()['tasks']}[2], '先放着，等任务 3')
+        self.b.run('task', 'drop', 3, '不用了')
+        self.b.run('item', 'add', '待办', '别的')
+        self.b.run('item', 'close', 1, '好了')
+        self.assertEqual(self.a.run('inbox').count('任务 3 关了，接着做任务 2'), 1)
+        self.assertIn('接着做任务 2', self.a.run('end'))
+        self.stops()
+        self.assertRegex(self.needs(), '没写在等什么：.*任务 2 写字')
+
+    def test_what_waits_for_the_user_asks_him_in_plain_words(self):
+        self.works(self.a, '写字')
+        self.a.run('task', 'park', 2, '能不能用你的手机试一次？', '--user')
+        self.stops()
+        self.assertIn('等你一句话：任务 2 写字。能不能用你的手机试一次？', self.needs())
+        self.assertNotIn('看一下 ' + self.a.name, self.needs())
+        self.a.run('task', 'note', 2, '你说可以，开始试')
+        self.assertNotIn('等你一句话', self.needs())
+        self.a.run('task', 'park', 2, '随便', code=2)
 
     def test_it_has_its_answer(self):
         """The first letter is still open: the other one answered a later one."""

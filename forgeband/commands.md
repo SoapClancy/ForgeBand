@@ -30,6 +30,7 @@
 - task claim：领一个，别人就不会重复做
 - task next：领下一个没人做的
 - task note：记一笔：打算怎么做、做到哪了
+- task park：先放着，写明在等哪件事；那件关了会叫它接着做
 - task release：做不下去，放出来给别人
 - task close：做完收尾，顺便清掉临时文件
 - task drop：不做了

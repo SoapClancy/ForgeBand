@@ -30,6 +30,7 @@ Everything from here on is run by the AIs. You need not remember it; it is only 
 - task claim: claim one, so that nobody does it twice
 - task next: claim the next one that nobody has
 - task note: write something down: the plan, how far it is
+- task park: set it aside and say what it waits for; when that is closed, it is told to go on
 - task release: cannot go on, let somebody else have it
 - task close: finish it, which also clears its temporary files
 - task drop: it will not be done

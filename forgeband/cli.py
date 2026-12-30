@@ -299,11 +299,14 @@ def c_end(db, c):
         tr('。卡住的只停那一件：有哪件不用等人，就别停，接着做。') * bool(left and go)) + (
         held and tr('还占着 %s：用完了就先关掉、band device release，再结束；下一轮还要用就不用管。') % tr('、').join(
             u['name'] for u in held) or ''))
-    for t in rows(db, "SELECT id FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id']):
-        if go and not people.expected(c.me) and not work.noted(
-                db, t['id'], c.me['id'], now() - 86400):
-            print(tr('任务 %d 停在这里，用户看不出为什么：做完了就交付或关掉；在等，就 band task note %d "在等谁、等什么"。')
-                  % (t['id'], t['id']))
+    asked = {o['task'] for o in view.asked(db, c.me['id'])}
+    for t in rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id']):
+        what = work.aside(db, t)
+        if what and what[2]:
+            print(tr('%s 关了，接着做任务 %d。') % (what[0], t['id']))
+        elif go and not (what or people.expected(c.me) or t['id'] in asked):
+            print(tr('任务 %d 没做完，网页会叫用户来看。能做就接着做；在等，就先放着：band task park %d "用大白话写在等什么"'
+                     ' --task 编号（或 --item 编号；要用户说话的用 --user）') % (t['id'], t['id']))
     c.over = True
 
 
@@ -438,6 +441,10 @@ def c_task(db, c):
             work.task(db, a.id)
             work.tell(db, c.me, a.id, text_of(a.text))
         print(tr('记在任务 %d 上了') % a.id)
+    elif do == 'park':
+        work.set_aside(db, c.me, a.id, text_of(a.text), a.task, a.item, a.user)
+        print(tr('任务 %d 先放着了，不算你停下。') % a.id + (
+            tr('网页会请用户说一句。') if a.user else tr('等的那件关了，会写信叫你接着做。')))
     elif do == 'add':
         i = work.add(db, c.me, a.title, text_of(a.body), a.risk, a.files, a.parent, a.role)
         print(tr('任务 %d 建好了，%s风险。自己做：band task claim %d') % (
@@ -663,6 +670,8 @@ def parser():
     cmd('add', tr('新建'), ('title', {}), ('--body', text), ('--risk', {'default': 'normal'}),
         ('--files', {'nargs': '+'}), ('--parent', num), ('--role', {}), under=t)
     cmd('note', tr('写进任务：计划、做到哪、东西在哪'), ('id', num), ('text', text), under=t)
+    cmd('park', tr('先放着，写明在等什么'), ('id', num), ('text', text), ('--task', num),
+        ('--item', num), ('--user', flag), under=t)
     cmd('claim', tr('认领'), ('id', num), ('--dir', {}), under=t)
     cmd('next', tr('认领下一个'), ('--dir', {}), under=t)
     cmd('release', tr('交出去'), ('id', num), ('why', {}), ('--wrote-nothing', flag), under=t)

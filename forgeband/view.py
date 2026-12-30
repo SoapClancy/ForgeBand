@@ -50,8 +50,8 @@ def answers(db, a, doing, letters):
 
 def agent_view(db, a):
     quiet = people.idle(db, a)
-    doing = rows(db, "SELECT id, title, claimed FROM tasks WHERE owner = ? AND state = 'doing'",
-                 a['id'])
+    doing = [t for t in rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", a['id'])
+             if (work.aside(db, t) or [0, 0, True])[2]]
     owes = one(db, "SELECT count(*) FROM mailbox WHERE recipient = ? AND state = 'read' AND kind"
                    " IN ('ask', 'user')", a['id'])[0]
     busy, since = people.turn(db, a)
@@ -76,13 +76,9 @@ def agent_view(db, a):
                 waiting or fresh))}
 
 
-def unfinished(db, v):
-    """What a chat has in its hands, each with what it last wrote about it: often why it stopped."""
-    said = [(t, work.noted(db, t['id'], v['agent']['id'])) for t in v['doing']]
-    return [tr('任务 %d') % t['id'] + ' ' + short(t['title']) + (
-        tr('（它最后记的：%s）') % short(why, 80) if why else tr('（没写为什么停）'))
-            for t, why in said] + [
-            tr('%d 封信') % v['owes']] * bool(v['owes'])
+def unfinished(v):
+    return [tr('任务 %d') % t['id'] + ' ' + short(t['title']) for t in v['doing']] + [
+        tr('%d 封信') % v['owes']] * bool(v['owes'])
 
 
 def needs_user(db, team, ago=ago):
@@ -111,13 +107,19 @@ def needs_user(db, team, ago=ago):
             a['name'], a['wake_count'],
             a['wake_error'] and tr('（%s）') % short(a['wake_error']) or '')
             for a in (v['agent'] for v in tried)))
-    for over, words in ((True, tr('停下 %s了，没做完的：')), (False, tr('%s没动静，可能在等你点允许'))):
+    for over, words in ((True, tr('停下 %s了，没做完，也没写在等什么：')), (False, tr('%s没动静，可能在等你点允许'))):
         idle = [v for v in busy if v['stuck'] and v not in deaf + tried + lies and
                 (v['busy'] is False) == over]
         if idle:      # one line for all: after a restart that is everybody
             out.append(tr('看一下 %s：') % tr('、').join(v['agent']['name'] for v in idle)
                        + words % ago(now() - max(v['since'] for v in idle))
-                       + tr('；').join(x for v in idle for x in unfinished(db, v) if over))
+                       + tr('；').join(x for v in idle for x in unfinished(v) if over))
+    for v in team:
+        for t in rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'",
+                      v['agent']['id']):
+            what = work.aside(db, t)
+            if what and not re.search(r'\d', what[0]) and not (v['busy'] or v['paused']):
+                out.append(tr('等你一句话：%s。%s') % (numbered(t), short(what[1], 200)))
     for i in rows(db, "SELECT i.* FROM items i LEFT JOIN tasks t ON t.id = i.task WHERE"
                       " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"
                       " coalesce(t.risk, 'high') = 'high')"):
