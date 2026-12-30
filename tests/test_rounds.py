@@ -161,6 +161,23 @@ class Leaving(Rounds):
         a.run('deliver', 3, '--commit', self.first)
         self.assertIn('要写 --commit', b.run('review', 3, '--ok', code=2))
 
+    def test_what_holds_now_comes_first_and_who_checked_it(self):
+        """An old request was taken for the state of things, and who was only there for a reviewer."""
+        a, b, c = (self.chat(n).join() for n in ('claude-1', 'chatgpt-1', 'acme-1'))
+        a.run('task', 'add', '活', '--body', '测试还没完成')
+        a.run('task', 'claim', 1)
+        self.assertNotIn('谁验证过', a.run('task', 'show', 1))
+        a.run('deliver', 1, '--commit', self.first, '--note', '测完了')
+        self.assertIn('谁验证过：除了做的人，还没有', a.run('task', 'show', 1))
+        b.run('review', 1, '--commit', self.first, '--ok')
+        a.run('task', 'close', 1, '都好了')
+        out = c.run('task', 'show', 1)
+        self.assertIn('谁验证过：%s 通过。没列出来的' % b.name, out)
+        self.assertNotIn(c.name + ' 通过', out)
+        at = [out.index(x) for x in ('结论：都好了', '谁验证过', '测完了', '当初的要求')]
+        self.assertEqual(at, sorted(at))
+        self.assertIn('写的）：测试还没完成', out)
+
     def test_a_long_job_is_left_alone(self):
         a, b = self.chat('claude-1').join(), self.chat('claude-2').join()
         self.task(a)

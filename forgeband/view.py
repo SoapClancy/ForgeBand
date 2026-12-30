@@ -290,23 +290,27 @@ def already_done(db, me_id, m):
     return tr('\n  你后来交付过任务 %d（%s），先看看是不是已经做完了') % (m['task'], c['version']) if c else ''
 
 
-def task_text(db, me, t):
-    out = [task_line(db, t).strip()] + ([t['title']] if short(t['title']) != t['title'] else [])
-    out += [t['body']] if t['body'] else []
-    out += [tr('负责的文件：') + t['files'].replace('\n', tr('、'))] if t['files'] else []
-    out += [tr('工作目录：') + t['workdir']] if t['workdir'] else []
-    out += [tr('要做的：') + line for line in items(
-        db, me, 'SELECT * FROM items WHERE %s = ? ORDER BY id' % work.DOES, t['id'])]
-    for s in rows(db, 'SELECT * FROM (SELECT * FROM says WHERE task = ? AND item IS NULL ORDER BY'
-                      ' id DESC LIMIT 5) ORDER BY id', t['id']):
-        out.append(tr('%s %s：%s') % (base.clock(s['created']), people.name_of(db, s['agent']),
-                                 s['body']))
+def checks(db, t):
+    """[name, passed it] of each who judged the version that is there now. Who only is in the team
+    has checked nothing."""
     c = work.live(db, t['id'])
+    return [[people.name_of(db, r['reviewer']), r['verdict'] == 'ok']
+            for r in (work.verdicts(db, c) if c else ())]
+
+
+def task_text(db, me, t):
+    """First what holds now and who checked it, then what was asked and how it went: that is older,
+    and was taken for the state of things."""
+    out = [task_line(db, t).strip()] + ([t['title']] if short(t['title']) != t['title'] else [])
+    out += [tr('结论：') + t['summary']] if t['summary'] else []
+    c, quiet = work.live(db, t['id']), me is not None and work.hidden(db, me, t)
     if c:
+        out += [] if quiet else [tr('谁验证过：%s。没列出来的都没给过结论') % tr('、').join(
+            '%s %s' % (n, tr('通过') if ok else tr('要求修改')) for n, ok in checks(db, t))
+            if checks(db, t) else tr('谁验证过：除了做的人，还没有')]
         out.append(tr('现在的版本：%s（%s）%s') % (
             c['version'] or tr('没有提交号'), people.name_of(db, c['author']),
-                                        '\n' + c['note'] if c['note'] else ''))
-        quiet = me is not None and work.hidden(db, me, t)
+            '\n' + c['note'] if c['note'] else ''))
         for r in work.verdicts(db, c):
             if quiet:
                 out.append(tr('已经有人从「%s」审过，换一个角度。你先写自己的，写完再给你看。') % r['angle'])
@@ -315,8 +319,15 @@ def task_text(db, me, t):
                               tr('通过') if r['verdict'] == 'ok' else tr('要求修改'))
             said += tr('（角度：%s）') % r['angle'] if r['angle'] else ''
             out.append(said + (tr('：') + r['body'] if r['body'] else ''))
-        if quiet:
-            return '\n'.join(out)
-    out += [item_line(db, i, True) for i in rows(
+    out += [] if quiet else [item_line(db, i, True) for i in rows(
         db, "SELECT * FROM items WHERE task = ? AND state != 'closed' ORDER BY id", t['id'])]
-    return '\n'.join(out + ([tr('小结：') + t['summary']] if t['summary'] else []))
+    out += [tr('负责的文件：') + t['files'].replace('\n', tr('、'))] if t['files'] else []
+    out += [tr('工作目录：') + t['workdir']] if t['workdir'] else []
+    out += [tr('要做的：') + line for line in items(
+        db, me, 'SELECT * FROM items WHERE %s = ? ORDER BY id' % work.DOES, t['id'])]
+    out += [tr('当初的要求（%s 写的）：%s') % (base.clock(t['created']), t['body'])] if t['body'] else []
+    for s in rows(db, 'SELECT * FROM (SELECT * FROM says WHERE task = ? AND item IS NULL ORDER BY'
+                      ' id DESC LIMIT 5) ORDER BY id', t['id']):
+        out.append(tr('%s %s：%s') % (base.clock(s['created']), people.name_of(db, s['agent']),
+                                 s['body']))
+    return '\n'.join(out)

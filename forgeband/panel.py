@@ -339,7 +339,10 @@ def look(root, agent=None, task=None, item=None):
              'body': s['body']} for s in rows(
                  db, 'SELECT * FROM says WHERE task = ? AND item IS NULL', task)] + \
             steps(db, 'WHERE id = ?', task)
-        return dict(job(db, t), body=t['body'], risk=work.label(work.RISK, t['risk']),
+        c = work.live(db, task)
+        return dict(job(db, t), body=t['body'], checks=c and view.checks(db, t),
+                    result=t['summary'] or c and c['note'] or '',
+                    risk=work.label(work.RISK, t['risk']),
                     near=[dict(job(db, p), whole=p['id'] == t['parent']) for p in parts],
                     begun=t['claimed'], ended=t['closed'],
                     spent=taken(root, task, (t['state'], now() // 60)) if t['claimed'] else [],
