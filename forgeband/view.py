@@ -80,8 +80,8 @@ def unfinished(db, v):
     """What a chat has in its hands, each with what it last wrote about it: often why it stopped."""
     said = [(t, work.noted(db, t['id'], v['agent']['id'])) for t in v['doing']]
     return [tr('任务 %d') % t['id'] + ' ' + short(t['title']) + (
-        tr('（它最后记的：%s）') % short(why, 120) if why else tr('（没写为什么停）') if
-        v['busy'] is False else '') for t, why in said] + [
+        tr('（它最后记的：%s）') % short(why, 80) if why else tr('（没写为什么停）'))
+            for t, why in said] + [
             tr('%d 封信') % v['owes']] * bool(v['owes'])
 
 
@@ -111,12 +111,13 @@ def needs_user(db, team, ago=ago):
             a['name'], a['wake_count'],
             a['wake_error'] and tr('（%s）') % short(a['wake_error']) or '')
             for a in (v['agent'] for v in tried)))
-    for v in busy:
-        if v['stuck'] and v not in deaf + tried + lies:
-            words = tr('停下 %s了，没做完的：%s') if v['busy'] is False else tr(
-                '%s没动静，可能在等你点允许。手上的：%s')
-            out.append(tr('看一下 %s：') % v['agent']['name'] + words % (
-                ago(now() - v['since']), tr('；').join(unfinished(db, v))))
+    for over, words in ((True, tr('停下 %s了，没做完的：')), (False, tr('%s没动静，可能在等你点允许'))):
+        idle = [v for v in busy if v['stuck'] and v not in deaf + tried + lies and
+                (v['busy'] is False) == over]
+        if idle:      # one line for all: after a restart that is everybody
+            out.append(tr('看一下 %s：') % tr('、').join(v['agent']['name'] for v in idle)
+                       + words % ago(now() - max(v['since'] for v in idle))
+                       + tr('；').join(x for v in idle for x in unfinished(db, v) if over))
     for i in rows(db, "SELECT i.* FROM items i LEFT JOIN tasks t ON t.id = i.task WHERE"
                       " i.disputed = 1 AND i.state != 'closed' AND (i.by_user OR"
                       " coalesce(t.risk, 'high') = 'high')"):
