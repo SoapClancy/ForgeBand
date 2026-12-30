@@ -464,7 +464,7 @@ const windowName = m => m === MONTH ? T("每月") : m < 60 ? T`${m} 分钟` : m 
 
 const day = t => ([T("今天"), T("明天")][daysOff(t)] || (LANG === "en" ? WEEKDAY.format(t * 1000) + ", " + DATE.format(t * 1000) : DATE.format(t * 1000) + " " + WEEKDAY.format(t * 1000))) + " " + TIME.format(t * 1000);
 const near = (windows, now) => { const some = windows.filter(w => w.resets > now && w.used >= w.warn); return some.every(w => w.used < 99) && some.some(w => !w.pass); };      // really used up: nobody can let it go on
-const passing = click => { const b = button(T("到线也继续"), click); b.title = T("用到停下线也接着干，直到这次额度恢复"); return b; };
+const passing = (click, cancel = false) => { const b = button(cancel ? T("取消到线也继续") : T("到线也继续"), click); b.title = cancel ? T("取消后恢复原来的额度限制") : T("用到停下线也接着干，直到这次额度恢复"); return b; };
 function accounts(p, now) {      // what the chats of this project use up
   const found = new Map();
   const windowsOf = account => found.get(account) || found.set(account, new Map()).get(account);
@@ -477,10 +477,10 @@ function accounts(p, now) {      // what the chats of this project use up
     const windows = [...all.values()].sort((a, b) => a.minutes - b.minutes), title = h("span", "cut", face(name), name);
     const to = p.agents.some(a => a.name === name) ? { account: name, project: p.path } : { account: name };
     title.title = name;
-    const own = p.agents.filter(a => a.account === name || a.name === name), held = own.filter(a => near(a.quota.filter(w => w.account === name), now)), let_on = own.some(a => a.pass);
+    const own = p.agents.filter(a => a.account === name || a.name === name), held = own.filter(a => near(a.quota.filter(w => w.account === name), now)), let_on = own.filter(a => a.quota.some(w => w.account === name && w.pass));
     const old = windows.filter(w => w.old).sort((a, b) => a.at - b.at)[0];      // the oldest speaks for all
     const el = h("section", "gauges", h("h3", "", title, old ? h("span", "", old.old) : null, windows.some(w => w.resets > now && w.used >= w.full) ? button(T("已经恢复了"), () => act("back", to, "", $("said"))) : null,
-      held.length ? passing(() => act("pass", { project: p.path, agents: held.map(a => a.id) }, "", $("said"))) : let_on ? h("span", "", T("已放行")) : null),
+      held.length ? passing(() => act("pass", { project: p.path, agents: held.map(a => a.id) }, "", $("said"))) : null, let_on.length ? passing(() => act("unpass", { project: p.path, agents: let_on.map(a => a.id) }, "", $("said")), true) : null),
       windows.length ? windows.map(w => {
         const over = w.resets && w.resets <= now, words = !w.resets ? T("恢复时间未知") : over ? T("已过恢复时间") : T`${day(w.resets)} 恢复`;
         const gone = !w.resets || over ? -1 : Math.max(0, Math.round(100 - (w.resets - now) / (w.minutes === MONTH ? monthLong(w.resets) : w.minutes) / 0.6)), [spent, most, unit] = !over && w.money || [];      // how much of its time
@@ -933,7 +933,7 @@ function side() {
   const ask = shown.item && full && full.user && full.state === "fixed";      // it is the user who says whether that is done
   $("rename").hidden = !a; $("talk").hidden = !a && !r; $("reply").hidden = !a && !r && !ask;
   $("done").hidden = $("undone").hidden = !ask; $("reply").querySelector(".go").hidden = !!ask;
-  $("hold").hidden = !a || a.paused; $("resume").hidden = !a || !a.paused; $("pass").hidden = !a || !near(a.quota, last.now);
+  $("hold").hidden = !a || a.paused; $("resume").hidden = !a || !a.paused; $("pass").hidden = !a || !(a.quota.some(w => w.pass) || near(a.quota, last.now)); $("pass").textContent = a && a.quota.some(w => w.pass) ? T("取消到线也继续") : T("到线也继续"); $("pass").title = a && a.quota.some(w => w.pass) ? T("取消后恢复原来的额度限制") : T("用到停下线也接着干，直到这次额度恢复");
   $("yes").hidden = !r || r.state === "yes"; $("no").hidden = !r || r.state === "no"; $("part").hidden = !r;
   $("back").hidden = !trail.length;
   const text = JSON.stringify([a && { ...a, quiet: 0 }, r || role || p.tasks, full, shown, role && ["where", "who", "folder", "aim"].map(k => $(k).value)], steady);
@@ -1073,7 +1073,7 @@ async function act(what, to, body, where) {
   try {
     const r = await fetch("/do", { method: "POST", headers: { "X-Band": "{{KEY}}" }, body: JSON.stringify({ do: what, to, body }) });
     const d = await r.json();
-    const good = { send: T("发出去了。"), stop: T("叫停了。正在干的那一步做完才会停。"), continue: T("可以继续了。"), back: T("记下了。"), pass: T("放行了，到线也接着干。"), board: T("记下了。"), ask: T("告诉它了。"), choose: T("换好了。"), name: T("改好了。"), unsend: T("撤回了，它看不到这句了。"), done: T("记下了。"), undone: T("放回 TODO 了。"), quit: T("关掉了。") }[what];
+    const good = { send: T("发出去了。"), stop: T("叫停了。正在干的那一步做完才会停。"), continue: T("可以继续了。"), back: T("记下了。"), pass: T("放行了，到线也接着干。"), unpass: T("已取消，恢复原来的额度限制。"), board: T("记下了。"), ask: T("告诉它了。"), choose: T("换好了。"), name: T("改好了。"), unsend: T("撤回了，它看不到这句了。"), done: T("记下了。"), undone: T("放回 TODO 了。"), quit: T("关掉了。") }[what];
     words = d.error || (d.done.length ? good : "") + (d.bad.length ? (["name", "board", "ask", "choose", "unsend", "done", "undone"].includes(what) ? "" : T("没成功的：")) + d.bad.join(T("、")) : "");
     return !d.error && d.done.length > 0;
   } catch (e) {
@@ -1188,7 +1188,7 @@ $("part").addEventListener("click", () => {
 });
 $("hold").addEventListener("click", () => act("stop", it(), "", $("told")));
 $("resume").addEventListener("click", () => act("continue", it(), "", $("told")));
-$("pass").addEventListener("click", () => act("pass", it(), "", $("told")));
+$("pass").addEventListener("click", () => act(shown && last.projects.find(p => p.path === shown.project).agents.find(a => a.id === shown.agent).quota.some(w => w.pass) ? "unpass" : "pass", it(), "", $("told")));
 let named = null;      // whose name is being changed: the page may show another by then
 function rename(whose, name, hint) {
   named = whose;

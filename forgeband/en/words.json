@@ -308,6 +308,7 @@
 "发信": "send a letter",
 "发出的内容不能改，只能发新的": "what was sent cannot be changed, only something new can be sent",
 "取代了 %s": "In the place of %s",
+"取消让 %s 到线也继续，恢复额度限制": "Cancelled permission for %s to continue past the limit. Quota limits apply again",
 "另一位审查写的。你先写自己的，写完再给你看。": "Written by another reviewer. Write your own review first, then you can see it.",
 "只做部分": "do part of it",
 "只是知会，不叫醒对方": "only for information, does not wake the recipient",
