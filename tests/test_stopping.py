@@ -75,7 +75,7 @@ class Asked(Clicked):
         self.b.run('usage', '5h:100:%d' % (self.t + 9000))
         self.stops(self.a, self.x)
         self.assertRegex(self.words(self.x), self.b.name + '（额度用完，预计 .+ 恢复）')
-        self.assertNotIn('手上的事没做完', self.needs())
+        self.assertNotIn('没做完的', self.needs())
 
     def test_who_read_it_and_went_silent_is_named_instead(self):
         self.x.run('inbox')
@@ -87,6 +87,16 @@ class Asked(Clicked):
         self.works(self.a, '写字')
         self.stops()
         self.assertIn(self.a.name, self.needs())
+
+    def test_the_user_reads_which_things_and_why(self):
+        """He went to look at a chat that was not stuck: the line did not say what it was about."""
+        self.works(self.a, '写字')
+        self.assertIn('任务 2 停在这里', self.a.run('end'))
+        self.a.run('task', 'note', 2, '在等你同意真机测试')
+        self.assertNotIn('任务 2 停在这里', self.a.run('end'))
+        self.stops()
+        self.assertRegex(self.needs(), '看一下 %s：停下 .+了，没做完的：任务 1 画图（没写为什么停）；'
+                                       '任务 2 写字（它最后记的：在等你同意真机测试）' % self.a.name)
 
     def test_it_has_its_answer(self):
         """The first letter is still open: the other one answered a later one."""

@@ -299,6 +299,11 @@ def c_end(db, c):
         tr('。卡住的只停那一件：有哪件不用等人，就别停，接着做。') * bool(left and go)) + (
         held and tr('还占着 %s：用完了就先关掉、band device release，再结束；下一轮还要用就不用管。') % tr('、').join(
             u['name'] for u in held) or ''))
+    for t in rows(db, "SELECT id FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id']):
+        if go and not people.expected(c.me) and not work.noted(
+                db, t['id'], c.me['id'], now() - 86400):
+            print(tr('任务 %d 停在这里，用户看不出为什么：做完了就交付或关掉；在等，就 band task note %d "在等谁、等什么"。')
+                  % (t['id'], t['id']))
     c.over = True
 
 
