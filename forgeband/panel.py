@@ -540,6 +540,10 @@ def act(do, to, body):
                         if not [a for a in people.team(db) if a['id'] in ids
                                 and quota.let_pass(db, a)]:
                             raise Stop(tr('额度还没到提醒线，或者已经真的用完：放行没有用'))
+                    elif do == 'unpass':
+                        for a in people.team(db):
+                            if a['id'] in ids:
+                                quota.revoke(db, a, to.get('account'))
                     elif do == 'send':
                         mail.post(db, None, ids, 'user', body)
                     elif do == 'unsend':      # reading takes the same lock: one of them is first
@@ -775,7 +779,7 @@ class Page(http.server.BaseHTTPRequestHandler):
                 clicked.set()
                 return self.reply(200, {'done': [told], 'bad': []})
             if ask['do'] not in ('send', 'stop', 'continue', 'back', 'name', 'pass', 'unsend',
-                                 'done', 'undone'):
+                                 'done', 'undone', 'unpass'):
                 raise ValueError(ask['do'])
             own = 'item' in to and 'agents' not in to and 'items' not in to
             some = to.get('items')

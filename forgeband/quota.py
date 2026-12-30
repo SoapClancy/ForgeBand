@@ -121,6 +121,13 @@ def let_pass(db, agent):
     return True
 
 
+def revoke(db, agent, account=None):
+    """Cancel this chat's permissions. Repeating a cancellation does not grant anything."""
+    keys = [slot(agent, r) for r in known(db, agent) if r['account'] == account] if account else [
+        r[0] for r in rows(db, "SELECT key FROM meta WHERE key LIKE ?", 'pass-%d-%%' % agent['id'])]
+    if sum(db.execute('DELETE FROM meta WHERE key = ?', (key,)).rowcount for key in keys):
+        base.note(db, None, tr('取消让 %s 到线也继续，恢复额度限制') % agent['name'])
+
 def going(db, agent):
     """It is near the line, and the user has let it go on wherever it is."""
     some = tight(db, agent)

@@ -869,7 +869,7 @@ class Script(unittest.TestCase):
             refresh(team(84)); same(!it(), true); refresh(team(99)); same(!it(), true);      // no need yet, and no use any more
             refresh(team(96)); it().click(); settle(); same(posts.map(x => [x.do, x.to]), [["pass", { project: "/p", agents: [1, 2] }]]);
             refresh(team(96, { pass: true })); it().click(); settle(); same(posts[1].to, { project: "/p", agents: [2] });
-            open("/p", 1); same(id("pass").hidden, true); open("/p", 2); same(id("pass").hidden, false);
+            open("/p", 1); same([id("pass").hidden, id("pass").textContent], [false, "取消到线也继续"]); open("/p", 2); same(id("pass").hidden, false);
             click("pass"); same([posts[2].do, posts[2].to], ["pass", { project: "/p", agents: [2] }]);""")
 
 
