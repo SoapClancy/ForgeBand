@@ -214,6 +214,11 @@ def git_root(start):
 SPOT = re.compile(r'(?!-)[^\s/:]+:/')      # a folder on a server: host:/path
 
 
+def home():
+    """Where the tool itself is made, and in it what is shared, also the teams of far projects."""
+    return real(os.path.dirname(local()))
+
+
 def far(root):
     """Where the code is, if it is on a server: then this folder holds nothing but the team."""
     return read(os.path.join(root, BOX, 'far'))
@@ -513,7 +518,8 @@ def failed(root, e):
         return broken(root, e)
     if isinstance(e, PermissionError) or re.search(
             'readonly|unable to open|not permitted|authorization denied', text):
-        return Stop(tr('写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）') % (box, root, e))
+        return Stop(tr('写不了 %s。\n这个聊天没有这个文件夹的写权限。请用户在 %s 新开一个聊天。\n（%s）') % (
+            box, home() if far(root) else root, e))
     why = tr('正被别的程序占着，过一会儿再试。') if 'locked' in text else tr('硬盘可能满了或断开了：先腾出地方、接好，再试。') \
         if re.search('full|disk I/O|No space', text) else ''
     return Stop(tr('出错了：%s（%s）。%s') % (e, type(e).__name__, why and why + tr('记录多半没坏，先别恢复备份。')))

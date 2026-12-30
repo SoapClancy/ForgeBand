@@ -70,6 +70,17 @@ class Far(Case):
         self.assertIn('是同一台服务器', no('me@box:' + self.there, 'join'))
         self.assertIn('谁在（1）', a.run('-C', 'me@box:' + self.there, 'join', '--here', cwd=self.home))
 
+    def test_a_chat_that_was_opened_elsewhere_hears_where(self):
+        """Not in the folder that stands for the server: it is hidden, and has a long name."""
+        self.far(self.chat('claude-1'), 'join')
+        local = self.env['BAND_LOCAL']
+        for folder, _, files in os.walk(os.path.join(local, 'far')):
+            for path in [folder] + [os.path.join(folder, f) for f in files]:
+                os.chmod(path, 0o555 if path == folder else 0o444)
+                self.addCleanup(os.chmod, path, 0o755)
+        out = self.far(self.chat('claude-2'), 'join', code=2)
+        self.assertIn('请用户在 %s 新开一个聊天' % os.path.dirname(local), out)
+
     def test_known_folders_need_no_server(self):
         a = self.chat('claude-1')
         self.far(a, 'join')

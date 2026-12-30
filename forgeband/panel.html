@@ -313,6 +313,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
+  <div class="lost" id="stale" hidden>这一页后面跑的还是更新以前的程序，有些东西会不对。点最下面的「关掉面板」，再双击 ForgeBand，就换成新的。</div>
   <header><div id="mode" role="group" aria-label="代码在哪里"></div><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="kinds" href="#models">模型表</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
     <div id="zones" role="dialog" aria-label="时区" hidden><input id="seek" role="combobox" aria-expanded="true" aria-controls="places" aria-label="找时区" placeholder="找别的城市或国家" autocomplete="off" spellcheck="false"><div id="places" role="listbox" aria-label="时区"></div></div></header>
   <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><p class="small">点「可以」：开着的那台它就能用，没有的机型它会新建一台。<span id="granted" role="status"></span></p></div><div class="box" id="taken" role="alert" hidden></div></div>
@@ -332,7 +333,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     <div id="texts"></div>
   </div>
   <div class="project" id="sims" hidden></div>
-  <p class="small" id="foot"><button type="button" class="bare" id="quit">关掉面板</button><span id="closing" role="status"></span></p>
+  <p class="small" id="foot"><button type="button" class="bare" id="quit">关掉面板</button><span id="closing" role="status"></span> <span id="tool">{{TOOL}}</span></p>
 </main>
 <div id="write" hidden><form class="box">
   <div id="whom" role="group" aria-label="发给谁，可以多选"></div>
@@ -1158,6 +1159,7 @@ $("sure").addEventListener("click", () => {
   way ? act("stop", { ...way.to, known }, "", $("said")) : $("said").textContent = warned.to.project === here ? T("它们已经停了。") : T("没停：已经换到别的项目了。");
 });
 $("choose").addEventListener("click", () => { $("choose").setAttribute("aria-expanded", $("choose").getAttribute("aria-expanded") !== "true"); draw(last, true); });
+if ($("tool").textContent.startsWith("{{")) $("stale").hidden = !($("tool").hidden = true);      // a program from before this line does not fill it in
 $("quit").addEventListener("click", () => {
   warned = { quit: true };
   question(T("关掉面板？"), h("p", "", T("关掉后不送信，叫不醒 AI，也不弹通知。要再开，双击 ForgeBand。")));
@@ -1227,7 +1229,7 @@ function options(box, all, on) {
   box.value = all.some(([v]) => v === on) ? on : all.length ? all[0][0] : "";
 }
 const HOW = { new: T("贴进新聊天"), send: T("贴进它的聊天"), all: T("贴进它们的聊天"), chat: T("贴进它的聊天"), terminal: T("贴进终端") };
-const place = () => { const p = last.projects.find(p => p.path === $("where").value); return [p, p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1")]; };
+const place = () => { const p = last.projects.find(p => p.path === $("where").value); return [p, p ? p.far || p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1")]; };
 function text(t, key, plain) {
   const [p, folder] = place(), { text: said, lacks } = filled(t.text, (p || (cloud() ? /^[^\s\/:-][^\s\/:]*:\// : /^\//).test(folder)) ? folder : "", $("who").value), from = ["send", "all"].includes(t.how) && p && p.agents.length;
   const all = h("pre", "", said), told = h("span", "small", lacks || ""), take = button(T("复制"), () => copy(said, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "chevron", t.name), h("span", "small", t.when)), all);
@@ -1274,7 +1276,7 @@ async function prompts(d) {
   if (!verbs) $("team").replaceChildren(team()), strung();
   const only = (name, k) => pill(name, group === k, () => { group = k; prompts(last); }, "group" + k);
   const verb = (g, [name, what]) => g === words.commands[0] ? text({ name: "band " + name, when: what, text: "{band} " + name }, name) : h("div", "verb", h("code", "", name), h("span", "", what));
-  $("texts").replaceChildren(...verbs ? [] : [h("div", "pills kinds", only(T("全部"), ""), ...words.groups.map(g => only(g.name, g.name)))], ...(verbs ? words.commands : words.groups.filter(g => !group || g.name === group)).map(g => h("section", "", h("h3", "", g.name), g.about ? h("p", "small", cloud() && g === words.groups[0] ? T("照平时那样在这台电脑上开一个聊天，它要能自己用 ssh 连到那台服务器，再把话贴进去。") : g.about) : null, verbs ? g.lines.map(l => verb(g, l)) : g.texts.map(t => text(t, t.name, g.texts.every(x => x.how === t.how))))));
+  $("texts").replaceChildren(...verbs ? [] : [h("div", "pills kinds", only(T("全部"), ""), ...words.groups.map(g => only(g.name, g.name)))], ...(verbs ? words.commands : words.groups.filter(g => !group || g.name === group)).map(g => h("section", "", h("h3", "", g.name), g.about ? h("p", "small", cloud() && g === words.groups[0] ? T`在这台电脑上开一个聊天，工作文件夹选 ${words.home}，再把话贴进去：团队的记录在这个文件夹里，开在别处，ChatGPT 会写不进去。它还要能自己用 ssh 连到那台服务器。` : g.about) : null, verbs ? g.lines.map(l => verb(g, l)) : g.texts.map(t => text(t, t.name, g.texts.every(x => x.how === t.how))))));
 }
 function models(m) {      // one row for each price, one column for each maker
   const at = (role, name, ...kids) => { const e = h("div", name, ...kids); e.setAttribute("role", role); return e; };

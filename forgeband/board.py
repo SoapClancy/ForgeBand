@@ -118,15 +118,10 @@ def vote(db, agent, n, down=False, at=None):
     return tr('第 %d 条你投了%s。现在赞 %d 踩 %d') % (n, tr('踩') if down else tr('赞'), up, all_of - up)
 
 
-def home():
-    """Where ForgeBand itself is made: the tool keeps what is shared in its own repository."""
-    return base.real(os.path.dirname(base.local()))
-
-
 def answer(db, agent, n, body, done=False, at=None):
     if not body:
         raise Stop(tr('回什么？写一句'))
-    makes = base.real(base.get(db, 'root')) == home()
+    makes = base.real(base.get(db, 'root')) == base.home()
     with closing(shared()) as board, tx(board):
         if not makes and (done or the(board, n)['who'] != device.me_as(db, agent)):
             raise Stop(tr('只有做 ForgeBand 的团队，和写这一条的，在这里回话。你可以投票，或自己留一句'))
@@ -155,7 +150,7 @@ def decide(n, body, state):
         reply(board, n, body, state)
         r = the(board, n)
     try:
-        with closing(base.open_box(home(), wait=3)) as db, tx(db):
+        with closing(base.open_box(base.home(), wait=3)) as db, tx(db):
             team = [a['id'] for a in people.team(db) if not people.apart(db, a['id'])]
             made = [i for i in team if 'build' in people.roles_of(db, i)] or team
             if made:

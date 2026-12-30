@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -82,6 +83,26 @@ class Alone(test_panel.Panel):
             _, new = self.start()
             self.assertNotEqual(new, old)
             self.assertTrue(self.gone(old))
+
+    def test_after_an_update_it_goes_by_itself(self):
+        """Twice the user saw a page with a program from before `git pull` behind it."""
+        path = os.path.join(self.tool, 'forgeband', 'panel.py')
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text.replace(', 10      # what runs', ', .3      # what runs'))
+        _, old = self.start()
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write('this does not start\n')
+        time.sleep(3)
+        self.assertEqual(self.who(), old)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text + '\n\nupdated = True\n')
+        until(lambda: self.gone(old))
+        until(lambda: len(self.said()) == 3 and self.said()[0])
+        self.port = int(re.search(r':(\d+)/', self.said()[0]).group(1))
+        self.assertIn(self.said()[1][-13:-1], self.ask('/')[2])      # it says which it is
+        self.assertNotEqual(self.who(), old)
 
     def test_one_that_does_not_say_which_it_is_stays(self):
         """From before this was there: it cannot be told to go."""

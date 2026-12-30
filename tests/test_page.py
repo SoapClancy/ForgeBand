@@ -172,19 +172,31 @@ class Script(unittest.TestCase):
             with mock.patch.dict(os.environ, HOME=home):
                 self.assertEqual(panel.drawn('/Applications/Some.app/Contents/Resources/x.icns'),
                                  app + '/Resources/Mine.icns')
-        panel.icons.cache_clear()
-        real = subprocess.run
-        def slow(args, **more):
-            if args[0] == 'sips' and 'Claude' in args[6]:
-                raise subprocess.TimeoutExpired(args, 1)
-            return real(['cp', '/etc/hosts', args[-1]] if args[0] == 'sips' else args, **more)
-        with mock.patch.object(panel.subprocess, 'run', slow), \
-                mock.patch.object(panel, 'drawn', lambda usual: usual):
-            self.assertNotIn('claude', json.loads(html.unescape(panel.icons(1))))
-            self.assertIn('chatgpt', json.loads(html.unescape(panel.icons(1))))      # not the others
-        with mock.patch.object(panel.subprocess, 'run', lambda args, **more: real(
-                ['cp', '/etc/hosts', args[-1]], **more)):
-            self.assertIn('claude', json.loads(html.unescape(panel.icons(2))))      # and it is tried again
+        real = panel.picture
+        def slow(path):
+            if 'Claude' in path:
+                raise OSError
+            return b'x'
+        for slot, read, there in (1, slow, False), (1, lambda path: b'x', False), (2, lambda path: b'x', True):
+            with mock.patch.object(panel, 'picture', read), \
+                    mock.patch.object(panel, 'drawn', lambda usual: usual):
+                found = json.loads(html.unescape(panel.icons(slot)))
+            self.assertEqual(('chatgpt' in found, 'claude' in found), (True, there))      # not the others, and it is tried again
+
+    def test_the_picture_that_is_sharp_enough(self):
+        def part(wide):
+            data = b'\x89PNG' + bytes(12) + wide.to_bytes(4, 'big') + b'end'
+            return b'icon' + (len(data) + 8).to_bytes(4, 'big') + data
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, 'x.icns')
+        for wides, best in ((1024, 32, 128, 256), 128), ((16, 32), 32), ((64, 128), 64):
+            with open(path, 'wb') as f:
+                f.write(b'icnsSIZE' + b'ARGB' + (12).to_bytes(4, 'big') + b'more' + b''.join(map(part, wides)))
+            self.assertEqual(panel.picture(path), part(best)[8:])
+
+    def test_a_program_from_before_the_page_is_named(self):
+        self.js('same([id("stale").hidden, id("tool").hidden], [false, true]);')      # nobody filled it in
 
     def test_nobody_is_chosen_at_first(self):
         """Or a letter meant for one project would reach them all."""

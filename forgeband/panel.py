@@ -17,7 +17,6 @@ import secrets
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import unicodedata
@@ -30,9 +29,18 @@ from .base import Stop, ago, now, one, rows, tr, tx
 PORT = 4717
 NAMES = 'forgeband.localhost', '127.0.0.1', 'localhost'      # all of them are this computer
 KEY, RUN = secrets.token_urlsafe(24), secrets.token_hex(8)      # a page of an older RUN reloads
-# which copy of the tool runs: `git pull` changes the program, not its folder
-COPY = '%s (%s)' % (base.CODE, hashlib.sha256(b''.join(open(f, 'rb').read() for f in sorted(
-    glob.glob(glob.escape(base.HERE) + '/**/*.py', recursive=True)))).hexdigest()[:12])
+
+
+def copy(code):
+    """Which copy of the tool lies there: `git pull` changes the program, not its folder."""
+    code, sums = os.path.realpath(code), hashlib.sha256()
+    for path in sorted(glob.glob(glob.escape(code) + '/forgeband/**/*.py', recursive=True)):
+        with open(path, 'rb') as f:
+            sums.update(f.read())
+    return '%s (%s)' % (code, sums.hexdigest()[:12])
+
+
+COPY, LOOK = copy(base.CODE), 10      # what runs; how often it looks whether that is still so
 
 
 @functools.lru_cache(maxsize=300)
@@ -595,22 +603,29 @@ def drawn(usual):
     return usual
 
 
+def picture(path):
+    """The smallest PNG in an .icns that is sharp enough. No other program is needed for that: it
+    might be slow or not allowed."""
+    with open(path, 'rb') as f:
+        parts, i, found = f.read(), 8, {}
+    while i + 8 < len(parts):
+        size = int.from_bytes(parts[i + 4:i + 8], 'big')
+        if parts[i + 8:i + 12] == b'\x89PNG':
+            found[int.from_bytes(parts[i + 24:i + 28], 'big')] = parts[i + 8:i + size]
+        i += max(size, 8)
+    return found[min(found, key=lambda wide: (wide < 64, abs(wide - 64)))]
+
+
 @functools.lru_cache(maxsize=1)
 def icons(slot=0):
     """The small pictures of the AI apps that are installed here, for an attribute of the page. What
     went wrong once is tried again in the next slot, and is no matter of the other apps."""
     out = {}
-    with tempfile.TemporaryDirectory() as folder:
-        for a in people.adapters().values():
-            small = os.path.join(folder, a.name)
-            with contextlib.suppress(OSError, subprocess.SubprocessError):
-                if a.ICON and not subprocess.run(
-                        ['sips', '-s', 'format', 'png', '-Z', '64', drawn(a.ICON), '--out', small],
-                        timeout=10, stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL).returncode:
-                    with open(small, 'rb') as f:
-                        out[a.PROVIDER] = 'data:image/png;base64,' + base64.b64encode(
-                            f.read()).decode()
+    for a in people.adapters().values():
+        with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+            if a.ICON:
+                out[a.PROVIDER] = 'data:image/png;base64,' + base64.b64encode(
+                    picture(drawn(a.ICON))).decode()
     return html.escape(json.dumps(out))
 
 
@@ -628,7 +643,7 @@ def prompts():
             texts.append({'name': title, 'how': how, 'when': re.split('：|: ', when, 1)[1],
                           'text': text.strip(), 'roles': whose.split()})
         out.append({'name': name, 'about': about.strip(), 'texts': texts})
-    return {'folder': base.door(), 'team': out[0], 'groups': out[1:],
+    return {'folder': base.door(), 'home': base.home(), 'team': out[0], 'groups': out[1:],
             'commands': commands(), 'models': models()}
 
 
@@ -693,7 +708,8 @@ class Page(http.server.BaseHTTPRequestHandler):
             text = written(base.read(os.path.join(base.HERE, 'panel.html')))
             for name, words in (
                     ('ICON', urllib.parse.quote(base.read(os.path.join(base.HERE, 'icon.svg')))),
-                    ('KEY', KEY), ('RUN', run()), ('ICONS', icons(now() // 600)),
+                    ('KEY', KEY), ('RUN', run()), ('TOOL', '%s · %s' % (
+                        base.VERSION, COPY[-13:-1])), ('ICONS', icons(now() // 600)),
                     ('LANG', base.LANGUAGES[base.language()]),
                     ('WORDS', html.escape(json.dumps(told()))), ('ZONE', html.escape(zone()))):
                 text = text.replace('{{%s}}' % name, words)
@@ -839,6 +855,24 @@ def ask_prices():
         time.sleep(3600)      # each page is asked once in some hours; what failed, sooner
 
 
+def renew():
+    """After an update it is still the program from before, and shows wrongly what the new page
+    asks for. So it has the new one started, which tells this one to go. Not in the middle of an
+    update, and once for each: one that does not start leaves this one in place."""
+    seen = tried = COPY
+    while True:
+        time.sleep(LOOK)
+        with contextlib.suppress(OSError):
+            new = copy(base.door())
+            if new == seen and new not in (COPY, tried):
+                tried = new
+                subprocess.Popen([sys.executable, os.path.join(base.door(), 'band'), 'panel',
+                                  '--start'], cwd=base.local(), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            seen = new
+
+
 def say(text):
     print(text, flush=True)      # whoever started this in the background needs the address
 
@@ -906,7 +940,7 @@ def serve():
     lock.write('%s\n%s\n%s' % (url, COPY, KEY))
     lock.flush()
     say(tr('面板：%s\n打不开就用 %s 。关掉这个命令就关掉面板。只有这台电脑能打开。') % (url, old))
-    for each in (carry, count, ask_prices, functools.partial(warn, url)):
+    for each in (carry, count, ask_prices, renew, functools.partial(warn, url)):
         threading.Thread(target=each, daemon=True).start()
     try:
         server.serve_forever()
