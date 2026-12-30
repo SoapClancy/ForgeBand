@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import os
+import posixpath
 import shlex
 import sqlite3
 import sys
@@ -13,12 +14,20 @@ from .base import Stop, now, one, rows, tr, tx
 HERE = os.path.dirname(os.path.realpath(__file__))
 
 
+FAR = """
+
+代码在服务器上
+这个项目的代码在 %s，这台电脑上没有。读、改、提交、跑测试都用 ssh 到那边做；band 命令只在这台电脑上运行，不用装到服务器上。
+交付和审查时，工具自己用 ssh 去那边核对提交。单独的工作目录用 band task claim 编号 --dir 那边的完整路径 登记。
+要在那边建 .forgeband/ 之前，先在 .git/info/exclude 里写一行 .forgeband/，别改项目的 .gitignore。任务关了，工具清不到那边：自己建的自己删。"""
+
+
 def rules_text(db, agent, as_name, root):
     if people.apart(db, agent['id']):      # its card says it all
         return tr('规则 %s（命令都写成 %s …）') % (base.VERSION, mail.command(root, as_name))
     return with_tmp(root, tr('规则 %s（命令都写成 %s …）\n%s\n\n你这家的特点\n%s') % (
         base.VERSION, mail.command(root, as_name), base.page('rules.md'),
-        notes(agent, as_name, root)))
+        notes(agent, as_name, root))) + (tr(FAR) % base.far(root) if base.far(root) else '')
 
 
 def notes(agent, as_name, root):
@@ -37,7 +46,7 @@ def pages(agent, text):
 
 def with_tmp(root, text):
     """In a worktree a relative path would create a second, unprotected folder."""
-    return text.replace('.forgeband/tmp', os.path.join(root, base.BOX, 'tmp'))
+    return text.replace('.forgeband/tmp', os.path.join(base.far(root) or root, base.BOX, 'tmp'))
 
 
 def cards(db, agent, root):
@@ -431,8 +440,12 @@ def c_task(db, c):
     elif do in ('claim', 'next'):
         if quota.until(db, c.me):
             raise Stop(tr('现在不接新任务。') + quota.advice(db, c.me))
-        folder = base.real(a.dir or os.getcwd())
-        if not a.dir and base.find_root(folder)[0] != c.root:      # called with -C from elsewhere
+        folder, far = base.real(a.dir or os.getcwd()), base.far(c.root)
+        if far:
+            host, _, there = far.partition(':')
+            folder = '%s:%s' % (host, posixpath.normpath(posixpath.join(
+                there, (a.dir or '').partition(':')[2] or a.dir or '')))
+        elif not a.dir and base.find_root(folder)[0] != c.root:      # called with -C from elsewhere
             folder = c.root
         t = work.claim(db, c.me, a.id, folder) if do == 'claim' else \
             work.claim_next(db, c.me, folder)
@@ -460,6 +473,8 @@ def c_task(db, c):
         shared = base.backup_shared()
         if shared:
             print(tr('共用数据库没备份成：%s。请告诉用户。') % shared)
+        if base.far(c.root):
+            print(tr('服务器上的工作目录和临时文件，工具清不到：你自己建的，用完就删。'))
         for line in clean.files(db, c.root, a.id, here) + clean.size(c.root):
             print(line)
 
@@ -706,8 +721,9 @@ def main(argv):
     verb = (c.a.cmd, c.a.do) if hasattr(c.a, 'do') else c.a.cmd
     try:
         joins = c.a.cmd == 'join'
-        c.root, exists, git = base.find_root(folder or os.getcwd())
-        if joins and exists and not git and c.a.here and base.real(folder or os.getcwd()) != c.root:
+        folder = work.near(folder or os.getcwd(), joins, joins and c.a.here)
+        c.root, exists, git = base.find_root(folder)
+        if joins and exists and not git and c.a.here and base.real(folder) != c.root:
             raise Stop(tr('这里还不是 Git 项目，上层的 %s 里已经有一个团队。要给这里单独建一个，先 git init 再 band join --here；'
                        '要加入上层那个，去掉 --here') % c.root)
         if joins and exists and git and c.a.here:

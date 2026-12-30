@@ -1,8 +1,11 @@
 """Tasks, delivered versions, reviews, and the items that must not get lost."""
 import contextlib
+import glob
 import os
 import re
+import shlex
 import subprocess
+import urllib.parse
 
 from . import base, mail, people, quota
 from .base import Stop, now, one, rows, tr, tx
@@ -198,12 +201,57 @@ def _own(db, me, i):
 def git(folder, *args):
     env = {k: v for k, v in os.environ.items()      # or it would look at another repository
            if k not in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')}
+    spot = folder if base.SPOT.match(folder) else base.far(folder)
+    host, _, there = spot.partition(':')
+    run = ['git', '-C', there or folder] + list(args)
+    if spot:      # never a question: nobody could answer it
+        run = [os.environ.get('BAND_SSH', 'ssh'), '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+               host, ' '.join(map(shlex.quote, run))]
     try:
-        r = subprocess.run(['git', '-C', folder] + list(args), stdout=subprocess.PIPE,
+        r = subprocess.run(run, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, timeout=60, env=env)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Stop(tr('git 没跑成：%s') % e)
+    if spot and r.returncode == 255:      # ssh itself; Git has other numbers
+        raise Stop(tr('连不上 %s：%s\n先单独运行 ssh %s true 试试：要能不问密码就连上。在沙盒里就申请联网再试。') % (
+            host, r.stderr.decode('utf-8', 'replace').strip()[-300:], host))
     return r.returncode, r.stdout.decode('utf-8', 'replace').strip()
+
+
+def near(folder, joins=False, another=False):
+    """The folder on this computer that stands for one on a server. `join` makes it."""
+    if os.path.exists(folder) or not re.match(r'[^\s/]+:', folder):
+        return folder
+    if not base.SPOT.match(folder):
+        raise Stop(tr('服务器上的项目写成 主机:/完整路径，主机就是 ssh 后面写的那个名字：%s') % folder)
+    shelf = os.path.join(base.local(), 'far')
+    stands = lambda s: os.path.join(shelf, urllib.parse.quote(s, safe=''), os.path.basename(s))
+    folder = os.path.normpath(folder)
+    if base.far(stands(folder)):
+        return stands(folder)
+    failed, said = git(folder, 'rev-parse', '--show-toplevel', '--git-common-dir')
+    if failed:
+        raise Stop(tr('%s 不是 Git 项目，或没有这个文件夹。') % folder)
+    top, common = said.split('\n')[-2:]      # of a worktree: the main checkout, as on this computer
+    if common.startswith('/') and common.endswith('/.git'):
+        top = common[:-len('/.git')]
+    spot = '%s:%s' % (folder.split(':')[0], top)
+    if base.far(stands(spot)):
+        return stands(spot)
+    if not joins:
+        raise Stop(tr('%s 里还没有团队，先运行 band join') % spot)
+    same = [s for s in map(base.far, glob.glob(glob.escape(shelf) + '/*/*'))
+            if s.partition(':')[2] == top]
+    if same and not another:
+        raise Stop(tr('已经有一个团队的代码在 %s。\n是同一台服务器：band -C %s join\n是另一台：再加 --here')
+                   % (same[0], shlex.quote(same[0])))
+    try:
+        base.private(os.path.join(stands(spot), base.BOX))
+        with open(os.path.join(stands(spot), base.BOX, 'far'), 'w', encoding='utf-8') as f:
+            f.write(spot)
+    except OSError as e:
+        raise base.failed(stands(spot), e)
+    return stands(spot)
 
 
 def commit_of(folders, text):
@@ -229,9 +277,10 @@ def deliver(db, me, i, commit, folder, note=None, to=None, answers=()):
     running(db, me)
     t = _own(db, me, i)
     root = os.path.dirname(os.path.dirname(db.execute('PRAGMA database_list').fetchone()[2]))
-    folders = [folder] if base.find_root(folder)[0] == root else []
-    if t['workdir'] and os.path.isdir(t['workdir']) and t['workdir'] not in folders:
-        folders.append(t['workdir'])
+    folders = [folder] if base.find_root(folder)[0] == root and not base.far(root) else []
+    known = t['workdir'] or ''
+    if (os.path.isdir(known) or base.SPOT.match(known)) and known not in folders:
+        folders.append(known)
     if not commit and t['risk'] != 'low':
         raise Stop(tr('要写 --commit：审查要绑定一个完整的提交。'))
     folder, sha = commit_of(folders or [root], commit) if commit else (t['workdir'], None)

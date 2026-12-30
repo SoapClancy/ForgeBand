@@ -342,7 +342,7 @@
 "项目": "Project",
 "项目改名": "Rename project",
 "项目文件夹": "Project folder",
-"项目文件夹的完整路径，例如 /Users/…/我的项目": "Full path of the project folder, such as /Users/…/my-project",
+"项目文件夹的完整路径，例如 /Users/…/我的项目；代码在服务器上就写 主机:/路径": "Full path of the project folder, such as /Users/…/my-project; for code on a server, host:/path",
 "预计 {0}": "Expected: {0}",
 "额度": "Quota",
 "风险": "Risk",

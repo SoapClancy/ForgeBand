@@ -211,10 +211,21 @@ def git_root(start):
     return inner
 
 
+SPOT = re.compile(r'(?!-)[^\s/:]+:/')      # a folder on a server: host:/path
+
+
+def far(root):
+    """Where the code is, if it is on a server: then this folder holds nothing but the team."""
+    return read(os.path.join(root, BOX, 'far'))
+
+
 def find_root(start):
     """(project folder, already has a box, the git repository or None). The box may be further up:
     several repositories can belong to one team."""
     start = real(start)
+    for d in parents(start):
+        if far(d):
+            return d, True, d
     git = git_root(start)
     git = git and real(git)
     for d in parents(git or start):
@@ -226,6 +237,7 @@ def find_root(start):
 def check_new_place(root, is_git, here):
     if not is_git and not here:
         raise Stop(tr('%s 不是 Git 项目，也没有找到已有的团队。\n如果你本来要去别的项目：请用户在那个项目的文件夹里新开一个聊天。\n'
+                   '代码在服务器上、你用 ssh 去改的：band -C 主机:/完整路径 join\n'
                    '如果就是要在这里新建：band join --here') % root)
     below = []
     with contextlib.suppress(OSError):

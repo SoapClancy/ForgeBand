@@ -324,7 +324,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   <div class="project" id="prompts" hidden>
     <div id="team"></div>
     <div class="box" id="fill">
-      <label>哪个项目 <select id="where"></select></label><input id="folder" aria-label="项目文件夹" placeholder="项目文件夹的完整路径，例如 /Users/…/我的项目" autocomplete="off" spellcheck="false" hidden>
+      <label>哪个项目 <select id="where"></select></label><input id="folder" aria-label="项目文件夹" placeholder="项目文件夹的完整路径，例如 /Users/…/我的项目；代码在服务器上就写 主机:/路径" autocomplete="off" spellcheck="false" hidden>
       <label id="whoever">接替谁 <select id="who"></select></label>
       <label id="wish">要做什么 <textarea id="aim" rows="2" placeholder="会自动填进下面的话里"></textarea></label>
     </div>
@@ -846,7 +846,7 @@ function tabs(d, p) {
   $("tabs").replaceChildren(...d.projects.map(o => {
     const n = m => o.agents.filter(a => a.mood === m).length, moods = Object.keys(MOODS).filter(n), e = h("a");
     e.setAttribute("href", address(o)); e.dataset.key = "tab" + o.path;
-    return tab(e, o === p, [...moods.map(m => T`${n(m)} 个${MOODS[m]}`), o.path], o.needs.length, o.agents.some(a => a.said > (read[keyOf(o, a)] || 0)) && T("有人回你话了"), mark(moods[0]), h("span", "cut", o.name));
+    return tab(e, o === p, [...moods.map(m => T`${n(m)} 个${MOODS[m]}`), o.far || o.path], o.needs.length, o.agents.some(a => a.said > (read[keyOf(o, a)] || 0)) && T("有人回你话了"), mark(moods[0]), h("span", "cut", o.name));
   }));
   const open = d.board.filter(r => r.state === "open").length, newest = Math.max(0, ...d.board.map(heard));
   if (here === "#board" && !document.hidden && newest > (read[here] || 0)) { read[here] = newest; keep("read", read); }
@@ -1209,7 +1209,7 @@ function options(box, all, on) {
 const HOW = { new: T("贴进新聊天"), send: T("贴进它的聊天"), all: T("贴进它们的聊天"), chat: T("贴进它的聊天"), terminal: T("贴进终端") };
 const place = () => { const p = last.projects.find(p => p.path === $("where").value); return [p, p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1")]; };
 function text(t, key, plain) {
-  const [p, folder] = place(), { text: said, lacks } = filled(t.text, folder.startsWith("/") ? folder : "", $("who").value), from = ["send", "all"].includes(t.how) && p && p.agents.length;
+  const [p, folder] = place(), { text: said, lacks } = filled(t.text, /^([^\s\/:-][^\s\/:]*:)?\//.test(folder) ? folder : "", $("who").value), from = ["send", "all"].includes(t.how) && p && p.agents.length;
   const all = h("pre", "", said), told = h("span", "small", lacks || ""), take = button(T("复制"), () => copy(said, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "chevron", t.name), h("span", "small", t.when)), all);
   take.disabled = !!lacks; more.open = unfolded.has(key); more.addEventListener("toggle", () => more.open ? unfolded.add(key) : unfolded.delete(key));
   return h("div", "words", more, h("div", "foot", told, from ? button(t.how === "all" ? T("发给全体…") : T("发给一个…"), () => put(p, said, t.how === "all"), "bare", "put" + key) : t.how && !plain ? h("span", "tag", HOW[t.how]) : null, take));

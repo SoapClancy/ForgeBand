@@ -219,7 +219,7 @@ def wake_text(root):
 def command(root=None, as_name=None):
     out = shlex.quote(os.path.join(base.door(), 'band'))
     if root:
-        out += ' -C ' + shlex.quote(root)
+        out += ' -C ' + shlex.quote(base.far(root) or root)
     return out + (' --as ' + as_name if as_name else '')
 
 

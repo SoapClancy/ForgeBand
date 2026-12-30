@@ -100,7 +100,7 @@ def landed(root, version, slot):
 def merged(db, root, i):
     c = one(db, "SELECT version FROM candidates JOIN tasks t ON t.id = task WHERE task = ? AND"
                 " t.state = 'closed' AND version IS NOT NULL ORDER BY candidates.id DESC", i)
-    return c and landed(root, c[0], now() // 60) or ''
+    return c and not base.far(root) and landed(root, c[0], now() // 60) or ''
 
 
 STEPS = """
@@ -413,7 +413,7 @@ def data():
             db = base.open_box(root, wait=3)
             with contextlib.closing(db):
                 called[root] = title(db, name)
-                out.append(dict(snapshot(db, root), name=called[root]))
+                out.append(dict(snapshot(db, root), name=called[root], far=base.far(root)))
                 chats.update({(root, a['id']): a['session'] for a in people.team(db)})
         except Exception as e:      # one unreadable project must not hide the others
             out.append({'name': name, 'path': root, 'agents': [], 'needs': [
