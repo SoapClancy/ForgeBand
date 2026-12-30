@@ -54,6 +54,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .lost { background: var(--bad); color: #fff; padding: 9px 16px; border-radius: 12px; margin-bottom: 14px; }
 /* on top, always in the same place: the projects, the simulators, light or dark. The middle of all of it is 17px down */
 header { position: relative; display: flex; align-items: flex-start; gap: 6px; border-bottom: 1px solid var(--line); }
+#mode { position: relative; flex: none; display: flex; gap: 2px; margin-right: 22px; padding: 3px; border-color: transparent; border-radius: 10px; background: var(--quiet); color: var(--soft); font-size: 13px; }
+#mode > span:not(.badge) { padding: 3px 10px; border-radius: 7px; } #mode > .on { background: var(--page); color: var(--ink); font-weight: 500; }
 #tabs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 30px; }
 .tab { position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; margin-bottom: -1px; padding: 0 0 8px; border-bottom: 2px solid transparent; color: var(--soft); font-weight: 500; text-decoration: none; }
 .tab:hover { color: var(--ink); }
@@ -283,7 +285,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .foot .small:empty { display: none; }
   #choose { margin-right: auto; }
   header { flex-wrap: wrap; justify-content: flex-end; }
-  #tabs { order: 1; flex-basis: 100%; }
+  #tabs { order: 1; flex-basis: 100%; } #mode { margin-right: auto; }
   thead, .map > h3:not(.main), .map > .node, .waits, .wires, .step .who { display: none; } .whose { display: inline; }
   table, tbody { display: block; }
   tr { display: grid; grid-template-columns: 30px 1fr auto; gap: 0 6px; padding: 9px 6px; border-radius: 10px; }
@@ -312,7 +314,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="kinds" href="#models">模型表</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
+  <header><button type="button" id="mode"><span></span><span></span></button><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="kinds" href="#models">模型表</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
     <div id="zones" role="dialog" aria-label="时区" hidden><input id="seek" role="combobox" aria-expanded="true" aria-controls="places" aria-label="找时区" placeholder="找别的城市或国家" autocomplete="off" spellcheck="false"><div id="places" role="listbox" aria-label="时区"></div></div></header>
   <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><p class="small">点「可以」：开着的那台它就能用，没有的机型它会新建一台。<span id="granted" role="status"></span></p></div><div class="box" id="taken" role="alert" hidden></div></div>
   <div id="accounts" role="group" aria-label="额度"></div>
@@ -324,7 +326,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   <div class="project" id="prompts" hidden>
     <div id="team"></div>
     <div class="box" id="fill">
-      <label>哪个项目 <select id="where"></select></label><input id="folder" aria-label="项目文件夹" placeholder="项目文件夹的完整路径，例如 /Users/…/我的项目；代码在服务器上就写 主机:/路径" autocomplete="off" spellcheck="false" hidden>
+      <label>哪个项目 <select id="where"></select></label><input id="folder" aria-label="项目文件夹" autocomplete="off" spellcheck="false" hidden>
       <label id="whoever">接替谁 <select id="who"></select></label>
       <label id="wish">要做什么 <textarea id="aim" rows="2" placeholder="会自动填进下面的话里"></textarea></label>
     </div>
@@ -823,10 +825,14 @@ function filter(p) {
 let here = "";      // the folder of the project on the page, or the address of one that belongs to all
 const TEXTS = ["#prompts", "#commands", "#models"], ALL = ["#board", "#sims", ...TEXTS];
 const address = p => "#" + encodeURI(p.path);
+const cloud = () => stored("cloud", false), far = p => !!p.far, lately = () => cloud() ? "tabFar" : "tab";      // its code is on this computer, or on a server
+const these = d => d.projects.filter(p => far(p) === cloud());
 function turn(d) {      // what was written and chosen in a project waits there
-  const at = stored("tab", ""), p = ALL.includes(location.hash) ? null : d.projects.find(p => address(p) === location.hash) || d.projects.find(p => p.path === at) || d.projects[0] || null;
+  const named = d.projects.find(p => address(p) === location.hash);
+  if (named && far(named) !== cloud()) keep("cloud", far(named));      // a link leads to the other side
+  const at = stored(lately(), ""), side = these(d), p = ALL.includes(location.hash) ? null : named || side.find(p => p.path === at) || side[0] || null;
   if (p && !location.hash) history.replaceState(null, "", address(p));
-  if (p && address(p) === location.hash && at !== p.path) keep("tab", p.path);
+  if (p && address(p) === location.hash && at !== p.path) keep(lately(), p.path);
   const to = p ? p.path : location.hash;
   if (to === here) return p;
   drafts.set(here, $("body").value);
@@ -843,7 +849,12 @@ function tab(e, on, words, many, news, ...kids) {
   return e;
 }
 function tabs(d, p) {
-  $("tabs").replaceChildren(...d.projects.map(o => {
+  const other = d.projects.filter(p => far(p) !== cloud()).reduce((n, p) => n + p.needs.length, 0), [near, there] = $("mode").children;
+  near.textContent = T("本地"); there.textContent = T("云端"); near.className = cloud() ? "" : "on"; there.className = cloud() ? "on" : "";
+  $("mode").replaceChildren(near, there, ...other ? [h("span", "badge", String(other))] : []);
+  $("mode").title = [cloud() ? T("现在是云端：代码在服务器上的项目。点一下换到本地") : T("现在是本地：代码在这台电脑上的项目。点一下换到云端"), other ? T`那边有 ${other} 件事要你管` : ""].filter(Boolean).join(T("，"));
+  $("mode").setAttribute("aria-label", $("mode").title);
+  $("tabs").replaceChildren(...these(d).map(o => {
     const n = m => o.agents.filter(a => a.mood === m).length, moods = Object.keys(MOODS).filter(n), e = h("a");
     e.setAttribute("href", address(o)); e.dataset.key = "tab" + o.path;
     return tab(e, o === p, [...moods.map(m => T`${n(m)} 个${MOODS[m]}`), o.far || o.path], o.needs.length, o.agents.some(a => a.said > (read[keyOf(o, a)] || 0)) && T("有人回你话了"), mark(moods[0]), h("span", "cut", o.name));
@@ -856,6 +867,12 @@ function tabs(d, p) {
   tab($("many"), here === "#board", [open ? T`${open} 条还没定` : ""], 0, newest > (read["#board"] || 0) && T("有新的留言"), T("留言板") + (open ? " " + open : ""));
   tab($("few"), here === "#sims", [sims ? T`${running()} 台开着` : ""], (sims ? sims.needs.length : 0) + asks(d).length, false, T("模拟器") + (sims ? " " + running() : ""));
 }
+$("mode").addEventListener("click", () => {
+  if (!last) return;
+  keep("cloud", !cloud()); wanted = null; $("folder").value = "";
+  if (!ALL.includes(location.hash)) history.replaceState(null, "", location.pathname);
+  draw(last, true);
+});
 addEventListener("hashchange", () => { if (last) draw(last, true); scrollTo(0, 0); });
 
 // ---- one agent or one task, in full. Only what is open is asked for.
@@ -1024,7 +1041,7 @@ function draw(d, now) {
   if (!now && text === before) return;
   before = text;
   tabs(d, p);
-  $("answer").textContent = p || ALL.includes(here) || needs.length ? headline(p, needs) : T("还没有项目。让一个 AI 在项目里运行 band join。");
+  $("answer").textContent = p || ALL.includes(here) || needs.length ? headline(p, needs) : cloud() ? T("云端还没有项目。到「模版」里填好服务器和路径，把话复制给 AI。") : T("还没有项目。让一个 AI 在项目里运行 band join。");
   $("needs").hidden = !needs.length;
   $("needs").replaceChildren(...needs.map(text => h("li", "", mark("bad"), h("span", "", text))));
   $("asks").hidden = !asks(d).length;
@@ -1209,7 +1226,7 @@ function options(box, all, on) {
 const HOW = { new: T("贴进新聊天"), send: T("贴进它的聊天"), all: T("贴进它们的聊天"), chat: T("贴进它的聊天"), terminal: T("贴进终端") };
 const place = () => { const p = last.projects.find(p => p.path === $("where").value); return [p, p ? p.path : $("folder").value.trim().replace(/(.)\/+$/, "$1")]; };
 function text(t, key, plain) {
-  const [p, folder] = place(), { text: said, lacks } = filled(t.text, /^([^\s\/:-][^\s\/:]*:)?\//.test(folder) ? folder : "", $("who").value), from = ["send", "all"].includes(t.how) && p && p.agents.length;
+  const [p, folder] = place(), { text: said, lacks } = filled(t.text, (p || (cloud() ? /^[^\s\/:-][^\s\/:]*:\// : /^\//).test(folder)) ? folder : "", $("who").value), from = ["send", "all"].includes(t.how) && p && p.agents.length;
   const all = h("pre", "", said), told = h("span", "small", lacks || ""), take = button(T("复制"), () => copy(said, told, all), "", "copy" + key), more = h("details", "", h("summary", "", h("b", "chevron", t.name), h("span", "small", t.when)), all);
   take.disabled = !!lacks; more.open = unfolded.has(key); more.addEventListener("toggle", () => more.open ? unfolded.add(key) : unfolded.delete(key));
   return h("div", "words", more, h("div", "foot", told, from ? button(t.how === "all" ? T("发给全体…") : T("发给一个…"), () => put(p, said, t.how === "all"), "bare", "put" + key) : t.how && !plain ? h("span", "tag", HOW[t.how]) : null, take));
@@ -1245,15 +1262,16 @@ async function prompts(d) {
   $("fill").hidden = here === "#models"; $("team").hidden = here !== "#prompts";
   if (here === "#models") return $("texts").priced === words.models.priced && $("texts").querySelector(".models") || ($("texts").priced = words.models.priced, $("texts").replaceChildren(models(words.models)));
   const verbs = here === "#commands";
-  options($("where"), [...d.projects.map(p => [p.path, p.name]), ["", T("还没用过的项目…")]], wanted === null ? stored("tab", "") : wanted);
+  options($("where"), [...these(d).map(p => [p.path, p.name]), ["", T("还没用过的项目…")]], wanted === null ? stored(lately(), "") : wanted);
   const [p] = place();
   const some = p ? [...(p.gone || []).map(n => [n, T`${n}（已交班）`]), ...p.agents.map(a => [a.name, a.roles.length ? T`${a.name}（${a.roles.join(T("、"))}）` : a.name])] : [];
+  $("folder").placeholder = cloud() ? T("主机:/项目的完整路径，例如 work-vm:/home/me/app。主机就是 ssh 后面写的名字") : T("项目文件夹的完整路径，例如 /Users/…/我的项目");
   $("folder").hidden = !!p; $("whoever").hidden = verbs || !some.length; $("wish").hidden = verbs;
   options($("who"), some.length ? [["", T("选一个")], ...some] : [], $("who").value);      // never somebody else instead
   if (!verbs) $("team").replaceChildren(team()), strung();
   const only = (name, k) => pill(name, group === k, () => { group = k; prompts(last); }, "group" + k);
   const verb = (g, [name, what]) => g === words.commands[0] ? text({ name: "band " + name, when: what, text: "{band} " + name }, name) : h("div", "verb", h("code", "", name), h("span", "", what));
-  $("texts").replaceChildren(...verbs ? [] : [h("div", "pills kinds", only(T("全部"), ""), ...words.groups.map(g => only(g.name, g.name)))], ...(verbs ? words.commands : words.groups.filter(g => !group || g.name === group)).map(g => h("section", "", h("h3", "", g.name), g.about ? h("p", "small", g.about) : null, verbs ? g.lines.map(l => verb(g, l)) : g.texts.map(t => text(t, t.name, g.texts.every(x => x.how === t.how))))));
+  $("texts").replaceChildren(...verbs ? [] : [h("div", "pills kinds", only(T("全部"), ""), ...words.groups.map(g => only(g.name, g.name)))], ...(verbs ? words.commands : words.groups.filter(g => !group || g.name === group)).map(g => h("section", "", h("h3", "", g.name), g.about ? h("p", "small", cloud() && g === words.groups[0] ? T("照平时那样在这台电脑上开一个聊天，它要能自己用 ssh 连到那台服务器，再把话贴进去。") : g.about) : null, verbs ? g.lines.map(l => verb(g, l)) : g.texts.map(t => text(t, t.name, g.texts.every(x => x.how === t.how))))));
 }
 function models(m) {      // one row for each price, one column for each maker
   const at = (role, name, ...kids) => { const e = h("div", name, ...kids); e.setAttribute("role", role); return e; };

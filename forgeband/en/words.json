@@ -724,6 +724,7 @@
 "这个申请已经定过了": "This request has been decided already",
 "这个申请过了，用户还没定": "You have asked for this already, and the user has not decided yet",
 "这个请求看不懂，没办。要用就再领一次。": "This request could not be understood, so nothing was done. If you still need it, claim again.",
+"这个项目的代码在 %s，不能去别的服务器：%s": "the code of this project is at %s, not on another server: %s",
 "这个项目的数据库是新版工具写的（格式 %d），你运行的是旧版 %s。请运行新版的 band join。": "The database of this project was written by a newer version of the tool (format %d), and you are running the older version %s. Please run band join with the newer one.",
 "这个项目的记录打不开，要你决定怎么办": "The records of this project cannot be opened, you have to decide what to do",
 "这些也跟着关了：%s": "Closed along with it: %s",

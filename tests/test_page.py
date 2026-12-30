@@ -216,6 +216,17 @@ class Script(unittest.TestCase):
             globalThis.job = { owner: "a", stand: "审过了，等它自己收尾", mood: "ok", since: NOW - 720, why: "等用户试过" }; T.show({ project: "/p", task: 5 }); settle();
             same(id("facts").textContent.includes("只差它自己收尾它说：等用户试过"), true);""")
 
+    def test_one_button_between_local_and_remote(self):
+        self.js("""
+            const shop = proj("shop", [agent(2, "b")], { far: "box:/srv/shop", needs: ["定一下"] }), both = data([proj("p", [agent(1, "a")]), shop]);
+            const names = () => id("tabs").children.map(t => t.textContent), on = () => id("mode").children.filter(c => c.className === "on").map(c => c.textContent);
+            refresh(both); same([names(), on(), id("mode").textContent.includes("1")], [["p"], ["本地"], true]);      // something waits over there
+            id("mode").click(); settle(); same([names().length, names()[0].includes("shop"), on(), id("project").hidden], [1, true, ["云端"], false]);
+            id("mode").click(); settle(); same([names(), on()], [["p"], ["本地"]]);
+            location.hash = "#/shop"; refresh(both); same(on(), ["云端"]);      // a link leads there
+            refresh(data([proj("p", [agent(1, "a")])])); id("mode").click(); id("mode").click(); settle();
+            same([id("project").hidden, id("answer").textContent.includes("云端还没有项目")], [true, true]);""")
+
     def test_what_it_is_doing(self):
         self.js("""
             const hand = (text, more) => Object.assign({ job: null, text, who: "a", task: null, do: "在办来信", at: NOW }, more);
@@ -387,6 +398,9 @@ class Script(unittest.TestCase):
             set("folder", "/Users/x/我的 项目/", "input"); same(says("审查").includes("-C '/Users/x/我的 项目' join"), true);
             same([card("接替另一个聊天").querySelector("button").disabled, card("忘了规则").querySelector("pre").textContent.includes("`/tool/band -C '/Users/x/我的 项目' rules`")], [true, true]);
             same(card("重装 skill").querySelector("pre").textContent, SKILL);
+            id("mode").click(); same([id("where").value, id("folder").value], ["", ""]);
+            set("folder", "/Users/x", "input"); same(card("审查").querySelector("button").disabled, true);
+            set("folder", "work-vm:/home/me/app", "input"); same(says("审查").includes("-C work-vm:/home/me/app join"), true);
             for (const c of id("texts").querySelectorAll("pre")) same([c.textContent, /\\{(band|folder|aim)\\}/.test(c.textContent.replaceAll("{who} 的", ""))], [c.textContent, false]);""")
 
     def test_words_go_to_the_box_and_the_user_sends_them(self):

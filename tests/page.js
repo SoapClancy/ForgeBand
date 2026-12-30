@@ -72,8 +72,8 @@ globalThis.world = null;       // what /data answers
 globalThis.answer = () => ({ done: ["p"], bad: [] });      // what /do answers
 globalThis.run = "{{RUN}}";      // which dashboard answers; the page is of this one
 globalThis.reloads = 0;
-globalThis.location = { hash: "", reload() { globalThis.reloads++; } };
-globalThis.history = { replaceState(a, b, to) { location.hash = to; } };
+globalThis.location = { hash: "", pathname: "/", reload() { globalThis.reloads++; } };
+globalThis.history = { replaceState(a, b, to) { location.hash = to[0] === "#" ? to : ""; } };
 globalThis.turned = [];
 globalThis.addEventListener = (t, f) => { if (t === "hashchange") turned.push(f); };
 globalThis.scrollTo = () => {};

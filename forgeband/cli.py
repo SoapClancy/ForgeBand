@@ -443,6 +443,8 @@ def c_task(db, c):
         folder, far = base.real(a.dir or os.getcwd()), base.far(c.root)
         if far:
             host, _, there = far.partition(':')
+            if base.SPOT.match(a.dir or '') and not a.dir.startswith(host + ':'):
+                raise Stop(tr('这个项目的代码在 %s，不能去别的服务器：%s') % (far, a.dir))
             folder = '%s:%s' % (host, posixpath.normpath(posixpath.join(
                 there, (a.dir or '').partition(':')[2] or a.dir or '')))
         elif not a.dir and base.find_root(folder)[0] != c.root:      # called with -C from elsewhere

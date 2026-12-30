@@ -53,6 +53,7 @@ class Far(Case):
         self.far(a, 'task', 'add', '活')
         for said in (tree, 'box:' + tree):
             self.assertIn('工作目录：box:%s\n' % tree, self.far(a, 'task', 'claim', 1, '--dir', said))
+        self.assertIn('别的服务器', self.far(a, 'task', 'claim', 1, '--dir', 'other:' + tree, code=2))
         with open(os.path.join(tree, 'new'), 'w'):
             pass
         self.assertIn('没提交', self.far(a, 'deliver', 1, '--commit', self.version))
