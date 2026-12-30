@@ -157,6 +157,8 @@ class Wording(Case):
         self.assertIn('forgeband/wording.py mix', out)
         for name in ('上架', 'launch'):
             self.assertIn('开发者账号', a.run('rules', name))
+        for role in ('发布', '上架'):      # two chats look, neither takes the other's word
+            self.assertIn('版本号、构建号、完整提交号', a.run('role', role))
         self.assertIn('有的：', a.run('rules', '没有的', code=2))
 
     def test_it_runs_as_the_guide_says(self):

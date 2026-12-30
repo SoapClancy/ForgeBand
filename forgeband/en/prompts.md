@@ -143,10 +143,10 @@ Put screenshots into `screenshots/`: originals of the present version, nothing p
 ## Last check before it goes out | chat | launch
 When: it is about to be submitted. This only asks for a check; it is no consent to submit.
 Check everything once more and do not submit yet. Go by the rules at the source as they are now, and say "good", "wrong" or "cannot check" for each:
-1. Project, app name, bundle ID, version, build, developer team, platform; the build chosen in the store is this one; TestFlight or the real review; released by hand or by itself afterwards.
+1. Project, app name, bundle ID, version, build, full commit, developer team, platform; the build chosen in the store is this one and was made from the approved commit; TestFlight or the real review; released by hand or by itself afterwards.
 2. Privacy labels, permission texts, privacy manifests of third-party SDKs and the encryption statement agree with `facts.md` and the code.
 3. The screenshots show the present version, the texts name no feature that is not there, and a builder has read them.
-4. Privacy policy and support links open; server and test account work during the review; who can sign up can delete the account; purchases are sent in with this version.
+4. Privacy policy and support links open; server and test account work during the review; who can sign up can delete the account; purchases are sent in with this version and can be restored; no activation codes of its own.
 Then tell me whether it can be submitted, what is missing and what I have to click myself. Submit only after I say yes.
 
 # Hand out work
