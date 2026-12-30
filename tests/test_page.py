@@ -235,6 +235,47 @@ class Script(unittest.TestCase):
             T.hide(); row("a").querySelector(".name").click(); settle(); same([now()[1], id("side").hidden], [["a"], false]);
             T.hide(); row("b").click(); refresh(data([proj("p", [both()[0]], work)])); same(now(), first);      // it left""")
 
+    def test_checked_agents_share_the_picture_and_task(self):
+        self.js("""
+            const sharedTask = { id: 7, title: "共享任务", parent: null, mood: "wait", owner: "a", stand: "等审查", waits: ["b"], since: null };
+            const agents = [agent(1, "a"), agent(2, "b"), agent(3, "c")];
+            refresh(data([proj("p", agents, { tasks: [sharedTask] }), proj("q", [agent(1, "q")])]));
+            const jobs = () => document.querySelectorAll(".job").map(e => e.title || e.textContent);
+            pick("/p", 2); same(jobs(), ["共享任务"]);
+            pick("/p", 1); same(jobs(), ["共享任务"]);
+            same(document.querySelectorAll(".map")[0].querySelectorAll(".node").length, 4);
+            document.querySelector(".job").click(); settle(); same(id("side").hidden, false);
+            T.hide(); pick("/p", 2); same(jobs(), ["共享任务"]);
+            pick("/p", 1); same(jobs(), ["共享任务"]);
+            go("#/q"); same(jobs(), []); go("#/p"); same(jobs(), ["共享任务"]);
+        """)
+
+    def test_select_all_merges_letters_but_keeps_different_ones(self):
+        self.js("""
+            const hand = (letter, text) => ({ letter, text, job: null, task: null, do: "在办来信", who: "c", at: NOW });
+            const agents = [agent(1, "a", { hands: [hand(8, "共享来信"), hand(9, "同样文字")] }),
+              agent(2, "b", { hands: [hand(8, "共享来信"), hand(10, "同样文字")] }), agent(3, "c")];
+            refresh(data([proj("p", agents)]));
+            const all = document.querySelectorAll("input").find(e => e.dataset.key === "every/p");
+            all.fire("change"); settle();
+            same(document.querySelectorAll(".job").map(e => e.title), ["共享来信", "同样文字", "同样文字"]);
+            same(id("choose").textContent, "选了 3 个");
+            document.querySelectorAll("input").find(e => e.dataset.key === "every/p").fire("change"); settle();
+            same(document.querySelectorAll(".job").map(e => e.title), ["共享来信", "同样文字"]);
+            same(id("choose").textContent, "选人");
+        """)
+
+    def test_selected_picture_shows_all_tasks_without_changing_single_picture(self):
+        self.js("""
+            const tasks = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, title: "任务" + i, owner: "a", mood: "busy", stand: "在做", waits: [], parent: null }));
+            refresh(data([proj("p", [agent(1, "a"), agent(2, "b")], { tasks })]));
+            same(document.querySelectorAll(".job").length, 6);
+            pick("/p", 1); same(document.querySelectorAll(".job").length, 10);
+            pick("/p", 2); same(document.querySelectorAll(".job").length, 10);
+            pick("/p", 1); same(document.querySelectorAll(".job").map(e => e.textContent), ["手上没有登记着的事"]);
+            pick("/p", 2); same(document.querySelectorAll(".job").length, 6);
+        """)
+
     def test_whose_answer_it_waits_for_is_in_the_picture(self):
         self.js("""
             const wrote = (letter, task, who) => ({ letter, task, who, text: "信" + letter });

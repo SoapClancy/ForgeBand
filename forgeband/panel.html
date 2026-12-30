@@ -721,38 +721,45 @@ function things(p, a) {      // what the row counts, and the picture shows
   const reply = t => t.waits.length || t.mood === "ok" ? [] : whom(x => x.task === t.id);
   return [...own.map(t => reply(t).length ? task(t, T("等回信"), reply(t), true) : task(t, t.waits.length ? T("等审查") : t.stand, t.waits.length ? t.waits : t.since ? [a.name] : t.mood === "wait" && t.stand === T("还没人审") ? [t.stand] : [], true)),
     ...asked.map(t => task(t, (its(t) || { do: T("等它审") }).do, t.owner ? [t.owner] : [])),
-    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, no: x.job && x.task, stand: x.do, on: [x.who], whole: "letter" + p.path + x.letter, click: () => { if (x.job) return show({ project: p.path, task: x.task }); const k = "letter" + p.path + x.letter; opened[k] = !opened[k]; draw(last, true); } })),
+    ...a.hands.filter(x => !x.job || ![...own, ...asked].some(t => t.id === x.task)).map(x => ({ mood: how(x), text: x.text, no: x.job && x.task, id: x.job && x.task, stand: x.do, on: [x.who], whole: "letter" + p.path + x.letter, click: () => { if (x.job) return show({ project: p.path, task: x.task }); const k = "letter" + p.path + x.letter; opened[k] = !opened[k]; draw(last, true); } })),
     ...sent.map(x => { const k = "letter" + p.path + x.letter; return { mood: "wait", text: x.text, no: x.task, stand: T("等回信"), on: whom(y => y.letter === x.letter), mine: true, sent: true, whole: k, click: () => { opened[k] = !opened[k]; draw(last, true); } }; })];
 }
 function map(p) {
-  const a = front(p);
+  const selected = p.agents.filter(a => picked.has(keyOf(p, a))), a = selected[0] || front(p), many = selected.length > 1;
   if (!a) return p.tasks.length ? null : h("section", "none", T("没有在做的任务"));
   const node = (name, click) => {
     const b = p.agents.find(b => b.name === name);
     if (!b) return h("div", name === T("还没人审") ? "node nobody" : "node still", name);
-    const self = name === a.name && click === turnTo;      // it waits for nobody else: what it is at says why
-    const e = button([mark(b.mood), face(name), h("span", self ? "text" : "cut", h("span", "cut", self ? T("它自己") : name), self ? h("span", "small", b.words) : null)], () => click(p, b), "node" + (isShown(p, "agent", b.id) ? " shown" : ""), (self ? "self" : "node") + p.path + b.id);
+    const self = !many && name === a.name && click === turnTo;      // it waits for nobody else: what it is at says why
+    const e = button([mark(b.mood), face(name), h("span", self ? "text" : "cut", h("span", "cut", self ? T("它自己") : name), self ? h("span", "small", b.words) : null)], () => click(p, b), "node" + (isShown(p, "agent", b.id) ? " shown" : ""), (many && click === talkTo ? "source" : self ? "self" : "node") + p.path + b.id);
     e.title = T`${name}：${b.words}`;
     return e;
   };
-  const key = "tasks" + p.path + a.id, all = things(p, a), few = opened[key] || all.length < 8 ? all : all.slice(0, 6), n = Math.max(1, few.length);
+  const entries = new Map();
+  for (const who of selected.length ? selected : [a]) for (const x of things(p, who)) {
+    const id = x.id ? "task" + x.id : x.whole || keyOf(p, who) + entries.size, old = entries.get(id);
+    if (old) { old.links.push([who, x]); if (x.mine && !old.x.mine) old.x = x; }
+    else entries.set(id, { x, links: [[who, x]] });
+  }
+  const key = "tasks" + p.path + a.id, all = [...entries.values()], few = selected.length || opened[key] || all.length < 8 ? all : all.slice(0, 6), n = Math.max(1, few.length, selected.length);
   const box = picture("map"), lines = [], right = new Map();
   const put = (e, column, from, n) => { e.style.gridColumn = column; e.style.gridRow = `${from} / span ${n}`; box.append(e); return e; };
-  const heads = [h("h3", "", "AI"), h("h3", "main", h("span", "whose", a.name + "　"), T("手上的事")), h("h3")].map((e, i) => put(e, i + 1, 1, 1));
-  const left = put(node(a.name, talkTo), 1, 2, n);
+  const heads = [h("h3", "", "AI"), h("h3", "main", h("span", "whose", many ? "" : a.name + "　"), T("手上的事")), h("h3")].map((e, i) => put(e, i + 1, 1, 1));
+  const left = new Map((selected.length ? selected : [a]).map(who => [who.id, node(who.name, talkTo)]));
+  put(many ? h("div", "waits", ...left.values()) : left.get(a.id), 1, 2, n);
   if (!few.length) put(h("div", "job nobody", T("手上没有登记着的事")), 2, 2, 1);
-  few.forEach((x, i) => {
-    const near = i && x.part && [few[i - 1].id, few[i - 1].part].includes(x.part);
+  few.forEach(({ x, links }, i) => {
+    const near = i && x.part && [few[i - 1].x.id, few[i - 1].x.part].includes(x.part);
     const e = put(button([mark(x.mood), h("span", "text", h("span", opened[x.whole] ? "whole" : "short", x.no ? called("task", x.no, x.text) : x.text), x.took ? h("span", "small", x.took) : null, x.more ? h("span", "small", x.more) : null), h("span", "small", x.stand), h("span", "small who", [x.mine ? "" : x.on[0], x.stand].filter(Boolean).join(T("，")))],
       x.click, "job" + (near ? " part" : "") + (x.id && isShown(p, "task", x.id) ? " shown" : ""), x.whole || "task" + p.path + x.id), 2, i + 2, 1);
     e.title = x.text;
-    lines.push([left, e, { busy: "--good", fix: "--warn" }[x.mood] || "--faint", false]);
-    for (const w of x.on) {
+    for (const [who, part] of links) lines.push([left.get(who.id), e, { busy: "--good", fix: "--warn" }[part.mood] || "--faint", false, many ? part.stand : ""]);
+    for (const w of new Set(links.flatMap(([, part]) => part.on))) {
       if (!right.has(w)) right.set(w, node(w, turnTo));
       lines.push([e, right.get(w), "--warn", true]);
     }
   });
-  const waits = few.filter(x => x.on.length), whom = waits.every(x => x.mine) ? T("在等谁") : waits.some(x => x.mine) ? T("和谁有关") : T("谁在等它");
+  const waits = few.map(e => e.x).filter(x => x.on.length), whom = many ? T("和谁有关") : waits.every(x => x.mine) ? T("在等谁") : waits.some(x => x.mine) ? T("和谁有关") : T("谁在等它");
   heads[2].textContent = right.size ? whom : "";
   if (right.size) put(h("div", "waits", ...right.values()), 3, 2, n);
   edges.set(box, lines);
