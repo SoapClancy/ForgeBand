@@ -537,7 +537,11 @@ def review(db, me, i, version, ok, body=None, issues=(), closes=(), angle=None):
             raise Stop(tr('任务 %s 现在没有等审查的版本') % i)
         if not may_review(db, me['id'], i):
             raise Stop(tr('你写过这个任务，不能审它。'))
-        if not c['version'] or len(version) < 7 or not c['version'].startswith(version.lower()):
+        if not c['version'] and version and version.lower() != 'none':
+            raise Stop(tr('任务 %s 这次交付没有提交号，审查也不用写 --commit') % i)
+        if c['version'] and not version:
+            raise Stop(tr('要写 --commit：你审的是哪个提交'))
+        if c['version'] and (len(version) < 7 or not c['version'].startswith(version.lower())):
             raise Stop(tr('你审的版本已经不是现在这个了。现在是 %s，请重新看过再下结论。') % c['version'])
         if t['risk'] == 'high' and any(r['angle'] == angle and people.heir(
                 db, r['reviewer']) != me['id'] for r in verdicts(db, c)):

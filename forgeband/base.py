@@ -15,7 +15,7 @@ import time
 import uuid
 import zoneinfo
 
-VERSION = '0.7.1'
+VERSION = '0.7.2'
 SCHEMA = 1
 BOX = '.forgeband'
 CODE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -601,7 +601,8 @@ def machine():
         for table in ('projects (root TEXT PRIMARY KEY, added REAL)',
                       'readings (account TEXT, minutes INTEGER, used REAL, resets REAL,'
                       ' at REAL NOT NULL, PRIMARY KEY (account, minutes))',
-                      'probes (account TEXT PRIMARY KEY, who TEXT, at REAL)'):
+                      'probes (account TEXT PRIMARY KEY, who TEXT, at REAL)',
+                      'bills (account TEXT PRIMARY KEY, used REAL, most REAL, unit TEXT, at REAL)'):
             db.execute('CREATE TABLE IF NOT EXISTS ' + table)
     return db
 

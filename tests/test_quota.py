@@ -159,6 +159,19 @@ class Told(Mail):
         self.later(60)
         self.assertIn('预计 13:07', self.a.run('usage', '5h:99:未知', '--stop', 'x'))
 
+    def test_an_account_with_only_so_much_money_a_month(self):
+        self.assertIn('每月 已用 98% ($984.65 / $1000.00)', self.a.run('usage', '月:984.65/1000'))
+        row = self.one('SELECT * FROM readings WHERE minutes = 44640')
+        first = time.gmtime(row['resets'])
+        self.assertEqual((first.tm_mday, first.tm_hour, first.tm_min), (1, 0, 0))
+        self.assertTrue(self.t < row['resets'] <= self.t + 31 * DAY)
+        self.later(60)
+        self.assertIn('每月 已用 0% ($12.50)', self.a.run('usage', 'month:$12.5/-'))      # no limit
+        self.later(60)
+        self.assertIn('(12 / 50)', self.a.run('usage', '月:12/50点'))
+        for wrong in ('月:12', '月:12%:19:30', '月:x/5'):
+            self.a.run('usage', wrong, code=2)
+
     def test_a_listener_waits_for_the_quota(self):
         self.a.run('usage', '5h:95:%d' % (self.t + 3600))
         p = self.a.watch()

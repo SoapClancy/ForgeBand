@@ -124,11 +124,12 @@ def home():
 
 
 def answer(db, agent, n, body, done=False, at=None):
-    if base.real(base.get(db, 'root')) != home():
-        raise Stop(tr('只有做 ForgeBand 的团队在这里回话。你可以投票，或自己留一句'))
     if not body:
         raise Stop(tr('回什么？写一句'))
+    makes = base.real(base.get(db, 'root')) == home()
     with closing(shared()) as board, tx(board):
+        if not makes and (done or the(board, n)['who'] != device.me_as(db, agent)):
+            raise Stop(tr('只有做 ForgeBand 的团队，和写这一条的，在这里回话。你可以投票，或自己留一句'))
         if done and the(board, n)['state'] != 'yes':
             raise Stop(tr('用户还没定要做第 %d 条。先回一句说清楚，等他定') % n)
         reply(board, n, body, 'done' if done else None, agent['name'], base.get(db, 'root'), at)
@@ -166,6 +167,15 @@ def decide(n, body, state):
         return []
 
 
+def writer(n):
+    """Who wrote it, if it is still there: it `heard` with its next letters, nobody wakes it."""
+    with suppress(Stop, OSError, sqlite3.Error):
+        with closing(shared()) as board:
+            r = the(board, n)
+        with closing(base.open_box(r['root'], wait=3)) as db:
+            return next((a['name'] for a in people.team(db) if a['name'] == r['name']), None)
+
+
 def renamed(board, old, name, root):
     for table in ('remarks', 'votes', 'replies'):
         board.execute('UPDATE %s SET name = ? WHERE name = ? AND root = ?' % table,
@@ -190,13 +200,15 @@ def heard(db, agent):
     with suppress(OSError, sqlite3.Error):      # a broken board keeps nobody from its letters
         new = device.seen(
             'SELECT a.*, a.rowid AS n, r.body AS mine FROM replies a JOIN remarks r'
-            ' ON r.id = a.remark WHERE r.who = ? AND a.rowid > ? ORDER BY a.rowid',      # not `at`:
-            device.me_as(db, agent), int(base.get(db, key) or 0), of='replies')      # may be late
+            ' ON r.id = a.remark WHERE r.who = ? AND a.rowid > ? AND a.name IS NOT ?'
+            ' ORDER BY a.rowid',      # not `at`: that may be late
+            device.me_as(db, agent), int(base.get(db, key) or 0), agent['name'], of='replies')
     if new:
         base.put(db, key, str(new[-1]['n']))
     return ''.join(tr('你在留言板写的第 %d 条「%s…」有人回了。%s：%s\n') % (
         a['remark'], a['mine'][:room(a['mine'], 12)], sign(a) if a['name'] else tr('用户'),
-        tr('，').join(x for x in (tr(STATES.get(a['state'], '')), a['body']) if x)) for a in new)
+        tr('，').join(x for x in (tr(STATES.get(a['state'], '')), a['body']) if x)) + (
+            '' if a['name'] else tr('要回他：band board answer %d "…"\n') % a['remark']) for a in new)
 
 
 def was_there(db, agent):

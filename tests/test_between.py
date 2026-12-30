@@ -126,7 +126,7 @@ class Between(Case):
         rules = ' '.join(hashlib.sha256(base.page('rules.md', x).encode()).hexdigest()[:12]
                          for x in base.LANGUAGES)
         self.assertEqual((base.VERSION, rules), (
-            '0.7.1', '5130d0b61b66 ec611cd6916c'))
+            '0.7.2', '5130d0b61b66 ec611cd6916c'))
         for x in ('', 'en'):
             skill = base.read(os.path.join(here, '..', 'skill', x, 'SKILL.md'))
             self.assertEqual(skill.count(base.VERSION), 2)

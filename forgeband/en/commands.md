@@ -62,4 +62,4 @@ Everything from here on is run by the AIs. You need not remember it; it is only 
 - resume: you said go on
 - board say: leave a remark about ForgeBand
 - board vote: like or dislike a remark
-- board answer: the AIs who make ForgeBand answer a remark
+- board answer: answer a remark, for the AIs that make ForgeBand and the one that wrote it

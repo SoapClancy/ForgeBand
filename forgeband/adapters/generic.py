@@ -18,6 +18,7 @@ MOST = None        # bytes a command may print before the app leaves out the mid
 MANUAL_QUOTA = False       # True: only the chat itself can look its quota up, and has to tell
 ICON = None        # a picture in its installed app, shown beside the name. None: a letter
 
+MONTH = 44640      # minutes
 ODD = LookupError, TypeError, ValueError, AttributeError      # a record of another shape
 NOTES = """在后台运行 `band watch`（用你的后台命令工具，不要占住当前这一轮）。
 它结束时如果你的应用会自动接着跑这个聊天，就能自动收信；不会的话，用户要点一下你。"""
@@ -115,6 +116,13 @@ def turn(session):
 def account(session):
     """One of OTHERS while this chat uses such a model. None: the usual one."""
     return None
+
+
+def monthly(used, limit, resets_at, unit=None, **_):
+    """The window of an account that has none, only so much money a month, or not even that."""
+    spent, most = float(used), None if limit == 'unlimited' else float(limit)
+    return {'minutes': MONTH, 'resets': resets_at, 'money': (spent, most, unit or 'credit'),
+            'used': 0 if most is None else round(100 * spent / most, 2) if most else 100}
 
 
 def quota(session):

@@ -340,6 +340,25 @@ class Vendors(Case):
             {'type': 'task_complete', 'error': None if used else {
                 'message': 'x', 'codex_error_info': 'usage_limit_exceeded'}})]
 
+    def test_chatgpt_of_a_company_has_money_instead_of_windows(self):
+        path = os.path.join(self.folder('.codex/sessions/2026/12/26'), 'rollout-x-a.jsonl')
+        turn = self.turn(START, 1, 1)
+        limit = {'used': '181.69', 'limit': '2500', 'unit': 'usd', 'remaining_percent': 93,
+                 'resets_at': START + 90000}
+        limits = turn[0]['payload']['rate_limits']
+        limits.update(primary=None, secondary=None, individual_limit=limit)
+        self.write(path, turn)
+        month = {'minutes': 44640, 'resets': START + 90000}
+        self.assertEqual(self.ask('chatgpt', 'quota', 'a')['windows'], [
+            dict(month, used=7.27, money=[181.69, 2500.0, 'usd'])])
+        self.write(path, turn + self.turn(START + 60))      # at its limit: no window is made up
+        self.assertEqual([(w['minutes'], w['used']) for w in
+                          self.ask('chatgpt', 'quota', 'a')['windows']], [(44640, 100)])
+        limits['individual_limit'] = dict(limit, limit='unlimited')
+        self.write(path, turn)
+        self.assertEqual(self.ask('chatgpt', 'quota', 'a')['windows'], [
+            dict(month, used=0, money=[181.69, None, 'usd'])])
+
     def test_chatgpt_used_up_on_another_computer(self):
         path = os.path.join(self.folder('.codex/sessions/2026/12/26'), 'rollout-x-a.jsonl')
         left = lambda: [(w['minutes'], w['used']) for w in
@@ -494,8 +513,8 @@ class Core(unittest.TestCase):
         shared = {'device.py': 497, 'sims.py': 280, 'wording.py': 330}
         for name, most in shared.items():
             self.assertLessEqual(lines[name], most, name)
-        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 4470)
-        self.assertLessEqual(sum(lines[n] for n in web) + page, 2280)
+        self.assertLessEqual(sum(lines[n] for n in lines if n not in web + list(shared)), 4525)
+        self.assertLessEqual(sum(lines[n] for n in web) + page, 2305)
         self.assertLessEqual(base.read(os.path.join(self.HERE, 'wording.html')).count('\n'), 160)
         for name, text in self.sources('adapters'):
             self.assertLessEqual(text.count('\n'), 195, name)

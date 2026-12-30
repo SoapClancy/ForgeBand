@@ -146,6 +146,21 @@ class Leaving(Rounds):
         self.later(4000)
         self.assertIn('在等', b.run('task', 'claim', 1, code=2))
 
+    def test_what_has_no_commit_can_be_reviewed(self):
+        """Low risk needs no review, but who is asked for one must be able to give it."""
+        a, b = self.chat('claude-1').join(), self.chat('chatgpt-1').join()
+        for i in 1, 2:
+            a.run('task', 'add', '查一查 %d' % i, '--risk', '低')
+            a.run('task', 'claim', i)
+            a.run('deliver', i, '--to', b.name, '--note', '结论在这里')
+        self.assertIn('没有提交号', b.run('task', 'show', 1))
+        self.assertIn('不用写 --commit', b.run('review', 1, '--commit', self.first, '--ok', code=2))
+        self.assertIn('可以收尾', b.run('review', 1, '--ok'))
+        self.assertIn('记下了', b.run('review', 2, '--commit', 'None', '--change', '--issue', '挡住：漏了一处'))
+        self.task(a)
+        a.run('deliver', 3, '--commit', self.first)
+        self.assertIn('要写 --commit', b.run('review', 3, '--ok', code=2))
+
     def test_a_long_job_is_left_alone(self):
         a, b = self.chat('claude-1').join(), self.chat('claude-2').join()
         self.task(a)

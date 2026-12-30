@@ -11,6 +11,7 @@ import http.client
 import http.server
 import json
 import os
+import plistlib
 import re
 import secrets
 import sqlite3
@@ -275,7 +276,7 @@ def snapshot(db, root):
             'about': a['session'] and about(a['adapter'], a['session'], now() // 20) or {},
             'pass': v['pass'], 'quota': [dict(
                 r, old=quota.old(r), warn=quota.line(quota.WARN, r['minutes']),
-                full=quota.line(quota.FULL, r['minutes']), **{
+                full=quota.line(quota.FULL, r['minutes']), money=quota.bill(r), **{
                     'pass': quota.passed(db, a, r)}) for r in v['quota']],
             'doing': [{'title': t['title'], 'since': now() - (t['claimed'] or now())}
                       for t in v['doing']], 'hands': hands(db, v, colour == 'busy'),
@@ -579,19 +580,37 @@ def written(text):
             '<script nonce="{{KEY}}">\n"use strict";\nconst $' + script)
 
 
-@functools.lru_cache()
-def icons():
-    """The small pictures of the AI apps that are installed here, for an attribute of the page."""
+def drawn(usual):
+    """The file with an app's picture. The app may lie elsewhere, or call the file otherwise."""
+    if os.path.isfile(usual):
+        return usual
+    app = os.path.basename(usual.split('/Contents/')[0])
+    for place in ['/Applications/' + app, os.path.expanduser('~/Applications/' + app)] + (
+            subprocess.run(['mdfind', "kMDItemFSName == '%s'" % app], timeout=5, text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.split('\n')):
+        with contextlib.suppress(OSError, ValueError, KeyError), open(
+                os.path.join(place, 'Contents/Info.plist'), 'rb') as f:
+            name = plistlib.load(f)['CFBundleIconFile']
+            return os.path.join(place, 'Contents/Resources', os.path.splitext(name)[0] + '.icns')
+    return usual
+
+
+@functools.lru_cache(maxsize=1)
+def icons(slot=0):
+    """The small pictures of the AI apps that are installed here, for an attribute of the page. What
+    went wrong once is tried again in the next slot, and is no matter of the other apps."""
     out = {}
-    with contextlib.suppress(OSError, subprocess.SubprocessError), \
-            tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as folder:
         for a in people.adapters().values():
             small = os.path.join(folder, a.name)
-            if a.ICON and not subprocess.run(
-                    ['sips', '-s', 'format', 'png', '-Z', '64', a.ICON, '--out', small], timeout=5,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-                with open(small, 'rb') as f:
-                    out[a.PROVIDER] = 'data:image/png;base64,' + base64.b64encode(f.read()).decode()
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                if a.ICON and not subprocess.run(
+                        ['sips', '-s', 'format', 'png', '-Z', '64', drawn(a.ICON), '--out', small],
+                        timeout=10, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL).returncode:
+                    with open(small, 'rb') as f:
+                        out[a.PROVIDER] = 'data:image/png;base64,' + base64.b64encode(
+                            f.read()).decode()
     return html.escape(json.dumps(out))
 
 
@@ -674,7 +693,7 @@ class Page(http.server.BaseHTTPRequestHandler):
             text = written(base.read(os.path.join(base.HERE, 'panel.html')))
             for name, words in (
                     ('ICON', urllib.parse.quote(base.read(os.path.join(base.HERE, 'icon.svg')))),
-                    ('KEY', KEY), ('RUN', run()), ('ICONS', icons()),
+                    ('KEY', KEY), ('RUN', run()), ('ICONS', icons(now() // 600)),
                     ('LANG', base.LANGUAGES[base.language()]),
                     ('WORDS', html.escape(json.dumps(told()))), ('ZONE', html.escape(zone()))):
                 text = text.replace('{{%s}}' % name, words)
@@ -722,7 +741,9 @@ class Page(http.server.BaseHTTPRequestHandler):
             if ask['do'] == 'board':
                 told = board.decide(to['remark'], body, to.get('state'))
                 clicked.set()
+                by = None if told else board.writer(to['remark'])
                 return self.reply(200, {'done': told or [tr('留言板')], 'bad': [] if told else [
+                    tr('写这条的 %s 下次收信会看到，也能在这里回你') % by if by else
                     tr('做 ForgeBand 的项目里现在没有 AI，还没人收到')]})
             if ask['do'] == 'choose':
                 base.choose(to['name'], str(to['value'] or ''))

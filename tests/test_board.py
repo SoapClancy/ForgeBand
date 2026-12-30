@@ -123,7 +123,7 @@ class Board(Panel):
 
     def test_the_user_decides_and_the_makers_hear_of_it(self):
         self.x.run('board', 'say', LIST)
-        self.assertIn('只有做 ForgeBand 的团队', self.x.run('board', 'answer', 1, '不关我事', code=2))
+        self.assertIn('只有做 ForgeBand 的团队', self.y.run('board', 'answer', 1, '不关我事', code=2))
         self.assertIn('还没定', self.a.run('board', 'answer', 1, '修好了', '--done', code=2))
         self.show()
         self.assertEqual(self.rule(1, '先说说怎么改')['done'], [self.a.name])
@@ -168,6 +168,13 @@ class Board(Panel):
         self.env['BAND_LOCAL'] = os.path.join(self.folder('alone'), '.local')
         self.x.run('board', 'say', LIST)
         self.show()
+        self.assertIn('写这条的 %s 下次收信会看到' % self.x.name, self.rule(1, '是哪一步')['bad'][0])
+        self.assertIn('用户：是哪一步\n要回他：band board answer 1', self.x.run('inbox'))
+        self.x.run('board', 'answer', 1, '交付以后')      # who wrote it may answer, not more
+        self.assertIn('只有做', self.x.run('board', 'answer', 1, '好了', '--done', code=2))
+        self.assertNotIn('有人回了', self.x.run('inbox'))      # not its own words
+        self.assertEqual(self.board()[0]['replies'][1]['by'], self.x.name + '（other）')
+        self.x.run('leave', '走了')
         self.assertIn('没有 AI', self.rule(1, '', 'no')['bad'][0])
         self.assertEqual(self.board()[0]['state'], 'no')
 

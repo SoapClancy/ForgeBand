@@ -20,7 +20,9 @@ PACKAGE = os.path.join(REPO, 'forgeband')
 READ = {
     'device.py': {'(真机:(?![0-9A-F-]{24,}$)|应用:).|编译$', '[\\s"\'`‘’“”「」『』=]', '真机', '应用', '编译',
                   '真机:', '编译%d'},
-    'mail.py': {'角色:', '全部'}, 'cli.py': {'一个:'}, 'quota.py': {'未知', '(模型|model )?(\\d+)([mhd]):'
+    'mail.py': {'角色:', '全部'}, 'cli.py': {'一个:'}, 'quota.py': {'未知',
+        r'(?:月|month):\$?(\d+(?:\.\d+)?)/\$?(\d+(?:\.\d+)?|-)(点|credits)?(?::(.+))?$',
+        '(模型|model )?(\\d+)([mhd]):'
                                                            '(\\d+(?:\\.\\d+)?)%?:(.+)$'},
     'panel.py': {'：|: ', '全部', '用户', '工具', '(?<=[>"])[^<>"]*[\u3400-\u9fff][^<>"]*(?=[<"])'}, 'work.py': {'[:：]'}, 'board.py': {'⺀'},
     'view.py': {'(?m)^(?=(信|Letter) *\\d+ *[｜|])'}, 'wording.py': {'不改', '〔[^〕]*〕'}}
@@ -133,7 +135,7 @@ class Words(unittest.TestCase):
                     glob.glob(os.path.join(PACKAGE, *x, z, '*.md')))]
                 + [os.path.join(REPO, 'skill', *x, 'SKILL.md')] for x in ([], ['en'])]
         self.assertEqual([hashlib.sha256(''.join(map(base.read, x)).encode()).hexdigest()[:12]
-                          for x in some], ['b3d4cadc9aff', '5ebf4caa1ae2'])
+                          for x in some], ['62f1c1761854', 'c6c76dd2ad71'])
 
 
 class English(Case):

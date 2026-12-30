@@ -84,6 +84,7 @@ header { position: relative; display: flex; flex-wrap: wrap; justify-content: fl
 .timed .meter { position: relative; overflow: visible; }      /* and where it would be if it were used evenly */
 .meter b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--page); }
 .gauge > :nth-child(3) { text-align: right; color: var(--ink); }
+.gauge.spent { display: block; }
 .window { display: inline-flex; align-items: center; gap: 6px; }
 .meter { width: 40px; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--fill); }
@@ -456,7 +457,9 @@ function pill(text, on, click, key) {
   b.setAttribute("aria-pressed", on);
   return b;
 }
-const windowName = m => m < 60 ? T`${m} 分钟` : m < 1440 ? T`${Math.round(m / 60)} 小时` : m === 10080 ? T("每周") : T`${Math.round(m / 1440)} 天`;
+const MONTH = 44640, amount = (x, unit) => unit === "usd" ? "$" + x.toFixed(2) : T`${Math.round(x)} 点`;
+const monthLong = end => { const d = new Date(end * 1000); d.setUTCMonth(d.getUTCMonth() - 1); return (end - d / 1000) / 60; };
+const windowName = m => m === MONTH ? T("每月") : m < 60 ? T`${m} 分钟` : m < 1440 ? T`${Math.round(m / 60)} 小时` : m === 10080 ? T("每周") : T`${Math.round(m / 1440)} 天`;
 
 const day = t => ([T("今天"), T("明天")][daysOff(t)] || (LANG === "en" ? WEEKDAY.format(t * 1000) + ", " + DATE.format(t * 1000) : DATE.format(t * 1000) + " " + WEEKDAY.format(t * 1000))) + " " + TIME.format(t * 1000);
 const near = (windows, now) => { const some = windows.filter(w => w.resets > now && w.used >= w.warn); return some.every(w => w.used < 99) && some.some(w => !w.pass); };      // really used up: nobody can let it go on
@@ -479,8 +482,9 @@ function accounts(p, now) {      // what the chats of this project use up
       held.length ? passing(() => act("pass", { project: p.path, agents: held.map(a => a.id) }, "", $("said"))) : let_on ? h("span", "", T("已放行")) : null),
       windows.length ? windows.map(w => {
         const over = w.resets && w.resets <= now, words = !w.resets ? T("恢复时间未知") : over ? T("已过恢复时间") : T`${day(w.resets)} 恢复`;
-        const gone = !w.resets || over ? -1 : Math.max(0, Math.round(100 - (w.resets - now) / w.minutes / 0.6));      // how much of its time
-        return gauge(windowName(w.minutes), over ? null : w.used, w.warn, w.full, words, (gone < 0 ? "" : T`竖线是时间：过了 ${gone}%。`) + T`预计 ${words}`, gone);
+        const gone = !w.resets || over ? -1 : Math.max(0, Math.round(100 - (w.resets - now) / (w.minutes === MONTH ? monthLong(w.resets) : w.minutes) / 0.6)), [spent, most, unit] = !over && w.money || [];      // how much of its time
+        const line = most === null ? null : gauge(windowName(w.minutes), over ? null : w.used, w.warn, w.full, words, (gone < 0 ? "" : T`竖线是时间：过了 ${gone}%。`) + T`预计 ${words}`, gone);
+        return [line, spent === undefined ? null : h("div", "gauge spent", most === null ? T`本月花了 ${amount(spent, unit)}，没有上限` : T`本月花了 ${amount(spent, unit)}，上限 ${amount(most, unit)}，还剩 ${amount(Math.max(0, most - spent), unit)}`)];
       }) : h("div", "gauge none", T("未知")));
     const save = () => { keep("accountOrder", { ...stored("accountOrder", {}), [p.path]: [...el.parentElement.children].map(c => c.dataset.account) }); draw(last, true); };
     el.dataset.account = name; el.tabIndex = 0; el.dataset.key = "account" + p.path + name;
@@ -940,7 +944,7 @@ function side() {
   $("facts").scrollTop = fresh ? 0 : top;
   if (r) {
     talk.replaceChildren(...r.replies.length ? r.replies.map(m => h("div", m.by ? "" : "user", h("div", "said", [m.stand && (m.by ? "" : T("定了：")) + m.stand, m.body].filter(Boolean).join(T("。"))), h("div", "stamp", m.by && [face(m.by), m.by, T("，")], clock(m.at))))
-      : [h("div", "none", T("还没人回。你写的话会发给做 ForgeBand 的 AI，它们的回答也出现在这里。"))]);
+      : [h("div", "none", T("还没人回。你写的话会发给做 ForgeBand 的 AI，写这条的 AI 下次收信也会看到。它们的回答都出现在这里。"))]);
     if (low) talk.scrollTop = talk.scrollHeight;
     if (heard(r) > (read["#board" + r.id] || 0)) { read["#board" + r.id] = heard(r); keep("read", read); }
     return;

@@ -376,7 +376,7 @@ def c_usage(db, c):
             base.clock(when), tr('后会叫你。') if mail.reachable(db, c.me) else
             tr('。可是现在收信不通，到时没人能叫你：先按状态行说的接通，不行就告诉用户。')))
     else:
-        print(tr('；').join(tr('%s 已用 %d%%') % (quota.span(r['minutes']), r['used'])
+        print(tr('；').join(tr('%s 已用 %d%%') % (quota.span(r['minutes']), r['used']) + quota.money(r)
                        for r in quota.known(db, c.me)) or tr('没有额度读数'))
 
 
@@ -629,7 +629,7 @@ def parser():
     cmd('resume', tr('用户说继续'), ('--all', flag))
     cmd('deliver', tr('交付一个版本'), ('id', num), ('--commit', {}), ('--note', text), ('--to', {}),
         ('--re', many))
-    cmd('review', tr('审一个版本'), ('id', num), ('--commit', {'required': True}), ('--ok', flag),
+    cmd('review', tr('审一个版本'), ('id', num), ('--commit', {}), ('--ok', flag),
         ('--change', flag), ('--issue', {'action': 'append'}), ('--close', many), ('--angle', {}),
         ('--body', text))
     d = cmd('device', tr('几个项目共用的：模拟器、真机、应用、大型编译')).add_subparsers(
@@ -650,7 +650,7 @@ def parser():
     cmd('say', tr('留一句，80 字以内'), ('body', text),
         ('--other', dict(flag, help=tr('看过差不多的了，真的是另一回事'))), under=b)
     cmd('vote', tr('赞一条'), ('id', num), ('--down', dict(flag, help=tr('改成踩'))), under=b)
-    cmd('answer', tr('做 ForgeBand 的团队回话'), ('id', num), ('body', text),
+    cmd('answer', tr('回一条留言'), ('id', num), ('body', text),
         ('--done', dict(flag, help=tr('做完、换上了'))), under=b)
     t = cmd('task', tr('任务')).add_subparsers(dest='do', metavar=tr('做什么'), required=True)
     cmd('list', tr('没关闭的'), ('--all', flag), under=t)

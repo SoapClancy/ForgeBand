@@ -9,6 +9,8 @@ import sqlite3
 from contextlib import closing, suppress
 
 from . import base, people
+from .adapters import generic
+from .adapters.generic import MONTH
 from .base import Stop, now, one, rows, tr, tx
 
 WARN, FULL = (85, 95), (95, 98)      # percent used: windows under a day, longer ones
@@ -43,13 +45,15 @@ def keep(db, found):
 
 def refresh(db, extra=()):
     """Bring together what this project, the other projects and the vendors' files know."""
-    found = list(extra)
+    found, bills = [f[:5] for f in extra], {f[0]: (*f[5], f[4]) for f in extra if f[5:]}
     for a in people.team(db):
         q = a['session'] and people.adapter(a).ask('quota', a['session'].split(':', 1)[1])
         for w in q['windows'] if q else ():
             size = [w[k] for k in ('minutes', 'used', 'resets')]
             if w['minutes'] and all(isinstance(x or 0, (int, float)) for x in size):
                 found.append((a['name'] if w.get('own') else account(a), *size, q['at']))
+                if w.get('money'):
+                    bills.setdefault(account(a), (*w['money'], q['at']))
     with suppress(OSError, sqlite3.Error), closing(base.machine()) as shared:
         root = base.get(db, 'root')      # it may have been moved, or the list lost
         base.register(shared, root)
@@ -62,6 +66,11 @@ def refresh(db, extra=()):
                                (seen, p['account'], p['who']))
         # not those under the name of one chat: another project may have one that is called the same
         common = {n for a in people.adapters().values() for n in (a.ACCOUNT, *a.OTHERS)}
+        for name in common & set(bills):
+            shared.execute(
+                'INSERT INTO bills VALUES (?, ?, ?, ?, ?) ON CONFLICT (account) DO UPDATE SET'
+                ' used = excluded.used, most = excluded.most, unit = excluded.unit,'
+                ' at = excluded.at WHERE excluded.at >= bills.at', (name, *bills[name]))
         found += [tuple(r) for r in rows(shared, 'SELECT * FROM readings') if r[0] in common]
         keep(shared, [r for r in found + [tuple(r) for r in rows(
             db, 'SELECT * FROM readings')] if r[0] in common])
@@ -72,6 +81,17 @@ def known(db, agent):
     """Of the account, and of this chat alone where its model has a limit of its own."""
     return rows(db, 'SELECT * FROM readings WHERE account IN (?, ?) AND used IS NOT NULL'
                     ' ORDER BY minutes', account(agent), agent['name'])
+
+
+def bill(r):
+    """[spent this month, the most, its unit] behind a reading, or None. It is the account's: the
+    projects share it."""
+    with suppress(OSError, sqlite3.Error):
+        if r['minutes'] == MONTH:
+            with closing(base.machine()) as shared:
+                b = one(shared, 'SELECT * FROM bills WHERE account = ? AND at >= ?',
+                        r['account'], r['at'])
+            return b and [b['used'], b['most'], b['unit']]
 
 
 def full(db, agent):
@@ -162,8 +182,17 @@ def recovered(db, name):
 # ---- words
 
 def span(minutes):
+    if minutes == MONTH:
+        return tr('每月')
     return tr('每周') if minutes == 10080 else tr('%d 天') % (minutes // 1440) if minutes >= 1440 \
         else tr('%d 小时') % (minutes // 60) if minutes >= 60 else tr('%d 分钟') % minutes
+
+
+def money(r):
+    """What was spent, to put behind a reading, or nothing."""
+    b = bill(r)
+    said = ['' if x is None else ('$%.2f' if b[2] == 'usd' else '%.0f') % x for x in (b or ())[:2]]
+    return ' (%s)' % ' / '.join(filter(None, said)) if b else ''
 
 
 def old(r):
@@ -193,11 +222,21 @@ def advice(db, agent, remind=True):
 
 def parse(agent, text):
     """`5h:72:19:30` or `7d:41:2026-12-27T05:00:00Z`: length, percent used, when it is back.
-    With 模型 in front it is a limit of this chat's model alone, not of the account."""
+    With 模型 in front it is a limit of this chat's model alone, not of the account.
+    `月:984.65/1000` is money: spent this month and the most, `-` for none. It starts anew on the
+    first, in UTC, as the vendors count."""
+    m = re.match(r'(?:月|month):\$?(\d+(?:\.\d+)?)/\$?(\d+(?:\.\d+)?|-)(点|credits)?(?::(.+))?$',
+                 text)
+    if m:
+        t = datetime.datetime.fromtimestamp(now(), datetime.timezone.utc)
+        first = datetime.datetime(t.year + t.month // 12, t.month % 12 + 1, 1, tzinfo=t.tzinfo)
+        w = generic.monthly(m[1], 'unlimited' if m[2] == '-' else m[2], moment(
+            m[4].strip()) if m[4] else first.timestamp(), '' if m[3] else 'usd')
+        return account(agent), MONTH, w['used'], w['resets'], now(), w['money']
     m = re.match(r'(模型|model )?(\d+)([mhd]):(\d+(?:\.\d+)?)%?:(.+)$', text)
     if not m:
         raise Stop(tr('额度写成「多长:已用百分比:恢复时间」，例如 5h:72:19:30 或'
-                   ' 7d:41:2026-12-27T05:00:00Z，收到的是：%s') % text)
+                   ' 7d:41:2026-12-27T05:00:00Z；只有每月花费的写 月:已花/上限，例如 月:98.5/1000。收到的是：%s') % text)
     own, size, unit, used, when = m.groups()
     size, at = int(size) * {'m': 1, 'h': 60, 'd': 1440}[unit], moment(when.strip())
     if at and at > now() + size * 60 + 60:

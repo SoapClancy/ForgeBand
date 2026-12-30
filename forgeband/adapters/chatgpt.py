@@ -8,7 +8,7 @@ import sqlite3
 import subprocess
 import tempfile
 
-from .generic import ODD, after, mark, stamp
+from .generic import MONTH, ODD, after, mark, monthly, stamp
 
 PROVIDER = ACCOUNT = 'chatgpt'
 PUSH = True
@@ -156,11 +156,14 @@ def newest(found):
         deaths.update(at for _, at, died in turns(path) if died)
         for d in tail(path, b'"token_count"'):
             limits = d['payload'].get('rate_limits') or {}
-            if limits.get('limit_id') != 'codex' or not limits.get('primary'):
+            if limits.get('limit_id') == 'codex' and limits.get('primary'):
+                windows = [dict(minutes=w['window_minutes'], used=w['used_percent'], resets=w[
+                    'resets_at']) for w in (limits['primary'], limits.get('secondary')) if w]
+            elif limits.get('individual_limit') and not limits.get('primary'):
+                windows = [monthly(**limits['individual_limit'])]      # the account of a company
+            else:
                 continue
-            at, windows = stamp(d), [{'minutes': w['window_minutes'], 'used': w['used_percent'],
-                                      'resets': w['resets_at']} for w in (
-                                          limits.get('primary'), limits.get('secondary')) if w]
+            at = stamp(d)
             if best and at < best['at']:
                 break
             old = best['windows'] if best and at == best['at'] else []
@@ -170,7 +173,7 @@ def newest(found):
     for at in sorted(at for at in deaths if best and at >= best['at']):
         # Nothing says which window: first the short one, maybe unseen; if it dies again, the next.
         left = sorted((w for w in best['windows'] if w['resets'] > at), key=lambda w: w['resets'])
-        if not left or left[0]['minutes'] > 300 and not blamed:
+        if not left or 300 < left[0]['minutes'] < MONTH and not blamed:
             left.insert(0, {'minutes': 300, 'resets': at + 18000})
         best, blamed = {'at': at, 'windows': [dict(left[0], used=100)] + left[1:]}, True
     return best

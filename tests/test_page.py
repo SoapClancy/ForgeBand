@@ -4,6 +4,7 @@ import html
 import html.parser
 import json
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -160,6 +161,30 @@ class Script(unittest.TestCase):
             self.assertEqual(list(out), found)
             for x in out.values():
                 self.assertTrue(x.startswith('data:image/png;base64,iVBOR'), x[:40])
+
+    def test_a_picture_that_is_not_where_it_usually_is(self):
+        self.addCleanup(panel.icons.cache_clear)
+        with tempfile.TemporaryDirectory() as home:
+            app = os.path.join(home, 'Applications/Some.app/Contents')
+            os.makedirs(app + '/Resources')
+            with open(app + '/Info.plist', 'wb') as f:
+                plistlib.dump({'CFBundleIconFile': 'Mine'}, f)
+            with mock.patch.dict(os.environ, HOME=home):
+                self.assertEqual(panel.drawn('/Applications/Some.app/Contents/Resources/x.icns'),
+                                 app + '/Resources/Mine.icns')
+        panel.icons.cache_clear()
+        real = subprocess.run
+        def slow(args, **more):
+            if args[0] == 'sips' and 'Claude' in args[6]:
+                raise subprocess.TimeoutExpired(args, 1)
+            return real(['cp', '/etc/hosts', args[-1]] if args[0] == 'sips' else args, **more)
+        with mock.patch.object(panel.subprocess, 'run', slow), \
+                mock.patch.object(panel, 'drawn', lambda usual: usual):
+            self.assertNotIn('claude', json.loads(html.unescape(panel.icons(1))))
+            self.assertIn('chatgpt', json.loads(html.unescape(panel.icons(1))))      # not the others
+        with mock.patch.object(panel.subprocess, 'run', lambda args, **more: real(
+                ['cp', '/etc/hosts', args[-1]], **more)):
+            self.assertIn('claude', json.loads(html.unescape(panel.icons(2))))      # and it is tried again
 
     def test_nobody_is_chosen_at_first(self):
         """Or a letter meant for one project would reach them all."""
@@ -370,6 +395,16 @@ class Script(unittest.TestCase):
             const says = (d, words) => { refresh(data([proj("p", [agent(1, "a", { quota: [w(300, 28, { resets: d / 1000 })] })])], d / 1000 - 60)); same([words, id("accounts").textContent.includes(words)], [words, true]); };
             says(new Date(2027, 1, 6, 9, 5).getTime(), "2月6日 周六 09:05 恢复");
             const d = new Date(); d.setHours(23, 9, 0, 0); says(d.getTime(), "今天 23:09 恢复"); d.setDate(d.getDate() + 1); says(d.getTime(), "明天 23:09 恢复");""")
+
+    def test_money_where_there_are_no_windows(self):
+        self.js("""
+            const end = Date.UTC(2027, 2, 1) / 1000, w = money => ({ account: "claude", minutes: 44640, used: 98.5, resets: end, at: end - 14 * 86400, money });
+            const says = (money, now = end - 14 * 86400) => { refresh(data([proj("p", [agent(1, "a", { quota: [w(money)] })])], now)); return id("accounts").querySelectorAll(".gauge").map(r => r.textContent); };
+            const [bar, spent] = says([984.65, 1000, "usd"]);      // February has 28 days
+            same([bar.startsWith("每月"), bar.includes("时间过了 50%"), spent], [true, true, "本月花了 $984.65，上限 $1000.00，还剩 $15.35"]);
+            same(says([12.5, null, "usd"]), ["本月花了 $12.50，没有上限"]);
+            same(says([12, 50, "credit"])[1], "本月花了 12 点，上限 50 点，还剩 38 点");
+            same(says([984.65, 1000, "usd"], end + 60).length, 1);      // the month is over""")
 
     def test_how_much_of_the_time_has_passed(self):
         self.js("""

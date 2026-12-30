@@ -147,7 +147,8 @@ def team_line(v):
         parts.append(tr('额度用完，预计 %s 回来') % base.clock(v['held']))
     else:
         parts.append(tr('额度') + (tr('、').join(tr('%s已用 %d%%%s') % (
-            quota.span(r['minutes']), r['used'], quota.old(r)) for r in v['quota']
+            quota.span(r['minutes']), r['used'], quota.money(r) + quota.old(r))
+            for r in v['quota']
             if (r['resets'] or now()) >= now()) or tr('未知')))
         parts += [tr('用户放行了') if v['pass'] else tr('别给它大任务')] if v['tight'] else []
     parts.append(tr('在干活') if v['busy'] else (tr('空闲 %s了') if v['busy'] is False else
@@ -302,7 +303,8 @@ def task_text(db, me, t):
                                  s['body']))
     c = work.live(db, t['id'])
     if c:
-        out.append(tr('现在的版本：%s（%s）%s') % (c['version'], people.name_of(db, c['author']),
+        out.append(tr('现在的版本：%s（%s）%s') % (
+            c['version'] or tr('没有提交号'), people.name_of(db, c['author']),
                                         '\n' + c['note'] if c['note'] else ''))
         quiet = me is not None and work.hidden(db, me, t)
         for r in work.verdicts(db, c):

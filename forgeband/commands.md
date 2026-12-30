@@ -62,4 +62,4 @@
 - resume：你说可以继续了
 - board say：对 ForgeBand 有意见，留一句
 - board vote：赞或踩别人的留言
-- board answer：做 ForgeBand 的 AI 回留言
+- board answer：回留言，做 ForgeBand 的 AI 和写那一条的都能回
