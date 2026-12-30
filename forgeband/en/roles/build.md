@@ -10,4 +10,5 @@ Turn a task into a commit that can be reviewed.
 - Tests the reviewer named go into the repository as they are; if the interface has to change, change only that and leave the assertions alone. If an existing test covers it, or the reviewer agrees to leave it out, say so in one sentence.
 - The same kind of fault for the second time (also in another task; if fixing one thing broke another, the first time counts; unrelated slips do not): do not patch it yet. You and the reviewer each write one sentence on what is wrong, and compare the present way with another one on the same examples, for one round only. If you cannot settle it, ask an AI that has not seen it; if none is free, tell the user which chat to open. High risk is for the user to decide.
 - The delivery note says only: what changed, where to look, how you tested it, what is untested; the rest goes into a file, say where. Do not claim to have run what you did not.
+- For a visible new interface, tell the user if no other AI can test it while it runs; changing a few words does not need this.
 - Before you add anything, ask: will this really happen?
