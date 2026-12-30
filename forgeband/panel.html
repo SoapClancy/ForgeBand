@@ -54,8 +54,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .lost { background: var(--bad); color: #fff; padding: 9px 16px; border-radius: 12px; margin-bottom: 14px; }
 /* on top, always in the same place: the projects, the simulators, light or dark. The middle of all of it is 17px down */
 header { position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: 6px; border-bottom: 1px solid var(--line); }
-#mode { position: relative; flex: none; display: flex; gap: 2px; margin-right: auto; padding: 3px; border-color: transparent; border-radius: 10px; background: var(--quiet); color: var(--soft); font-size: 13px; }
-#mode > span:not(.badge) { padding: 3px 10px; border-radius: 7px; } #mode > .on { background: var(--page); color: var(--ink); font-weight: 500; }
+#mode { position: relative; flex: none; display: flex; gap: 2px; margin-right: auto; padding: 3px; border-radius: 10px; background: var(--quiet); }
+#mode button { position: relative; padding: 3px 10px; border-color: transparent; border-radius: 7px; background: none; color: var(--soft); font-size: 13px; } #mode .on { background: var(--page); color: var(--ink); font-weight: 500; }
 #tabs { order: 1; flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 30px; }
 .tab { position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; margin-bottom: -1px; padding: 0 0 8px; border-bottom: 2px solid transparent; color: var(--soft); font-weight: 500; text-decoration: none; }
 .tab:hover { color: var(--ink); }
@@ -312,7 +312,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 <body>
 <main>
   <div class="lost" id="lost" hidden></div>
-  <header><button type="button" id="mode"><span></span><span></span></button><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="kinds" href="#models">模型表</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
+  <header><div id="mode" role="group" aria-label="代码在哪里"></div><nav id="tabs" aria-label="项目"></nav><a class="tab" id="words" href="#prompts">模版</a><a class="tab" id="verbs" href="#commands">命令</a><a class="tab" id="kinds" href="#models">模型表</a><a class="tab" id="many" href="#board">留言板</a><a class="tab" id="few" href="#sims">模拟器</a><button id="zone" aria-haspopup="dialog" aria-expanded="false" aria-controls="zones"></button><button id="language"></button><button id="theme"></button>
     <div id="zones" role="dialog" aria-label="时区" hidden><input id="seek" role="combobox" aria-expanded="true" aria-controls="places" aria-label="找时区" placeholder="找别的城市或国家" autocomplete="off" spellcheck="false"><div id="places" role="listbox" aria-label="时区"></div></div></header>
   <div id="alerts"><div class="box" id="asks" role="alert" hidden><div id="wishes"></div><p class="small">点「可以」：开着的那台它就能用，没有的机型它会新建一台。<span id="granted" role="status"></span></p></div><div class="box" id="taken" role="alert" hidden></div></div>
   <div id="accounts" role="group" aria-label="额度"></div>
@@ -847,11 +847,12 @@ function tab(e, on, words, many, news, ...kids) {
   return e;
 }
 function tabs(d, p) {
-  const other = d.projects.filter(p => far(p) !== cloud()).reduce((n, p) => n + p.needs.length, 0), [near, there] = $("mode").children;
-  near.textContent = T("本地"); there.textContent = T("云端"); near.className = cloud() ? "" : "on"; there.className = cloud() ? "on" : "";
-  $("mode").replaceChildren(near, there, ...other ? [h("span", "badge", String(other))] : []);
-  $("mode").title = [cloud() ? T("现在是云端：代码在服务器上的项目。点一下换到本地") : T("现在是本地：代码在这台电脑上的项目。点一下换到云端"), other ? T`那边有 ${other} 件事要你管` : ""].filter(Boolean).join(T("，"));
-  $("mode").setAttribute("aria-label", $("mode").title);
+  $("mode").replaceChildren(...[[false, T("本地"), T("代码在这台电脑上的项目")], [true, T("云端"), T("代码在服务器上的项目")]].map(([side, name, about]) => {
+    const on = cloud() === side, many = on ? 0 : d.projects.filter(p => far(p) === side).reduce((n, p) => n + p.needs.length, 0);
+    const e = button([name, many ? h("span", "badge", String(many)) : null], () => sided(side), on ? "on" : "", "mode" + side);
+    e.setAttribute("aria-pressed", on); e.title = [about, many ? T`${many} 件事要你管` : ""].filter(Boolean).join(T("，"));
+    return e;
+  }));
   $("tabs").replaceChildren(...these(d).map(o => {
     const n = m => o.agents.filter(a => a.mood === m).length, moods = Object.keys(MOODS).filter(n), e = h("a");
     e.setAttribute("href", address(o)); e.dataset.key = "tab" + o.path;
@@ -865,12 +866,12 @@ function tabs(d, p) {
   tab($("many"), here === "#board", [open ? T`${open} 条还没定` : ""], 0, newest > (read["#board"] || 0) && T("有新的留言"), T("留言板") + (open ? " " + open : ""));
   tab($("few"), here === "#sims", [sims ? T`${running()} 台开着` : ""], (sims ? sims.needs.length : 0) + asks(d).length, false, T("模拟器") + (sims ? " " + running() : ""));
 }
-$("mode").addEventListener("click", () => {
-  if (!last) return;
-  keep("cloud", !cloud()); wanted = null; $("folder").value = "";
+function sided(side) {      // each button means its own side, also when that is the one on the page
+  if (side === cloud()) return;
+  keep("cloud", side); wanted = null; $("folder").value = "";
   if (!ALL.includes(location.hash)) history.replaceState(null, "", location.pathname);
   draw(last, true);
-});
+}
 addEventListener("hashchange", () => { if (last) draw(last, true); scrollTo(0, 0); });
 
 // ---- one agent or one task, in full. Only what is open is asked for.
