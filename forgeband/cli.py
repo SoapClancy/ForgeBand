@@ -303,7 +303,7 @@ def c_end(db, c):
     for t in rows(db, "SELECT * FROM tasks WHERE owner = ? AND state = 'doing'", c.me['id']):
         what = work.aside(db, t)
         if what and what[2]:
-            print(tr('%s 关了，接着做任务 %d。') % (what[0], t['id']))
+            print(what[2])
         elif go and not (what or people.expected(c.me) or t['id'] in asked):
             print(tr('任务 %d 没做完，网页会叫用户来看。能做就接着做；在等，就先放着：band task park %d "用大白话写在等什么"'
                      ' --task 编号（或 --item 编号；要用户说话的用 --user）') % (t['id'], t['id']))

@@ -110,7 +110,7 @@ def needs_user(db, team, ago=ago):
             a['name'], a['wake_count'],
             a['wake_error'] and tr('（%s）') % short(a['wake_error']) or '')
             for a in (v['agent'] for v in tried)))
-    for over, words in ((True, tr('停下 %s了，没做完，也没写在等什么：')), (False, tr('%s没动静，可能在等你点允许'))):
+    for over, words in ((True, tr('停下 %s了，还没做完：')), (False, tr('%s没动静，可能在等你点允许'))):
         idle = [v for v in busy if v['stuck'] and v not in deaf + tried + lies and
                 (v['busy'] is False) == over]
         if idle:      # one line for all: after a restart that is everybody

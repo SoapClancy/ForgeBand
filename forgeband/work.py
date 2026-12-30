@@ -75,20 +75,32 @@ def noted(db, t, i, since=0):
     return said and said[0]
 
 
-def aside(db, t):
-    """Its owner set it aside: (what it waits for, why, is that done?). Until its next note."""
+def _waits(db, t):
+    """What a task was set aside for: (in words, why, kind of row, its number)."""
     note = t['owner'] and noted(db, t['id'], t['owner']) or ''
     for form in (ASIDE, base.english().get(ASIDE, ASIDE)):
         m = re.fullmatch(re.escape(form).replace('%s', '(.*?)'), note, re.S)
-        n = m and re.search(r'(#?)(\d+)', m[1])
         if m:
-            return m[1].strip(), m[2], bool(n and one(db, "SELECT 1 FROM %s WHERE id = ? AND state"
-                " IN ('closed', 'dropped')" % ('items' if n[1] else 'tasks'), n[2]))
+            n = re.search(r'(#?)(\d+)', m[1])
+            return m[1].strip(), m[2], n and ('items' if n[1] else 'tasks'), n and int(n[2])
 
 
-def _doer(db, n):
-    item(db, n)
-    return one(db, 'SELECT %s FROM items WHERE id = ?' % DOES, n)[0]
+def aside(db, t):
+    """Its owner set it aside, until its next note: (what for, why, why that holds no more). Looked
+    up each time, as what waits for what can change behind it."""
+    what = _waits(db, t)
+    if not what or not what[2]:
+        return what and (what[0], what[1], '')
+    at, seen, over = what[2:], [], ''
+    if one(db, "SELECT 1 FROM %s WHERE id = ? AND state IN ('closed', 'dropped')" % at[0], at[1]):
+        over = tr('%s 关了，接着做任务 %d。') % (what[0], t['id'])
+    while at[1] and at not in seen and not over:
+        seen.append(at)
+        if at == ('tasks', t['id']):
+            over = tr('%s 也在等它，谁都不会先动：接着做任务 %d。') % (what[0], t['id'])
+        at = ('tasks', one(db, 'SELECT %s FROM items WHERE id = ?' % DOES, at[1])[0]) \
+            if at[0] == 'items' else (_waits(db, task(db, at[1])) or (0, 0, None, None))[2:]
+    return what[0], what[1], over
 
 
 def set_aside(db, me, i, why, on_task=None, on_item=None, on_user=False):
@@ -96,27 +108,20 @@ def set_aside(db, me, i, why, on_task=None, on_item=None, on_user=False):
         raise Stop(tr('写明在等什么，再选一个：--task 编号、--item 编号，要用户说话的用 --user'))
     with tx(db):
         _own(db, me, i)
-        if task(db, i)['state'] != 'doing' or on_task == i:
+        if task(db, i)['state'] != 'doing':
             raise Stop(tr('任务 %d 不能先放着') % i)
-        gone = (task(db, on_task) if on_task else item(db, on_item) if on_item else {'state': ''})
-        if gone['state'] in ('closed', 'dropped'):
-            raise Stop(tr('等的那件已经关了，接着做任务 %d') % i)
-        seen, at = [], on_task or on_item and _doer(db, on_item)
-        while at and at not in seen:      # two that wait for each other would wait for ever
-            what = aside(db, task(db, at))
-            seen, n = seen + [at], what and re.search(r'(#?)(\d+)', what[0])
-            at = n and (_doer(db, int(n[2])) if n[1] else int(n[2]))
-        if i in seen:
-            raise Stop(tr('不能放着：那件事自己也在等任务 %d，谁都不会先动。先做其中一件') % i)
+        if not on_user:
+            task(db, on_task) if on_task else item(db, on_item)
         tell(db, me, i, tr(ASIDE) % (tr('你一句话') if on_user else tr('任务 %d') % on_task
                                      if on_task else ' #%d' % on_item, why))
+        if over := aside(db, task(db, i))[2]:
+            raise Stop(over)
 
 
 def go_on(db, me):
     """What a task was set aside for may just have ended: then its owner hears that, once."""
     for t in rows(db, "SELECT * FROM tasks WHERE state = 'doing' AND owner IS NOT NULL"):
-        what = aside(db, t)
-        text = what and what[2] and tr('%s 关了，接着做任务 %d。') % (what[0], t['id'])
+        text = (aside(db, t) or [0, 0, ''])[2]
         if text and not one(db, 'SELECT 1 FROM messages WHERE task = ?1 AND body = ?2 AND created'
                             ' >= (SELECT max(created) FROM says WHERE task = ?1 AND item IS NULL'
                             ' AND agent = ?3)', t['id'], text, t['owner']):

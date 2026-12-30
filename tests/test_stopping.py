@@ -104,7 +104,7 @@ class Asked(Clicked):
         self.assertEqual(self.a.run('inbox').count('任务 3 关了，接着做任务 2'), 1)
         self.assertIn('接着做任务 2', self.a.run('end'))
         self.stops()
-        self.assertRegex(self.needs(), '没写在等什么：.*任务 2 写字')
+        self.assertRegex(self.needs(), '还没做完：.*任务 2 写字')
 
     def test_two_never_wait_for_each_other(self):
         for title in ('甲', '乙', '丙'):
@@ -115,6 +115,13 @@ class Asked(Clicked):
         self.assertIn('谁都不会先动', self.a.run('task', 'park', 3, '等小事', '--item', 1, code=2))
         self.a.run('task', 'park', 3, '等丙', '--task', 4)
         self.assertIn('谁都不会先动', self.a.run('task', 'park', 4, '等甲', '--task', 2, code=2))
+        self.a.run('item', 'add', '待办', '后来才说由谁做')
+        self.a.run('task', 'park', 4, '等它', '--item', 2)
+        self.stops()
+        self.assertNotIn('任务 4 丙', self.needs())
+        self.a.run('item', 'do', 2, '--task', 2)      # the ring closes behind them
+        self.stops()
+        self.assertRegex(self.needs(), '还没做完：.*任务 2 甲；任务 3 乙；任务 4 丙')
 
     def test_what_waits_for_the_user_asks_him_in_plain_words(self):
         self.works(self.a, '写字')
