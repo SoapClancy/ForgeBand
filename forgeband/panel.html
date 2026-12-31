@@ -142,7 +142,7 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .map { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) minmax(0, 200px); gap: 8px 76px; align-items: center; }
 .map svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .wires path { fill: none; stroke-width: 1.6; stroke-linecap: round; }
-.relations { display: contents; pointer-events: none; } .relation { pointer-events: auto; position: absolute; z-index: 2; transform: translate(-50%, -50%); max-width: 240px; padding: 4px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--soft); font-size: 12px; text-align: center; line-height: 1.4; }
+.relations { display: contents; pointer-events: none; } .relation { transition: none; pointer-events: auto; position: absolute; z-index: 2; transform: translate(-50%, -50%); max-width: 240px; padding: 4px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--soft); font-size: 12px; text-align: center; line-height: 1.4; }
 .map .node, .map .job { z-index: 1; } .map .front { z-index: 3; } .map .relation.front { background: var(--page); }
 .map > h3 { grid-row: 1; margin: 0; }
 .node, .job { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; text-align: left; background: var(--page); border-radius: 12px; padding: 9px 13px; }
@@ -286,7 +286,7 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .foot { flex-wrap: wrap; justify-content: flex-end; }
   .foot .small:empty { display: none; }
   #choose { margin-right: auto; }
-  thead, .map > h3:not(.main), .map > .node, .waits, .wires, .step .who { display: none; } .whose { display: inline; }
+  thead, .map > h3:not(.main), .map > .node, .waits, .wires, .relations, .step .who { display: none; } .whose { display: inline; }
   table, tbody { display: block; }
   tr { display: grid; grid-template-columns: 30px 1fr auto; gap: 0 6px; padding: 9px 6px; border-radius: 10px; }
   td, td:first-child, td:last-child { display: block; width: auto; padding: 1px 0; }
