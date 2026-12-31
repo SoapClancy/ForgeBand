@@ -2,7 +2,7 @@
 // JavaScript engine of the system. test_page.py puts the page, its script and a test around this.
 "use strict";
 class Node0 {
-  constructor(tag) { this.tag = tag; this.kids = []; this.parent = null; this.attrs = {}; this.on = {}; this.dataset = {}; this.cls = ""; this._hidden = false; this.disabled = false; this.value = ""; this.checked = false; this.open = false; this.title = "";
+  constructor(tag) { this.tag = tag; this.kids = []; this.parent = null; this.attrs = {}; this.on = {}; this.capture = {}; this.dataset = {}; this.cls = ""; this._hidden = false; this.disabled = false; this.value = ""; this.checked = false; this.open = false; this.title = "";
     this.style = {}; this.scrollTop = 0; this.scrollHeight = 0; this.clientHeight = 0; }
   get hidden() { return this._hidden; } set hidden(v) { this._hidden = !!v; }
   get className() { return this.cls; } set className(v) { this.cls = v; }
@@ -17,9 +17,11 @@ class Node0 {
   setAttribute(k, v) { this.attrs[k] = String(v); if (k === "class") this.cls = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   removeAttribute(k) { delete this.attrs[k]; if (k === "class") this.cls = ""; }
-  addEventListener(t, f) { (this.on[t] = this.on[t] || []).push(f); }
+  addEventListener(t, f, capture = false) { const all = capture ? this.capture : this.on; (all[t] = all[t] || []).push(f); }
   fire(type, more) { let stopped = false; const e = Object.assign({ type, target: this, preventDefault() {}, stopPropagation() { stopped = true; } }, more);
-    for (let n = this; n && !stopped; n = n.parent) for (const f of n.on[type] || []) f(e); if (!stopped) for (const f of document.on[type] || []) f(e); }
+    const path = []; for (let n = this; n; n = n.parent) path.push(n);
+    for (const n of [...path].reverse()) for (const f of n.capture[type] || []) if (!stopped) f(e);
+    for (const n of path) for (const f of n.on[type] || []) if (!stopped) f(e); if (!stopped) for (const f of document.on[type] || []) f(e); }
   dispatchEvent(e) { this.fire(e.type); }
   click() { if (!this.disabled) this.fire("click"); }
   focus() { document.activeElement = this; } select() {} scrollIntoView() {}
@@ -53,7 +55,8 @@ function build(spec, into) {
 }
 globalThis.Event = class { constructor(type) { this.type = type; } };
 globalThis.measured = new Set();      // what the page wants to know the size of
-globalThis.ResizeObserver = class { observe(e) { measured.add(e); } disconnect() { measured.clear(); } };
+globalThis.resized = new Map();
+globalThis.ResizeObserver = class { constructor(f) { this.f = f; } observe(e) { measured.add(e); resized.set(e, this.f); } disconnect() { measured.clear(); resized.clear(); } };
 globalThis.AbortSignal = { timeout: () => null };
 globalThis.URLSearchParams = class { constructor(o) { this.o = o; } toString() { return Object.entries(this.o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&"); } };
 globalThis.localStorage = { d: {}, getItem(k) { return k in this.d ? this.d[k] : null; }, setItem(k, v) { this.d[k] = String(v); } };

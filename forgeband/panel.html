@@ -139,10 +139,11 @@ input[type=checkbox] { display: block; width: 16px; height: 16px; margin: 0; acc
 .now .small { white-space: nowrap; }
 .now .doing { display: -webkit-box; margin-top: 1px; white-space: normal; }
 /* the picture: left who does it, in the middle what, right for whom it waits */
-.map { position: relative; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) minmax(0, 200px); gap: 8px 76px; align-items: center; }
+.map { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) minmax(0, 200px); gap: 8px 76px; align-items: center; }
 .map svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .wires path { fill: none; stroke-width: 1.6; stroke-linecap: round; }
-.wires text { font-size: 12px; fill: var(--soft); text-anchor: middle; dominant-baseline: central; stroke: var(--page); stroke-width: 6px; paint-order: stroke; }
+.relations { display: contents; pointer-events: none; } .relation { pointer-events: auto; position: absolute; z-index: 2; transform: translate(-50%, -50%); max-width: 240px; padding: 4px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--soft); font-size: 12px; text-align: center; line-height: 1.4; }
+.map .node, .map .job { z-index: 1; } .map .front { z-index: 3; } .map .relation.front { background: var(--page); }
 .map > h3 { grid-row: 1; margin: 0; }
 .node, .job { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; text-align: left; background: var(--page); border-radius: 12px; padding: 9px 13px; }
 .node { font-size: 14px; }
@@ -678,7 +679,18 @@ function people(p, team) {
 }
 
 // ---- the picture. The lines are drawn once the browser has given everything its place.
-const edges = new WeakMap();
+const edges = new WeakMap(), raised = new Map(), focusBack = new Map();
+const pieces = box => [".node", ".job", ".relation"].flatMap(cls => [...box.querySelectorAll(cls)]);
+const layers = box => pieces(box).forEach(e => {
+  if (!e.dataset.key) { e.dataset.key = box.dataset.diagram + ":" + e.textContent; e.tabIndex = 0; }
+  e.classList.toggle("front", e.dataset.key === raised.get(box.dataset.diagram));
+});
+function forward(box, event) {
+  let e = event.target;
+  while (e && e !== box && !["node", "job", "relation"].some(c => e.classList.contains(c))) e = e.parentElement;
+  if (!e || e === box) return;
+  raised.set(box.dataset.diagram, e.dataset.key); layers(box);
+}
 const wires = new ResizeObserver(seen => seen.forEach(({ target }) => {
   const at = target.getBoundingClientRect(), ns = "http://www.w3.org/2000/svg", all = [], said = [];
   for (const [from, to, colour, waiting, words, both] of edges.get(target)) {
@@ -692,15 +704,23 @@ const wires = new ResizeObserver(seen => seen.forEach(({ target }) => {
       all.push(p);
     }
     if (!words) continue;
-    const t = document.createElementNS(ns, "text"), many = y1 !== y2 && edges.get(target).filter(e => e[0] === from).length > 1;      // where several leave, further on
-    t.textContent = words; t.setAttribute("x", x1 + (x2 - x1) * (many ? .576 : .5)); t.setAttribute("y", y1 + (y2 - y1) * (many ? .648 : .5)); said.push(t);
+    const many = y1 !== y2 && edges.get(target).filter(e => e[0] === from).length > 1;      // where several leave, further on
+    const t = button(words, () => {}, "relation", "edge:" + (from.dataset.key || from.textContent) + ":" + (to.dataset.key || to.textContent));
+    t.style.left = (x1 + (x2 - x1) * (many ? .576 : .5)) + "px"; t.style.top = (y1 + (y2 - y1) * (many ? .648 : .5)) + "px"; said.push(t);
   }
-  target.firstChild.replaceChildren(...all, ...said);
+  const focused = document.activeElement, key = focused && focused.classList.contains("relation") && target.contains(focused) && focused.dataset.key;
+  target.firstChild.replaceChildren(...all); target.querySelector(".relations").replaceChildren(...said); layers(target);
+  const back = key || focusBack.get(target.dataset.diagram); focusBack.delete(target.dataset.diagram);
+  if (back && (key || document.activeElement === document.body || !document.activeElement.isConnected)) said.find(t => t.dataset.key === back)?.focus({ preventScroll: true });
 }));
-const strung = () => document.querySelectorAll(".map").forEach(e => wires.observe(e));      // only what is on the page is measured for sure
-function picture(cls) {      // with a sheet behind it for the lines
+const strung = () => document.querySelectorAll(".map").forEach(e => { layers(e); wires.observe(e); });      // only what is on the page is measured for sure
+function picture(cls, key = cls) {      // with a sheet behind it for the lines
+  const focused = document.activeElement;
+  if (focused.classList.contains("relation") && focused.parentElement?.parentElement?.dataset.diagram === key) focusBack.set(key, focused.dataset.key);
   const box = h("div", cls, document.createElementNS("http://www.w3.org/2000/svg", "svg"));
   box.firstChild.setAttribute("class", "wires"); box.firstChild.setAttribute("aria-hidden", "true");
+  box.dataset.diagram = key; box.append(h("div", "relations"));
+  for (const type of ["click", "focusin"]) box.addEventListener(type, event => forward(box, event), true);
   return box;
 }
 const chosen = {};      // whose picture the user wants to see, in each project: one at a time
@@ -742,7 +762,7 @@ function map(p) {
     else entries.set(id, { x, links: [[who, x]] });
   }
   const key = "tasks" + p.path + a.id, all = [...entries.values()], few = selected.length || opened[key] || all.length < 8 ? all : all.slice(0, 6), n = Math.max(1, few.length, selected.length);
-  const box = picture("map"), lines = [], right = new Map();
+  const box = picture("map", p.path), lines = [], right = new Map();
   const put = (e, column, from, n) => { e.style.gridColumn = column; e.style.gridRow = `${from} / span ${n}`; box.append(e); return e; };
   const heads = [h("h3", "", "AI"), h("h3", "main", h("span", "whose", many ? "" : a.name + "　"), T("手上的事")), h("h3")].map((e, i) => put(e, i + 1, 1, 1));
   const left = new Map((selected.length ? selected : [a]).map(who => [who.id, node(who.name, talkTo)]));

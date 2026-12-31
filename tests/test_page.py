@@ -276,6 +276,25 @@ class Script(unittest.TestCase):
             pick("/p", 2); same(document.querySelectorAll(".job").length, 6);
         """)
 
+    def test_relationship_labels_and_nodes_can_be_brought_forward(self):
+        self.js("""
+            const todo = { id: 7, title: "共享任务", owner: "a", mood: "wait", stand: "等审查", waits: ["b"], parent: null };
+            refresh(data([proj("p", [agent(1,"a"), agent(2,"b")], {tasks:[todo]})]));
+            pick("/p",1);pick("/p",2);
+            const box = () => document.querySelector(".map");
+            const measure = () => { const b = box(); [b,...b.querySelectorAll(".node"),...b.querySelectorAll(".job")].forEach(e=>e.getBoundingClientRect=()=>({left:0,right:200,top:0,bottom:100,width:200,height:100})); resized.get(b)([{target:b}]); };
+            measure(); const labels = () => box().querySelectorAll(".relation");
+            same(labels().length,2); labels()[0].click();
+            same(labels().map(e=>e.classList.contains("front")),[true,false]);
+            const key=labels()[0].dataset.key; refresh();measure();
+            same(labels().find(e=>e.dataset.key===key).classList.contains("front"),true);
+            labels()[1].focus(); labels()[1].fire("focusin");same(labels()[1].classList.contains("front"),true);
+            const focusedKey=labels()[1].dataset.key; refresh();measure();same(document.activeElement.dataset.key,focusedKey);
+            box().querySelector(".job").click();settle();measure();
+            same([id("side").hidden,box().querySelector(".job").classList.contains("front")],[false,true]);
+            same(labels().some(e=>e.classList.contains("front")),false);
+        """)
+
     def test_whose_answer_it_waits_for_is_in_the_picture(self):
         self.js("""
             const wrote = (letter, task, who) => ({ letter, task, who, text: "信" + letter });
@@ -516,7 +535,7 @@ class Script(unittest.TestCase):
             go("#prompts"); const role = name => id("team").querySelectorAll(".node").find(e => e.querySelector("b").textContent === name);
             const names = () => id("facts").querySelectorAll(".words").map(c => c.querySelector("b").textContent), says = () => id("facts").querySelector("pre").textContent;
             same(id("team").querySelectorAll(".node").length, 10); role("审查").click(); settle();
-            same([id("side").hidden, id("whose").textContent, id("talk").hidden, id("reply").hidden, role("审查").className], [false, "审查", true, true, "node shown"]);
+            same([id("side").hidden, id("whose").textContent, id("talk").hidden, id("reply").hidden, role("审查").className], [false, "审查", true, true, "node shown front"]);
             same(names(), ["审查", "第二个审查", "卡住了，换个角度看", "再审一遍，省着点"]); same(says().includes("`/tool/band -C /p join --role 审查`"), true);
             same([...measured].filter(e => e === id("team").querySelector(".map")).length, 1);      // else its lines are gone
             id("facts").querySelectorAll("button").find(b => b.textContent === "开发").click(); settle(); same([id("whose").textContent, id("back").hidden], ["开发", false]);
